@@ -1,0 +1,254 @@
+/*
+ * Cadelo — remitos: la carga madre. Importar desde cualquier Excel, generar
+ * remitos propios con numeración correlativa, anular y detectar números faltantes.
+ * Funciones puras. Sin pantallas.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'), root.CadeloTabular || req('./tabular.js'), root.CadeloClients || req('./clients.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloRemitos = api;
+})(typeof self !== 'undefined' ? self : this, function (C, T, K) {
+  'use strict';
+
+  const ANNUL_REASONS = ['Cancelado por la clienta', 'Error de carga', 'Sin stock', 'La clienta no lo quiso al recibirlo'];
+
+  /* ---------- Números de remito ---------- */
+
+  // "RMV X 0001-00002734" -> { pv: "0001", n: 2734, series: "RMV X 0001" }
+  function parseNumber(num) {
+    const s = String(num || '').trim();
+    const m = s.match(/^(.*?)(\d{1,5})\s*-\s*(\d{1,10})$/);
+    if (m) return { series: (m[1].trim() + ' ' + m[2].padStart(4, '0')).trim(), pv: m[2].padStart(4, '0'), n: Number(m[3]) };
+    const m2 = s.match(/^(.*?)(\d+)$/);
+    if (m2) return { series: m2[1].trim() || '—', pv: '', n: Number(m2[2]) };
+    return null;
+  }
+
+  function sameNumber(a, b) {
+    const pa = parseNumber(a), pb = parseNumber(b);
+    if (pa && pb) return pa.series.replace(/\s+/g, '') === pb.series.replace(/\s+/g, '') && pa.n === pb.n;
+    return C.normalizeText(a) === C.normalizeText(b);
+  }
+
+  function findByNumber(state, number) {
+    return state.remitos.find(r => sameNumber(r.number, number)) || null;
+  }
+
+  // Números que faltan dentro de cada serie, entre el más chico y el más grande cargados.
+  function missingNumbers(state, { maxList = 50 } = {}) {
+    const bySeries = new Map();
+    for (const r of state.remitos) {
+      const p = parseNumber(r.number);
+      if (!p) continue;
+      if (!bySeries.has(p.series)) bySeries.set(p.series, new Set());
+      bySeries.get(p.series).add(p.n);
+    }
+    const out = [];
+    for (const [series, set] of bySeries) {
+      const nums = [...set].sort((a, b) => a - b);
+      const gaps = [];
+      for (let i = 1; i < nums.length; i++) {
+        for (let k = nums[i - 1] + 1; k < nums[i]; k++) { gaps.push(k); if (gaps.length > 5000) break; }
+      }
+      if (gaps.length) out.push({ series, count: gaps.length, numbers: gaps.slice(0, maxList) });
+    }
+    return out;
+  }
+
+  /* ---------- Importes ---------- */
+
+  function amounts(total, fiscal) { return C.splitIva(total, fiscal); }
+
+  /* ---------- Importar desde Excel ---------- */
+
+  const IMPORT_FIELDS = {
+    date: { label: 'Fecha', required: true, exact: ['fecha', 'fecha remito', 'fecha comprobante', 'fecha de emision'], contains: ['fecha'] },
+    number: { label: 'Número de remito', required: true, exact: ['remito', 'numero', 'nro', 'comprobante', 'numero remito', 'nro remito', 'numero de remito', 'n remito'], contains: ['remito', 'comprobante', 'numero'], exclude: ['cliente'] },
+    clientName: { label: 'Nombre de la clienta', required: true, exact: ['descripcion cliente', 'clienta', 'nombre', 'razon social', 'nombre cliente', 'denominacion'], contains: ['descripcion cliente', 'razon social', 'nombre cliente', 'clienta', 'nombre', 'denominacion'] },
+    clientCode: { label: 'Código de clienta', exact: ['cliente', 'cod cliente', 'codigo cliente', 'codigo', 'nro cliente'], contains: ['codigo cliente', 'cod cliente', 'nro cliente'] },
+    units: { label: 'Unidades', exact: ['cantidad', 'unidades', 'cant', 'articulos', 'prendas'], contains: ['cantidad', 'unidades', 'articulos'] },
+    total: { label: 'Importe total', required: true, exact: ['total', 'importe', 'importe total', 'monto', 'total final'], contains: ['total', 'importe', 'monto'], exclude: ['sin imp', 'sin iva', 'neto', 'impuesto'] },
+  };
+
+  function detectRemitoColumns(rows) { return T.detectHeader(rows, IMPORT_FIELDS); }
+
+  function planRemitoImport(state, rows, headerRow, columns) {
+    for (const [f, spec] of Object.entries(IMPORT_FIELDS)) if (spec.required && columns[f] == null) return { ok: false, error: 'Elegí la columna de: ' + spec.label + '.' };
+    const data = T.dataRows(rows, headerRow, columns.number);
+    const items = []; const ignored = [];
+    const seenInFile = new Set();
+    for (const r of data) {
+      const cell = f => (columns[f] == null ? null : r.cells[columns[f]]);
+      const number = T.cellText(cell('number'));
+      const date = T.cellDate(cell('date'));
+      const total = T.cellNumber(cell('total'));
+      const unitsRaw = T.cellNumber(cell('units'));
+      const clientName = C.cleanName(T.cellText(cell('clientName')));
+      const clientCode = T.cellText(cell('clientCode'));
+      if (!number) { ignored.push({ row: r.rowNumber, reason: 'Sin número' }); continue; }
+      if (!date) { ignored.push({ row: r.rowNumber, number, reason: 'Fecha que no se entiende' }); continue; }
+      if (total == null || total <= 0) { ignored.push({ row: r.rowNumber, number, reason: 'Importe vacío o en cero' }); continue; }
+      if (!clientName && !clientCode) { ignored.push({ row: r.rowNumber, number, reason: 'Sin clienta' }); continue; }
+      const key = C.normalizeText(number);
+      if (seenInFile.has(key)) { ignored.push({ row: r.rowNumber, number, reason: 'Repetido dentro del archivo' }); continue; }
+      seenInFile.add(key);
+      items.push({ row: r.rowNumber, number, date, total: C.round2(total), units: unitsRaw == null ? null : Math.round(unitsRaw), clientName, clientCode });
+    }
+    // Clasificar contra lo ya cargado.
+    const newClients = new Map();
+    let added = 0, existing = 0, changed = 0;
+    for (const it of items) {
+      const prev = findByNumber(state, it.number);
+      if (!prev) {
+        added++; it.status = 'nuevo';
+        const cli = resolveClient(state, it);
+        if (!cli) newClients.set((it.clientCode || '') + '|' + C.normalizeText(it.clientName), it.clientName || it.clientCode);
+      } else if (prev.total !== it.total || (it.units != null && prev.units !== it.units)) {
+        changed++; it.status = 'cambio'; it.prevTotal = prev.total; it.prevUnits = prev.units;
+      } else { existing++; it.status = 'igual'; }
+    }
+    const totalNew = C.round2(items.filter(i => i.status === 'nuevo').reduce((s, i) => s + i.total, 0));
+    return { ok: true, items, ignored, summary: { total: items.length, added, existing, changed, ignored: ignored.length, newClients: newClients.size, totalNew } };
+  }
+
+  function resolveClient(state, it) {
+    if (it.clientCode) { const c = K.clientByCode(state, it.clientCode); if (c) return c; }
+    if (it.clientName) {
+      const key = C.normalizeText(it.clientName).split(' ').sort().join(' ');
+      const c = state.clients.find(x => C.normalizeText(x.name).split(' ').sort().join(' ') === key);
+      if (c) return c;
+    }
+    return null;
+  }
+
+  function applyRemitoImport(state, plan, { today = C.isoDate(new Date()), applyChanges = true } = {}) {
+    let s = { ...state, remitos: state.remitos.slice(), clients: state.clients.slice() };
+    let createdClients = 0;
+    for (const it of plan.items) {
+      if (it.status === 'nuevo') {
+        let cli = resolveClient(s, it);
+        if (!cli) {
+          const r = K.addClient(s, { name: it.clientName || ('Cliente ' + it.clientCode), codes: it.clientCode ? [it.clientCode] : [] }, { force: true });
+          s = r.state; cli = r.client; createdClients++;
+        } else if (it.clientCode && !cli.codes.includes(it.clientCode)) {
+          s = { ...s, clients: s.clients.map(c => c.id === cli.id ? { ...c, codes: [...c.codes, it.clientCode] } : c) };
+        }
+        const a = amounts(it.total, s.business.fiscal);
+        s.remitos.push({
+          id: C.uid('rem'), number: it.number, source: 'importado', date: it.date, clientId: cli.id, clientName: cli.name,
+          units: it.units, total: a.total, neto: a.neto, iva: a.iva, items: [], notes: '', status: 'vigente', annulment: null, history: [], createdAt: today,
+        });
+      } else if (it.status === 'cambio' && applyChanges) {
+        s.remitos = s.remitos.map(r => {
+          if (!sameNumber(r.number, it.number)) return r;
+          const a = amounts(it.total, s.business.fiscal);
+          return { ...r, total: a.total, neto: a.neto, iva: a.iva, units: it.units == null ? r.units : it.units,
+            history: [...(r.history || []), { date: today, what: 'Cambió en la importación', from: { total: r.total, units: r.units }, to: { total: a.total, units: it.units } }] };
+        });
+      }
+    }
+    return { ok: true, state: s, createdClients };
+  }
+
+  /* ---------- Generar remito propio ---------- */
+
+  function lineTotals(lines) {
+    let units = 0, total = 0;
+    for (const l of lines) { units += l.qty; total += l.qty * l.price; }
+    return { units, total: C.round2(total) };
+  }
+
+  function cleanLines(lines) {
+    const out = [];
+    for (const l of lines || []) {
+      const desc = C.cleanName(l.desc);
+      const qty = Number(String(l.qty == null ? '' : l.qty).replace(',', '.'));
+      const price = C.parseMoney(l.price);
+      if (!desc && !l.qty && (l.price == null || l.price === '')) continue;
+      if (!desc) return { ok: false, error: 'Falta la descripción en una línea del detalle.' };
+      if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) return { ok: false, error: 'La cantidad de «' + desc + '» tiene que ser un número entero.' };
+      if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
+      out.push({ desc, qty, price });
+    }
+    return { ok: true, lines: out };
+  }
+
+  function createRemito(state, { date, clientId, units, total, lines, notes, today = C.isoDate(new Date()) }) {
+    const cli = state.clients.find(c => c.id === clientId);
+    if (!cli) return { ok: false, error: 'Elegí la clienta.' };
+    if (!date) return { ok: false, error: 'Poné la fecha.' };
+    const cl = cleanLines(lines);
+    if (!cl.ok) return cl;
+    let u, t;
+    if (cl.lines.length) { const lt = lineTotals(cl.lines); u = lt.units; t = lt.total; }
+    else {
+      t = C.parseMoney(total);
+      u = units === '' || units == null ? null : Number(units);
+      if (t == null || t <= 0) return { ok: false, error: 'Poné el importe total.' };
+      if (u != null && (!Number.isInteger(u) || u < 0)) return { ok: false, error: 'Las unidades tienen que ser un número entero.' };
+    }
+    const { prefix, next } = state.remitoNumbering;
+    let n = next;
+    let number = C.formatRemitoNumber(prefix, n);
+    while (findByNumber(state, number)) { n++; number = C.formatRemitoNumber(prefix, n); }
+    const a = amounts(t, state.business.fiscal);
+    const rem = { id: C.uid('rem'), number, source: 'propio', date, clientId: cli.id, clientName: cli.name, units: u, total: a.total, neto: a.neto, iva: a.iva,
+      items: cl.lines, notes: C.cleanName(notes), status: 'vigente', annulment: null, history: [], createdAt: today };
+    return { ok: true, remito: rem, state: { ...state, remitos: [...state.remitos, rem], remitoNumbering: { prefix, next: n + 1 } } };
+  }
+
+  /* ---------- Anular ---------- */
+
+  function annulRemito(state, id, { date, reason, today = C.isoDate(new Date()) }) {
+    const r = state.remitos.find(x => x.id === id);
+    if (!r) return { ok: false, error: 'No encontré ese remito.' };
+    if (r.status === 'anulado') return { ok: false, error: 'Ese remito ya está anulado.' };
+    const why = C.cleanName(reason);
+    if (!why) return { ok: false, error: 'Elegí o escribí el motivo.' };
+    if (!date) return { ok: false, error: 'Poné la fecha de anulación.' };
+    if (date < r.date) return { ok: false, error: 'La anulación no puede ser anterior al remito.' };
+    const upd = { ...r, status: 'anulado', annulment: { date, reason: why }, history: [...(r.history || []), { date: today, what: 'Anulado: ' + why }] };
+    return { ok: true, state: { ...state, remitos: state.remitos.map(x => x.id === id ? upd : x) } };
+  }
+
+  /* ---------- Consultas ---------- */
+
+  function clientRemitos(state, clientId) {
+    return state.remitos.filter(r => r.clientId === clientId).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+  }
+
+  function filterRemitos(state, { q = '', status = 'todos', from = null, to = null } = {}) {
+    const nq = C.normalizeText(q);
+    return state.remitos.filter(r => {
+      if (status !== 'todos' && r.status !== status) return false;
+      if (from && r.date < from) return false;
+      if (to && r.date > to) return false;
+      if (nq) {
+        const hay = C.normalizeText(r.number + ' ' + r.clientName);
+        if (!nq.split(' ').every(t => hay.includes(t))) return false;
+      }
+      return true;
+    }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+  }
+
+  function totals(remitos) {
+    const v = remitos.filter(r => r.status === 'vigente');
+    return { count: remitos.length, vigentes: v.length, units: v.reduce((s, r) => s + (r.units || 0), 0), total: C.round2(v.reduce((s, r) => s + r.total, 0)) };
+  }
+
+  // Si se unen dos clientas, sus remitos pasan a la que queda.
+  function reassignClient(state, fromId, toId) {
+    const to = state.clients.find(c => c.id === toId);
+    if (!to) return state;
+    return { ...state, remitos: state.remitos.map(r => r.clientId === fromId ? { ...r, clientId: toId, clientName: to.name } : r) };
+  }
+
+  return {
+    ANNUL_REASONS, IMPORT_FIELDS,
+    parseNumber, sameNumber, findByNumber, missingNumbers,
+    detectRemitoColumns, planRemitoImport, applyRemitoImport,
+    cleanLines, lineTotals, createRemito, annulRemito,
+    clientRemitos, filterRemitos, totals, reassignClient,
+  };
+});

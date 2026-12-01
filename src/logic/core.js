@@ -154,6 +154,7 @@
       recentClients: [],
       notDuplicates: [],
       mergedClients: {},
+      remitos: [],
     };
   }
 

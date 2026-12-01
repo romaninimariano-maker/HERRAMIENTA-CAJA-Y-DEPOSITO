@@ -8,8 +8,8 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 |---|---|---|
 | 1 | Bienvenida, configuración inicial, cuentas, saldos, respaldo | ✅ Lista |
 | 2 | Clientas: importar desde Excel, repetidas, ficha, buscador | ✅ Lista |
-| 3 | Remitos: importar, generar propios, anular | ⏳ Siguiente |
-| 4 | Caja | ⏳ |
+| 3 | Remitos: importar, generar propios, anular | ✅ Lista |
+| 4 | Caja | ⏳ Siguiente |
 | 5 | Depósito y Logística | ⏳ |
 | 6 | Tablero y exportar | ⏳ |
 
@@ -25,6 +25,7 @@ _Última actualización: 1/12/2026_
 5. **Nombre de la empresa** y nombre de cada producto.
 6. **Usuarios y permisos:** cuántas personas por negocio, qué roles y qué ve cada uno.
 7. **Cifrado de punta a punta, detalle:** cómo compartir la clave entre usuarios del mismo negocio, cómo funciona sin señal y cómo se arma el prototipo.
+7b. **Negocios sin mercadería física (servicios):** no necesitan Depósito ni Logística, solo Caja. Al terminar las pruebas, decidir cómo separarlo: módulos que se apagan, una sub-herramienta, o **Caja como tercer producto** que se vende solo. Revisar también si para ellos el "remito" pasa a ser otro comprobante (venta, orden, servicio).
 8. **Stock semanal:** cargar el stock inicial y final de cada semana para detectar faltantes o sobrantes. Puede ir acá o en Rentabilidad Real.
 
 ### Para consultar afuera
