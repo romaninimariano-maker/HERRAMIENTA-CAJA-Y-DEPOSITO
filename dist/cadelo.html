@@ -1,0 +1,1009 @@
+<title>Cadelo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Cadelo — herramienta de trabajo diario: tablas claras, carga rápida, sin adornos.
+   Layout: barra lateral fija en compu, barra superior en celular; contenido a la derecha. */
+:root {
+  --bg: #f3f6f5;
+  --surface: #ffffff;
+  --surface-2: #eaf0ee;
+  --fg: #142624;
+  --muted: #566a67;
+  --line: #d5dfdc;
+  --accent: #0d7468;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcefeb;
+  --warn: #9a5b00;
+  --warn-soft: #fbefd9;
+  --danger: #b42318;
+  --danger-soft: #fbe3e0;
+  --ok: #1d7448;
+  --focus: #e08a00;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Figtree", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(20 38 36 / 6%), 0 4px 14px rgb(20 38 36 / 6%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1615; --surface: #15201e; --surface-2: #1c2a28; --fg: #e3ece9; --muted: #9db0ac;
+    --line: #2a3b38; --accent: #3cc0ae; --accent-ink: #062320; --accent-soft: #163a35;
+    --warn: #f0b35a; --warn-soft: #3a2b12; --danger: #f2877b; --danger-soft: #3d1c19; --ok: #5fd39a; --focus: #f0b35a;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 14px rgb(0 0 0 / 25%);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1615; --surface: #15201e; --surface-2: #1c2a28; --fg: #e3ece9; --muted: #9db0ac;
+  --line: #2a3b38; --accent: #3cc0ae; --accent-ink: #062320; --accent-soft: #163a35;
+  --warn: #f0b35a; --warn-soft: #3a2b12; --danger: #f2877b; --danger-soft: #3d1c19; --ok: #5fd39a; --focus: #f0b35a;
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 14px rgb(0 0 0 / 25%);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h1 { font-size: 1.75rem; font-weight: 700; }
+h2 { font-size: 1.3rem; font-weight: 650; }
+h3 { font-size: 1.05rem; font-weight: 650; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 0.87rem; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- Estructura ---------- */
+.shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100%; }
+.side { background: var(--surface); border-right: 1px solid var(--line); padding-block: 20px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 14px; display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-family: var(--font-display); font-weight: 800; font-size: 1.05rem; flex: none; overflow: hidden; }
+.brand-mark img { width: 100%; height: 100%; object-fit: cover; }
+.brand-name { font-family: var(--font-display); font-weight: 700; font-size: 1.1rem; line-height: 1.1; }
+.brand-sub { font-size: 0.78rem; color: var(--muted); }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; color: var(--fg); text-decoration: none; font-weight: 550; }
+.nav a:hover { background: var(--surface-2); }
+.nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.nav a.soon { color: var(--muted); font-weight: 500; }
+.tag { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--muted); }
+.main { min-width: 0; padding-block: 28px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.page { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.page-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+.page-head .eyebrow { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+
+@media (max-width: 860px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .side { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; height: auto; flex-direction: column; gap: 10px; padding-block: 10px; padding-right: max(16px, env(safe-area-inset-right, 0px)); border-right: 0; border-bottom: 1px solid var(--line); }
+  .nav { flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 2px; scrollbar-width: thin; }
+  .nav a { white-space: nowrap; flex: none; }
+  .nav a .tag { display: none; }
+  .side-foot { display: none; }
+  .main { padding-block: 18px 48px; }
+  h1 { font-size: 1.45rem; }
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+
+/* ---------- Piezas ---------- */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.card.flat { box-shadow: none; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.row.between { justify-content: space-between; }
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+
+button, .btn { font: inherit; font-weight: 600; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 9px 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; text-decoration: none; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.primary:hover { filter: brightness(1.06); }
+button.ghost { background: transparent; border-color: transparent; color: var(--accent); }
+button.ghost:hover { background: var(--accent-soft); }
+button.danger { color: var(--danger); border-color: var(--danger); background: transparent; }
+button.danger.solid { background: var(--danger); color: #fff; }
+button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+button.icon { min-height: 32px; padding: 4px 9px; font-size: 0.85rem; }
+
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.choice { text-align: left; align-items: flex-start; justify-content: flex-start; flex-direction: column; gap: 4px; padding: 14px 16px; min-height: 76px; border-width: 1.5px; font-weight: 500; }
+.choice strong { font-weight: 650; font-size: 1rem; }
+.choice span { color: var(--muted); font-size: 0.87rem; font-weight: 450; }
+.choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 5px 6px 5px 12px; background: var(--surface); font-weight: 550; min-height: 34px; }
+.chip button { min-height: 24px; height: 24px; width: 24px; padding: 0; border-radius: 999px; border: 0; background: var(--surface-2); color: var(--muted); font-size: 0.9rem; }
+.chip.toggle { padding: 5px 12px; cursor: pointer; font: inherit; font-weight: 550; }
+.chip.toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+label.field { display: flex; flex-direction: column; gap: 5px; font-weight: 600; font-size: 0.9rem; min-width: 0; }
+label.field .hint { font-weight: 450; color: var(--muted); font-size: 0.84rem; }
+input[type="text"], input[type="date"], input[type="search"], input:not([type]) { font: inherit; font-weight: 450; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); min-height: 42px; width: 100%; min-width: 0; }
+input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+input.money { font-family: var(--font-num); text-align: right; }
+.inline-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.inline-add input { flex: 1 1 200px; width: auto; }
+
+.msg { border-radius: 8px; padding: 10px 12px; font-size: 0.9rem; }
+.msg.error { background: var(--danger-soft); color: var(--danger); }
+.msg.warn { background: var(--warn-soft); color: var(--warn); }
+.msg.info { background: var(--accent-soft); color: var(--fg); }
+
+table.list { width: 100%; border-collapse: collapse; }
+table.list th { text-align: left; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.list td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.list td.r, table.list th.r { text-align: right; }
+table.list tr:last-child td { border-bottom: 0; }
+table.list tfoot td { font-weight: 700; border-top: 2px solid var(--line); border-bottom: 0; }
+.table-wrap { overflow-x: auto; }
+
+/* ---------- Configuración inicial ---------- */
+.setup { min-height: 100%; display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+.setup-side { background: var(--surface); border-right: 1px solid var(--line); padding-block: 28px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: 20px; display: flex; flex-direction: column; gap: 22px; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; counter-reset: s; }
+.steps li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; color: var(--muted); font-weight: 550; font-size: 0.92rem; }
+.steps li .dot { width: 22px; height: 22px; border-radius: 999px; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: 0.72rem; font-family: var(--font-num); flex: none; }
+.steps li.done .dot { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.steps li.current { color: var(--fg); background: var(--accent-soft); }
+.steps li.current .dot { border-color: var(--accent); color: var(--accent); }
+.steps li .opt { margin-left: auto; font-size: 0.72rem; color: var(--muted); font-weight: 500; }
+.steps button { all: unset; display: contents; cursor: pointer; }
+.setup-main { min-width: 0; padding-block: 40px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.setup-card { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.setup-card .lead { font-size: 1.02rem; color: var(--muted); max-width: 60ch; }
+.setup-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 18px; }
+.progress { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); border-radius: 999px; transition: width .25s ease; }
+@media (max-width: 860px) {
+  .setup { grid-template-columns: minmax(0, 1fr); }
+  .setup-side { border-right: 0; border-bottom: 1px solid var(--line); padding-block: 14px; gap: 10px; padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); }
+  .steps { display: none; }
+  .setup-main { padding-block: 22px 48px; }
+}
+
+/* ---------- Bienvenida ---------- */
+.welcome { min-height: 100%; display: grid; place-items: center; padding-block: 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.welcome-box { max-width: 560px; display: flex; flex-direction: column; gap: 22px; }
+.welcome-logo { font-family: var(--font-display); font-weight: 800; font-size: clamp(3rem, 9vw, 4.6rem); letter-spacing: -0.04em; line-height: 0.9; color: var(--accent); }
+.welcome-logo span { color: var(--fg); }
+.spell { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
+.spell b { color: var(--fg); font-family: var(--font-display); }
+
+.hello { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.hello .logo { width: 64px; height: 64px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-family: var(--font-display); font-size: 1.8rem; font-weight: 800; overflow: hidden; flex: none; }
+.hello .logo img { width: 100%; height: 100%; object-fit: cover; }
+.quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.quick button { justify-content: flex-start; text-align: left; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 72px; padding: 12px 14px; }
+.quick button span { font-weight: 450; color: var(--muted); font-size: 0.84rem; }
+
+.amount { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 600; }
+.hidden-amount { letter-spacing: 0.1em; color: var(--muted); }
+.big-total { font-family: var(--font-num); font-size: 2rem; font-weight: 600; letter-spacing: -0.02em; }
+
+.logo-pick { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.logo-preview { width: 72px; height: 72px; border-radius: 14px; border: 1.5px dashed var(--line); display: grid; place-items: center; color: var(--muted); font-size: 0.75rem; overflow: hidden; background: var(--surface-2); }
+.logo-preview img { width: 100%; height: 100%; object-fit: cover; }
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.compare { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 0.88rem; }
+.compare div { padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.compare div:nth-last-child(-n+2) { border-bottom: 0; }
+.compare .h { font-weight: 700; background: var(--surface-2); }
+
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-weight: 600; z-index: 50; box-shadow: var(--shadow); max-width: calc(100% - 32px); }
+.confirm { border: 1.5px solid var(--danger); background: var(--danger-soft); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.empty { border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 22px; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+.soon-box { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+.soon-box ul { margin: 0; padding-left: 20px; color: var(--muted); }
+
+</style>
+<div id="app"></div>
+<script>
+/*
+ * Cadelo — lógica central (sin pantallas).
+ * Funciones puras: se usan en la página y en las pruebas automáticas.
+ * Etapa 1: configuración del negocio, cuentas, lenguaje, IVA, respaldo.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloCore = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const SCHEMA_VERSION = 1;
+  const APP = 'cadelo';
+
+  /* ---------- Plata ---------- */
+
+  // Interpreta lo que escribe una persona en Argentina: "1.234,50", "1234.5", "$ 60 mil", "60k".
+  function parseMoney(input) {
+    if (typeof input === 'number') return Number.isFinite(input) ? round2(input) : null;
+    if (input == null) return null;
+    let s = String(input).trim().toLowerCase();
+    if (!s) return null;
+    let mult = 1;
+    if (/\d\s*(millones|millón|millon|m)$/.test(s)) { mult = 1e6; s = s.replace(/\s*(millones|millón|millon|m)$/, ''); }
+    else if (/\d\s*(mil|k)$/.test(s)) { mult = 1000; s = s.replace(/\s*(mil|k)$/, ''); }
+    s = s.replace(/[$\s]/g, '');
+    const neg = s.startsWith('-');
+    s = s.replace(/^[-+]/, '');
+    if (!/^[\d.,]+$/.test(s)) return null;
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    if (lastComma > -1 && lastDot > -1) {
+      // El separador que aparece último es el decimal.
+      if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
+      else s = s.replace(/,/g, '');
+    } else if (lastComma > -1) {
+      const dec = s.length - lastComma - 1;
+      s = (s.split(',').length === 2 && dec <= 2) ? s.replace(',', '.') : s.replace(/,/g, '');
+    } else if (lastDot > -1) {
+      const parts = s.split('.');
+      const dec = s.length - lastDot - 1;
+      // "1.234" o "1.234.567" = miles; "12.5" o "12.50" = decimales.
+      if (!(parts.length === 2 && dec <= 2)) s = s.replace(/\./g, '');
+    }
+    const n = Number(s);
+    if (!Number.isFinite(n)) return null;
+    return round2((neg ? -n : n) * mult);
+  }
+
+  function round2(n) { return Math.round(n * 100) / 100; }
+
+  function formatMoney(n, { decimals = 'auto', sign = false } = {}) {
+    if (n == null || !Number.isFinite(n)) return '—';
+    const abs = Math.abs(n);
+    const hasCents = Math.round(abs * 100) % 100 !== 0;
+    const d = decimals === 'auto' ? (hasCents ? 2 : 0) : decimals;
+    const [int, frac] = abs.toFixed(d).split('.');
+    const intFmt = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const body = '$ ' + intFmt + (frac ? ',' + frac : '');
+    if (n < 0) return '−' + body;
+    return (sign && n > 0 ? '+' : '') + body;
+  }
+
+  /* ---------- IVA según condición fiscal ---------- */
+
+  const FISCAL = {
+    monotributo: { label: 'Monotributo', usesIva: false },
+    responsable_inscripto: { label: 'Responsable inscripto', usesIva: true },
+    sociedad: { label: 'Sociedad (SRL, SA, SAS)', usesIva: true },
+    exento: { label: 'Exento de IVA', usesIva: false },
+  };
+
+  function usesIva(fiscal) { return !!(FISCAL[fiscal] && FISCAL[fiscal].usesIva); }
+
+  // Separa un importe final en neto + IVA solo si el negocio discrimina IVA.
+  function splitIva(total, fiscal, rate = 0.21) {
+    if (!usesIva(fiscal)) return { total: round2(total), neto: round2(total), iva: 0 };
+    const neto = round2(total / (1 + rate));
+    return { total: round2(total), neto, iva: round2(total - neto) };
+  }
+
+  /* ---------- Lenguaje sencillo / técnico ---------- */
+
+  const TERMS = {
+    receivables: { sencillo: 'Plata que te deben', tecnico: 'Cuentas por cobrar' },
+    payables: { sencillo: 'Lo que debés a proveedores', tecnico: 'Cuentas por pagar' },
+    cashflow: { sencillo: 'Plata que entró y salió', tecnico: 'Flujo de caja' },
+    cashCount: { sencillo: 'Contar la plata de la caja', tecnico: 'Arqueo de caja' },
+    credit: { sencillo: 'Plata a favor de la clienta', tecnico: 'Saldo acreedor' },
+    openingBalance: { sencillo: 'Con cuánta plata arrancás', tecnico: 'Saldo inicial' },
+    accounts: { sencillo: 'Dónde tenés la plata', tecnico: 'Cuentas y cajas' },
+    transfer: { sencillo: 'Pasar plata entre cuentas', tecnico: 'Transferencia entre cuentas' },
+    ownerDraw: { sencillo: 'Plata que se lleva un socio', tecnico: 'Retiro de socio' },
+    overdue: { sencillo: 'Atrasada', tecnico: 'En mora' },
+    deliveryNote: { sencillo: 'Remito', tecnico: 'Remito' },
+    fiscal: { sencillo: 'Cómo estás inscripto en ARCA', tecnico: 'Condición fiscal' },
+  };
+
+  function term(key, mode) {
+    const t = TERMS[key];
+    if (!t) return key;
+    return t[mode === 'tecnico' ? 'tecnico' : 'sencillo'];
+  }
+
+  /* ---------- Opciones sugeridas (todas editables) ---------- */
+
+  const ACCOUNT_TYPES = {
+    efectivo: { label: 'Efectivo', hint: 'La caja con billetes' },
+    banco: { label: 'Cuenta de banco', hint: 'Transferencias, débito' },
+    billetera: { label: 'Billetera virtual', hint: 'Mercado Pago, Ualá, Naranja X…' },
+    tarjeta: { label: 'Tarjetas / cobro con posnet', hint: 'Se acredita después' },
+    cheques: { label: 'Cheques y eCheq', hint: 'Cartera de cheques' },
+  };
+
+  const SUGGESTED_SHIPPING = ['Moto', 'Correo Argentino', 'Andreani', 'OCA', 'Vía Cargo', 'Retiro en el local'];
+
+  const EXPENSE_FAMILIES = [
+    { id: 'compra', kind: 'compra', label: 'Compra de mercadería' },
+    { id: 'fijos', kind: 'pago', label: 'Gastos fijos' },
+    { id: 'variables', kind: 'pago', label: 'Gastos variables' },
+    { id: 'sueldos', kind: 'pago', label: 'Sueldos y adelantos' },
+    { id: 'envios', kind: 'pago', label: 'Envíos y mensajería' },
+    { id: 'impuestos', kind: 'pago', label: 'Impuestos' },
+  ];
+
+  /* ---------- Estado inicial ---------- */
+
+  let idCounter = 0;
+  function uid(prefix) {
+    idCounter = (idCounter + 1) % 1e6;
+    return prefix + '_' + Date.now().toString(36) + idCounter.toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function emptyState(today = isoDate(new Date())) {
+    return {
+      app: APP,
+      schema: SCHEMA_VERSION,
+      createdAt: today,
+      setupDone: false,
+      setupStep: 0,
+      business: { name: '', logo: null, fiscal: null, language: null, ships: null },
+      accounts: [{ id: 'acc_efectivo', type: 'efectivo', name: 'Efectivo', fixed: true, opening: null }],
+      people: [],
+      partners: [],
+      shipping: [],
+      pickupPoints: [],
+      suppliers: [],
+      remitoNumbering: { prefix: '0001', next: 1 },
+      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7 },
+      openingDate: today,
+      ui: { hideAmounts: false },
+    };
+  }
+
+  function isoDate(d) {
+    const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return z.toISOString().slice(0, 10);
+  }
+
+  /* ---------- Cuentas ---------- */
+
+  function cleanName(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+  function sameName(a, b) { return normalizeText(a) === normalizeText(b); }
+
+  function normalizeText(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function addAccount(state, { type, name }) {
+    const n = cleanName(name);
+    if (!n) return { ok: false, error: 'Poné un nombre para la cuenta.' };
+    if (!ACCOUNT_TYPES[type] || type === 'efectivo') return { ok: false, error: 'Elegí qué tipo de cuenta es.' };
+    if (state.accounts.some(a => sameName(a.name, n))) return { ok: false, error: 'Ya tenés una cuenta con ese nombre.' };
+    const acc = { id: uid('acc'), type, name: n, fixed: false, opening: null };
+    return { ok: true, state: { ...state, accounts: [...state.accounts, acc] }, account: acc };
+  }
+
+  function renameAccount(state, id, name) {
+    const n = cleanName(name);
+    const acc = state.accounts.find(a => a.id === id);
+    if (!acc) return { ok: false, error: 'No encontré esa cuenta.' };
+    if (acc.fixed) return { ok: false, error: 'La cuenta Efectivo no se puede renombrar.' };
+    if (!n) return { ok: false, error: 'Poné un nombre para la cuenta.' };
+    if (state.accounts.some(a => a.id !== id && sameName(a.name, n))) return { ok: false, error: 'Ya tenés una cuenta con ese nombre.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === id ? { ...a, name: n } : a) } };
+  }
+
+  function removeAccount(state, id) {
+    const acc = state.accounts.find(a => a.id === id);
+    if (!acc) return { ok: false, error: 'No encontré esa cuenta.' };
+    if (acc.fixed) return { ok: false, error: 'La cuenta Efectivo no se puede borrar.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.filter(a => a.id !== id) } };
+  }
+
+  function setOpening(state, id, value) {
+    const v = value === '' || value == null ? null : parseMoney(value);
+    if (value !== '' && value != null && v == null) return { ok: false, error: 'No entendí el importe. Escribilo así: 150.000 o 150000.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === id ? { ...a, opening: v } : a) } };
+  }
+
+  function totalOpening(state) {
+    return round2(state.accounts.reduce((s, a) => s + (a.opening || 0), 0));
+  }
+
+  /* ---------- Listas de nombres (personas, medios, puntos, proveedores) ---------- */
+
+  function addToList(list, name) {
+    const n = cleanName(name);
+    if (!n) return { ok: false, error: 'Escribí un nombre.' };
+    if (list.some(x => sameName(x.name, n))) return { ok: false, error: 'Ya está en la lista.' };
+    return { ok: true, list: [...list, { id: uid('it'), name: n }] };
+  }
+
+  function removeFromList(list, id) { return list.filter(x => x.id !== id); }
+
+  function toggleInList(list, name) {
+    const found = list.find(x => sameName(x.name, name));
+    if (found) return removeFromList(list, found.id);
+    return [...list, { id: uid('it'), name: cleanName(name) }];
+  }
+
+  /* ---------- Numeración de remitos ---------- */
+
+  function setNumbering(state, { prefix, next }) {
+    const p = String(prefix == null ? state.remitoNumbering.prefix : prefix).replace(/\D/g, '');
+    const nRaw = next == null ? state.remitoNumbering.next : String(next).replace(/\D/g, '');
+    const n = Number(nRaw);
+    if (!p || p.length > 5) return { ok: false, error: 'El punto de venta son hasta 5 números, por ejemplo 0001.' };
+    if (!Number.isInteger(n) || n < 1) return { ok: false, error: 'El próximo número tiene que ser 1 o más.' };
+    return { ok: true, state: { ...state, remitoNumbering: { prefix: p.padStart(4, '0'), next: n } } };
+  }
+
+  function formatRemitoNumber(prefix, n) {
+    return 'R ' + String(prefix).padStart(4, '0') + '-' + String(n).padStart(8, '0');
+  }
+
+  /* ---------- Alertas ---------- */
+
+  function setAlert(state, key, days) {
+    const n = Number(String(days).replace(/\D/g, ''));
+    if (!(key in state.alerts)) return { ok: false, error: 'Alerta desconocida.' };
+    if (!Number.isInteger(n) || n < 1 || n > 365) return { ok: false, error: 'Poné una cantidad de días entre 1 y 365.' };
+    return { ok: true, state: { ...state, alerts: { ...state.alerts, [key]: n } } };
+  }
+
+  /* ---------- Pasos de la configuración inicial ---------- */
+
+  // De menos a más: lo imprescindible primero; lo opcional se puede saltear.
+  const STEPS = [
+    { id: 'negocio', title: 'Tu negocio', required: true },
+    { id: 'fiscal', title: 'Condición fiscal', required: true },
+    { id: 'lenguaje', title: 'Cómo te hablamos', required: true },
+    { id: 'despacho', title: 'Cómo entregás', required: true },
+    { id: 'cuentas', title: 'Dónde tenés la plata', required: true },
+    { id: 'saldos', title: 'Con cuánto arrancás', required: false },
+    { id: 'equipo', title: 'Quiénes trabajan', required: false },
+    { id: 'envios', title: 'Envíos y retiros', required: false, onlyIfShips: true },
+    { id: 'proveedores', title: 'Proveedores y marcas', required: false },
+    { id: 'remitos', title: 'Numeración de remitos', required: false },
+    { id: 'alertas', title: 'Avisos', required: false },
+  ];
+
+  function stepsFor(state) {
+    return STEPS.filter(s => !s.onlyIfShips || state.business.ships !== false);
+  }
+
+  function stepComplete(state, stepId) {
+    const b = state.business;
+    switch (stepId) {
+      case 'negocio': return cleanName(b.name).length > 0;
+      case 'fiscal': return !!FISCAL[b.fiscal];
+      case 'lenguaje': return b.language === 'sencillo' || b.language === 'tecnico';
+      case 'despacho': return b.ships === true || b.ships === false;
+      case 'cuentas': return state.accounts.length >= 1;
+      default: return true;
+    }
+  }
+
+  function canFinishSetup(state) {
+    return stepsFor(state).filter(s => s.required).every(s => stepComplete(state, s.id));
+  }
+
+  function finishSetup(state) {
+    if (!canFinishSetup(state)) return { ok: false, error: 'Faltan datos obligatorios.' };
+    return { ok: true, state: { ...state, setupDone: true } };
+  }
+
+  /* ---------- Respaldo ---------- */
+
+  function serialize(state) {
+    return JSON.stringify({ ...state, savedAt: new Date().toISOString() });
+  }
+
+  function parseBackup(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'El archivo no es un respaldo de Cadelo.' }; }
+    if (!data || data.app !== APP) return { ok: false, error: 'El archivo no es un respaldo de Cadelo.' };
+    if (typeof data.schema !== 'number' || data.schema > SCHEMA_VERSION) return { ok: false, error: 'El respaldo es de una versión más nueva de Cadelo.' };
+    const base = emptyState(data.createdAt);
+    const merged = { ...base, ...data, business: { ...base.business, ...data.business }, alerts: { ...base.alerts, ...data.alerts }, remitoNumbering: { ...base.remitoNumbering, ...data.remitoNumbering }, ui: { ...base.ui, ...data.ui } };
+    if (!Array.isArray(merged.accounts) || !merged.accounts.some(a => a.type === 'efectivo')) {
+      merged.accounts = [base.accounts[0], ...(Array.isArray(merged.accounts) ? merged.accounts : [])];
+    }
+    delete merged.savedAt;
+    return { ok: true, state: merged };
+  }
+
+  function backupFileName(state, now = new Date()) {
+    const slug = normalizeText(state.business.name || 'negocio').replace(/ /g, '-').slice(0, 30) || 'negocio';
+    return 'cadelo-respaldo-' + slug + '-' + isoDate(now) + '.json';
+  }
+
+  return {
+    SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
+    parseMoney, formatMoney, round2, usesIva, splitIva, term,
+    emptyState, isoDate, uid, normalizeText, cleanName,
+    addAccount, renameAccount, removeAccount, setOpening, totalOpening,
+    addToList, removeFromList, toggleInList,
+    setNumbering, formatRemitoNumber, setAlert,
+    stepsFor, stepComplete, canFinishSetup, finishSetup,
+    serialize, parseBackup, backupFileName,
+  };
+});
+
+</script>
+<script>
+/* Cadelo — pantallas. Toda la lógica de cálculo vive en CadeloCore (src/logic). */
+(function () {
+  'use strict';
+  const C = window.CadeloCore;
+  const STORE_KEY = 'cadelo.state.v1';
+  const root = document.getElementById('app');
+  try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
+
+  /* ---------- Estado y guardado ---------- */
+  let state = load();
+  let storageOk = true;
+  let downloads = null;
+  let flash = null; // { kind, text } mensaje de error del paso
+  let confirming = null;
+  let pendingAcctType = 'banco';
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) { const r = C.parseBackup(raw); if (r.ok) return r.state; }
+    } catch (e) { /* sin almacenamiento */ }
+    return C.emptyState();
+  }
+  function save() {
+    try { localStorage.setItem(STORE_KEY, C.serialize(state)); storageOk = true; }
+    catch (e) { storageOk = false; }
+  }
+  function set(next) { state = next; save(); render(); }
+  function apply(result) {
+    if (!result.ok) { flash = { kind: 'error', text: result.error }; render(); return false; }
+    flash = null; set(result.state); return true;
+  }
+
+  if (window.claude && typeof window.claude.use === 'function') {
+    window.claude.use('downloads').then(d => { downloads = d; render(); }).catch(() => {});
+  }
+
+  /* ---------- Ayudas para armar el DOM (sin innerHTML con datos) ---------- */
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else if (v === true) el.setAttribute(k, '');
+      else el.setAttribute(k, v);
+    }
+    for (const k of kids.flat(Infinity)) {
+      if (k == null || k === false) continue;
+      el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    }
+    return el;
+  }
+  const t = key => C.term(key, state.business.language);
+  const money = n => state.ui.hideAmounts ? h('span', { class: 'amount hidden-amount', 'aria-label': 'Monto oculto' }, '$ •••••') : h('span', { class: 'amount' }, C.formatMoney(n));
+
+  function toast(text) {
+    const el = h('div', { class: 'toast', role: 'status' }, text);
+    document.body.append(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+
+  function initials(name) {
+    const w = C.cleanName(name).split(' ').filter(Boolean);
+    return ((w[0] || 'C')[0] + (w[1] ? w[1][0] : '')).toUpperCase();
+  }
+  function logoBox(cls) {
+    const b = state.business;
+    return h('div', { class: cls }, b.logo ? h('img', { src: b.logo, alt: 'Logo de ' + (b.name || 'tu negocio') }) : initials(b.name || 'Cadelo'));
+  }
+
+  /* ---------- Respaldo ---------- */
+  async function downloadBackup() {
+    if (!downloads) { toast('Esta vista no permite descargar archivos.'); return; }
+    try {
+      await downloads.save({ filename: C.backupFileName(state), data: C.serialize(state) });
+      toast('Respaldo descargado');
+    } catch (e) {
+      if (e && e.code === 'declined') return;
+      toast('No se pudo descargar el respaldo.');
+    }
+  }
+  function restoreInput(onDone) {
+    return h('input', {
+      type: 'file', accept: '.json,application/json', 'aria-label': 'Elegir archivo de respaldo',
+      onchange: async (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const r = C.parseBackup(await f.text());
+        if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+        flash = null; set(r.state); toast('Respaldo restaurado'); if (onDone) onDone();
+      },
+    });
+  }
+
+  /* ---------- Logo ---------- */
+  function pickLogo(ev) {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { flash = { kind: 'error', text: 'El logo tiene que ser una imagen (PNG, JPG…).' }; render(); return; }
+    const img = new Image();
+    const url = URL.createObjectURL(f);
+    img.onload = () => {
+      const max = 256, s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      set({ ...state, business: { ...state.business, logo: c.toDataURL('image/png') } });
+    };
+    img.onerror = () => { flash = { kind: 'error', text: 'No pude abrir esa imagen.' }; render(); };
+    img.src = url;
+  }
+
+  /* ---------- Bloques de configuración (se usan en el asistente y en Configuración) ---------- */
+  const blocks = {
+    negocio() {
+      const b = state.business;
+      return h('div', { class: 'stack' },
+        h('label', { class: 'field', for: 'biz-name' }, 'Nombre del negocio',
+          h('input', { id: 'biz-name', type: 'text', value: b.name, placeholder: 'Por ejemplo: El Baúl', autocomplete: 'organization',
+            oninput: e => { state = { ...state, business: { ...state.business, name: e.target.value } }; save(); refreshNav(); const nb = document.getElementById('next'); if (nb) nb.disabled = !C.stepComplete(state, 'negocio'); } })),
+        h('div', { class: 'field' }, h('span', null, 'Logo ', h('span', { class: 'hint' }, '(opcional: va en los remitos y en la hoja de ruta)')),
+          h('div', { class: 'logo-pick' },
+            h('div', { class: 'logo-preview' }, b.logo ? h('img', { src: b.logo, alt: 'Logo cargado' }) : 'Sin logo'),
+            h('span', { class: 'btn file-btn' }, b.logo ? 'Cambiar logo' : 'Subir logo', h('input', { id: 'biz-logo', type: 'file', accept: 'image/*', onchange: pickLogo, 'aria-label': 'Subir logo' })),
+            b.logo ? h('button', { class: 'ghost', type: 'button', onclick: () => set({ ...state, business: { ...state.business, logo: null } }) }, 'Quitar') : null)));
+    },
+    fiscal() {
+      const cur = state.business.fiscal;
+      const info = {
+        monotributo: 'No discriminás IVA. Los importes se toman tal cual.',
+        responsable_inscripto: 'Se guarda el importe sin IVA y el IVA por separado.',
+        sociedad: 'Igual que responsable inscripto: neto e IVA por separado.',
+        exento: 'No discriminás IVA.',
+      };
+      return h('div', { class: 'stack' },
+        h('div', { class: 'choice-grid' }, Object.entries(C.FISCAL).map(([k, v]) =>
+          h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === k), onclick: () => set({ ...state, business: { ...state.business, fiscal: k } }) },
+            h('strong', null, v.label), h('span', null, info[k])))),
+        h('p', { class: 'muted small' }, 'Es informativo y define cómo se trata el IVA. Lo podés cambiar después en Configuración.'));
+    },
+    lenguaje() {
+      const cur = state.business.language;
+      const rows = ['receivables', 'cashCount', 'credit', 'ownerDraw'];
+      return h('div', { class: 'stack' },
+        h('div', { class: 'choice-grid' },
+          h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === 'sencillo'), onclick: () => set({ ...state, business: { ...state.business, language: 'sencillo' } }) },
+            h('strong', null, 'Sencillo'), h('span', null, 'Palabras de todos los días, con ayudas cortas.')),
+          h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === 'tecnico'), onclick: () => set({ ...state, business: { ...state.business, language: 'tecnico' } }) },
+            h('strong', null, 'Técnico'), h('span', null, 'Términos de administración y contabilidad.'))),
+        h('div', { class: 'compare', role: 'table', 'aria-label': 'Ejemplos de lenguaje' },
+          h('div', { class: 'h', role: 'columnheader' }, 'Sencillo'), h('div', { class: 'h', role: 'columnheader' }, 'Técnico'),
+          rows.map(k => [h('div', { role: 'cell' }, C.TERMS[k].sencillo), h('div', { role: 'cell' }, C.TERMS[k].tecnico)])),
+        h('p', { class: 'muted small' }, 'Cambia solo las palabras, nunca los números. Lo podés cambiar cuando quieras.'));
+    },
+    despacho() {
+      const cur = state.business.ships;
+      return h('div', { class: 'stack' },
+        h('div', { class: 'choice-grid' },
+          h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === true), onclick: () => set({ ...state, business: { ...state.business, ships: true } }) },
+            h('strong', null, 'Sí, preparo y entrego pedidos'), h('span', null, 'Moto, correo, retiro en el local. Se activan Depósito y Logística.')),
+          h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === false), onclick: () => set({ ...state, business: { ...state.business, ships: false } }) },
+            h('strong', null, 'No, vendo y entrego en el momento'), h('span', null, 'Solo Caja. Depósito y Logística quedan apagados.'))),
+        h('p', { class: 'muted small' }, 'Lo podés cambiar después.'));
+    },
+    cuentas() {
+      const typeBtns = Object.entries(C.ACCOUNT_TYPES).filter(([k]) => k !== 'efectivo').map(([k, v]) =>
+        h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(pendingAcctType === k), onclick: () => { pendingAcctType = k; render(); } }, v.label));
+      const add = () => {
+        const inp = document.getElementById('acc-name');
+        if (apply(C.addAccount(state, { type: pendingAcctType, name: inp.value }))) { toast('Cuenta agregada'); focusLater('acc-name'); }
+      };
+      return h('div', { class: 'stack' },
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', null, 'Tipo'), h('th', { class: 'r' }, ''))),
+          h('tbody', null, state.accounts.map(a => h('tr', null,
+            h('td', null, h('strong', null, a.name)),
+            h('td', { class: 'muted' }, C.ACCOUNT_TYPES[a.type] ? C.ACCOUNT_TYPES[a.type].label : a.type),
+            h('td', { class: 'r' }, a.fixed ? h('span', { class: 'tag' }, 'Fija') :
+              h('button', { type: 'button', class: 'icon danger', 'aria-label': 'Quitar ' + a.name, onclick: () => apply(C.removeAccount(state, a.id)) }, 'Quitar'))))))),
+        h('div', { class: 'stack' },
+          h('span', { class: 'small', style: 'font-weight:600' }, 'Agregar una cuenta: ¿de qué tipo es?'),
+          h('div', { class: 'chips' }, typeBtns),
+          h('div', { class: 'inline-add' },
+            h('input', { id: 'acc-name', type: 'text', placeholder: C.ACCOUNT_TYPES[pendingAcctType].hint.startsWith('Mercado') ? 'Por ejemplo: Mercado Pago' : 'Por ejemplo: Banco Galicia, Cuenta de Dami…', 'aria-label': 'Nombre de la cuenta',
+              onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); add(); } } }),
+            h('button', { type: 'button', class: 'primary', onclick: add }, 'Agregar'))),
+        h('p', { class: 'muted small' }, 'Ponele el nombre que quieras: el del banco, el de la persona, el que te sirva. Efectivo viene siempre.'));
+    },
+    saldos() {
+      const rows = state.accounts.map(a => h('tr', null,
+        h('td', null, h('strong', null, a.name), h('div', { class: 'muted small' }, C.ACCOUNT_TYPES[a.type] ? C.ACCOUNT_TYPES[a.type].label : '')),
+        h('td', { class: 'r', style: 'width: 46%' },
+          h('input', { id: 'open-' + a.id, class: 'money', type: 'text', inputmode: 'decimal', placeholder: '$ 0', 'aria-label': 'Saldo inicial de ' + a.name,
+            value: a.opening == null ? '' : C.formatMoney(a.opening).replace('$ ', ''),
+            onchange: e => apply(C.setOpening(state, a.id, e.target.value)) }))));
+      return h('div', { class: 'stack' },
+        h('label', { class: 'field', for: 'open-date', style: 'max-width:260px' }, 'Fecha de arranque',
+          h('input', { id: 'open-date', type: 'date', value: state.openingDate, onchange: e => set({ ...state, openingDate: e.target.value || state.openingDate }) })),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, t('openingBalance')))),
+          h('tbody', null, rows),
+          h('tfoot', null, h('tr', null, h('td', null, 'Total'), h('td', { class: 'r' }, h('span', { class: 'amount' }, C.formatMoney(C.totalOpening(state)))))))),
+        h('p', { class: 'muted small' }, 'Se carga una sola vez. Después cada mes arranca con lo que quedó del anterior. Podés escribir 150.000, 150000 o 150 mil.'));
+    },
+    equipo() {
+      return h('div', { class: 'stack' },
+        listEditor('people', 'Personas que trabajan', 'Por ejemplo: Damián, Lalo', 'Preparan pedidos, controlan, cobran.'),
+        listEditor('partners', 'Socios', 'Por ejemplo: Mariano, Carolina', 'Para registrar retiros y aportes de cada socio.'));
+    },
+    envios() {
+      return h('div', { class: 'stack' },
+        h('div', { class: 'stack' },
+          h('span', { style: 'font-weight:600' }, 'Medios de envío que usás'),
+          h('div', { class: 'chips' }, C.SUGGESTED_SHIPPING.map(name => {
+            const on = state.shipping.some(x => C.normalizeText(x.name) === C.normalizeText(name));
+            return h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(on), onclick: () => set({ ...state, shipping: C.toggleInList(state.shipping, name) }) }, name);
+          })),
+          listEditor('shipping', null, 'Otro medio: Uber Flash, cadete…', null, true)),
+        listEditor('pickupPoints', 'Puntos de retiro', 'Por ejemplo: Local Caballito, Flores', 'Lugares donde las clientas pueden retirar.'));
+    },
+    proveedores() {
+      return listEditor('suppliers', 'Proveedores y marcas de mercadería', 'Por ejemplo: Indu, Billú, Skin', 'Sirve para ver en qué se va la plata de las compras.');
+    },
+    remitos() {
+      const n = state.remitoNumbering;
+      return h('div', { class: 'stack' },
+        h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'rem-prefix' }, 'Punto de venta', h('span', { class: 'hint' }, 'Hasta 5 números'),
+            h('input', { id: 'rem-prefix', type: 'text', inputmode: 'numeric', value: n.prefix, onchange: e => apply(C.setNumbering(state, { prefix: e.target.value })) })),
+          h('label', { class: 'field', for: 'rem-next' }, 'Próximo número', h('span', { class: 'hint' }, 'Si venías numerando en otro sistema, seguí desde ahí'),
+            h('input', { id: 'rem-next', type: 'text', inputmode: 'numeric', value: String(n.next), onchange: e => apply(C.setNumbering(state, { next: e.target.value })) }))),
+        h('div', { class: 'msg info' }, 'Tu próximo remito va a salir con el número ', h('strong', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)), '. Los números siguen solos, uno tras otro.'));
+    },
+    alertas() {
+      const rows = [
+        ['overdueDays', 'Avisarme cuando una clienta está ' + t('overdue').toLowerCase() + ' después de', [7, 15, 30]],
+        ['storedOrderDays', 'Pedidos guardados sin retirar: avisarme a los', [15, 30, 45]],
+        ['exchangeDays', 'Cambios pendientes de resolver: avisarme a los', [3, 7, 15]],
+      ];
+      return h('div', { class: 'stack' }, rows.map(([key, label, presets]) =>
+        h('div', { class: 'stack', style: 'gap:6px' },
+          h('span', { style: 'font-weight:600' }, label),
+          h('div', { class: 'row' },
+            presets.map(d => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(state.alerts[key] === d), onclick: () => apply(C.setAlert(state, key, d)) }, d + ' días')),
+            h('label', { class: 'row small muted', style: 'gap:6px' }, 'Otro:',
+              h('input', { type: 'text', inputmode: 'numeric', style: 'width:80px', value: presets.includes(state.alerts[key]) ? '' : String(state.alerts[key]), 'aria-label': 'Otra cantidad de días',
+                onchange: e => { if (e.target.value) apply(C.setAlert(state, key, e.target.value)); } }))))),
+        h('p', { class: 'muted small' }, 'En la versión en línea estos avisos llegan al celular de quien elijas.'));
+    },
+  };
+
+  function listEditor(key, title, placeholder, hint, compact) {
+    const id = 'add-' + key;
+    const add = () => {
+      const inp = document.getElementById(id);
+      const r = C.addToList(state[key], inp.value);
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; set({ ...state, [key]: r.list }); focusLater(id);
+    };
+    const custom = compact ? state[key].filter(x => !C.SUGGESTED_SHIPPING.some(s => C.normalizeText(s) === C.normalizeText(x.name))) : state[key];
+    return h('div', { class: 'stack' },
+      title ? h('span', { style: 'font-weight:600' }, title, hint ? h('span', { class: 'muted small', style: 'font-weight:450' }, ' · ' + hint) : null) : null,
+      custom.length ? h('div', { class: 'chips' }, custom.map(x => h('span', { class: 'chip' }, x.name,
+        h('button', { type: 'button', 'aria-label': 'Quitar ' + x.name, onclick: () => set({ ...state, [key]: C.removeFromList(state[key], x.id) }) }, '×')))) : null,
+      h('div', { class: 'inline-add' },
+        h('input', { id, type: 'text', placeholder, 'aria-label': title || placeholder, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); add(); } } }),
+        h('button', { type: 'button', onclick: add }, 'Agregar')));
+  }
+
+  function focusLater(id) { setTimeout(() => { const el = document.getElementById(id); if (el) el.focus(); }, 0); }
+
+  const LEADS = {
+    negocio: 'Empecemos por lo básico. Con el nombre alcanza; el logo lo podés subir ahora o después.',
+    fiscal: '¿Cómo está inscripto tu negocio en ARCA? Define si se separa el IVA.',
+    lenguaje: '¿Cómo preferís que te hable Cadelo?',
+    despacho: '¿Preparás pedidos para entregar después, o vendés y entregás en el momento?',
+    cuentas: 'Cargá todas las cuentas donde entra o sale plata. Efectivo ya está.',
+    saldos: '¿Con cuánta plata arranca cada cuenta hoy? Si no lo sabés ahora, lo completás después.',
+    equipo: '¿Quiénes trabajan con vos? Sirve para saber quién preparó, controló o cobró.',
+    envios: '¿Cómo entregás y dónde pueden retirar?',
+    proveedores: '¿A quién le comprás mercadería?',
+    remitos: 'Cadelo genera tus remitos con número automático y correlativo.',
+    alertas: '¿Cuándo querés que te avisemos? Cada negocio pone sus tiempos.',
+  };
+
+  /* ---------- Pantallas ---------- */
+  function viewWelcome() {
+    return h('div', { class: 'welcome' }, h('div', { class: 'welcome-box' },
+      h('div', { class: 'welcome-logo', 'aria-label': 'Cadelo' }, 'Ca', h('span', null, 'de'), 'lo'),
+      h('div', { class: 'spell' }, h('span', null, h('b', null, 'Ca'), 'ja'), h('span', null, h('b', null, 'De'), 'pósito'), h('span', null, h('b', null, 'Lo'), 'gística')),
+      h('h1', null, 'Tu negocio ordenado, de la venta a la entrega.'),
+      h('p', { class: 'muted' }, 'Vamos a configurar tu negocio en unos minutos, con preguntas cortas. Lo obligatorio son 5 pasos; el resto lo podés completar después.'),
+      flash ? h('div', { class: 'msg ' + flash.kind }, flash.text) : null,
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'primary', id: 'start', onclick: () => set({ ...state, setupStep: 1 }) }, 'Empezar'),
+        h('span', { class: 'btn file-btn' }, 'Restaurar un respaldo', restoreInput())),
+      h('p', { class: 'muted small' }, 'Versión demo. Tus datos se guardan solo en este navegador: no viajan a ningún servidor. Descargá un respaldo de vez en cuando.')));
+  }
+
+  function viewSetup() {
+    const steps = C.stepsFor(state);
+    let idx = Math.min(Math.max(state.setupStep - 1, 0), steps.length - 1);
+    const step = steps[idx];
+    const done = C.stepComplete(state, step.id);
+    const go = i => { flash = null; set({ ...state, setupStep: i + 1 }); scrollTop(); };
+    const isLast = idx === steps.length - 1;
+    const finish = () => {
+      const r = C.finishSetup(state);
+      if (!r.ok) {
+        const missing = steps.filter(s => s.required && !C.stepComplete(state, s.id));
+        flash = { kind: 'error', text: 'Falta completar: ' + missing.map(s => s.title).join(', ') + '.' };
+        render(); return;
+      }
+      flash = null; set({ ...r.state }); location.hash = '#inicio'; toast('¡Listo! Tu negocio está configurado');
+    };
+    const pct = Math.round(((idx + 1) / steps.length) * 100);
+    return h('div', { class: 'setup' },
+      h('aside', { class: 'setup-side' },
+        h('div', { class: 'brand' }, h('div', { class: 'brand-mark' }, 'C'), h('div', null, h('div', { class: 'brand-name' }, 'Cadelo'), h('div', { class: 'brand-sub' }, 'Configuración inicial'))),
+        h('div', { class: 'stack', style: 'gap:6px' }, h('span', { class: 'small muted' }, 'Paso ' + (idx + 1) + ' de ' + steps.length), h('div', { class: 'progress', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('div', { style: 'width:' + pct + '%' }))),
+        h('ol', { class: 'steps' }, steps.map((s, i) => h('li', { class: (i === idx ? 'current ' : '') + (i !== idx && C.stepComplete(state, s.id) && (s.required || i < idx) ? 'done' : '') },
+          h('button', { type: 'button', onclick: () => go(i), 'aria-label': 'Ir a ' + s.title },
+            h('span', { class: 'dot' }, i !== idx && C.stepComplete(state, s.id) && (s.required || i < idx) ? '✓' : String(i + 1)), h('span', null, s.title), s.required ? null : h('span', { class: 'opt' }, 'opcional')))))),
+      h('main', { class: 'setup-main' }, h('div', { class: 'setup-card' },
+        h('div', { class: 'stack', style: 'gap:8px' },
+          h('span', { class: 'small', style: 'color:var(--accent);font-weight:700;letter-spacing:.05em;text-transform:uppercase' }, step.required ? 'Paso ' + (idx + 1) : 'Paso ' + (idx + 1) + ' · opcional'),
+          h('h1', null, step.title), h('p', { class: 'lead' }, LEADS[step.id])),
+        flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+        blocks[step.id](),
+        h('div', { class: 'setup-foot' },
+          h('div', { class: 'row' }, idx > 0 ? h('button', { type: 'button', onclick: () => go(idx - 1) }, '← Atrás') : h('button', { type: 'button', onclick: () => set({ ...state, setupStep: 0 }) }, '← Inicio')),
+          h('div', { class: 'row' },
+            !step.required && !isLast ? h('button', { type: 'button', class: 'ghost', onclick: () => go(idx + 1) }, 'Lo hago después') : null,
+            isLast ? h('button', { type: 'button', class: 'primary', id: 'finish', onclick: finish }, 'Terminar configuración')
+              : h('button', { type: 'button', class: 'primary', id: 'next', disabled: step.required && !done, onclick: () => go(idx + 1) }, 'Siguiente →'))),
+        idx >= 4 && C.canFinishSetup(state) && !isLast ? h('p', { class: 'small muted' }, 'Ya completaste lo obligatorio. ', h('button', { type: 'button', class: 'ghost', style: 'min-height:auto;padding:0 4px', onclick: finish }, 'Terminar ahora'), ' y seguir después desde Configuración.') : null)));
+  }
+
+  function scrollTop() { try { window.scrollTo({ top: 0 }); } catch (e) { /* nada */ } }
+
+  const MODULES = [
+    { id: 'inicio', label: 'Inicio' },
+    { id: 'tablero', label: 'Tablero' },
+    { id: 'clientas', label: 'Clientas', stage: 2 },
+    { id: 'remitos', label: 'Remitos', stage: 3 },
+    { id: 'caja', label: 'Caja', stage: 4 },
+    { id: 'deposito', label: 'Depósito', stage: 5, ships: true },
+    { id: 'logistica', label: 'Logística', stage: 5, ships: true },
+    { id: 'configuracion', label: 'Configuración' },
+  ];
+  const SOON = {
+    clientas: ['Importar clientas desde cualquier Excel', 'Detectar clientas repetidas y unirlas', 'Ficha con dirección, teléfono y horarios', 'Buscador automático: escribís unas letras y aparece'],
+    remitos: ['Importar remitos desde cualquier Excel, sin duplicar', 'Aviso si falta un número', 'Generar remitos propios con tu logo, numeración automática', 'Anular un remito y que impacte en todo'],
+    caja: ['Cobros: un pago para varios remitos, señas, separar el envío', 'Compras, pagos, retiros de socios, pasar plata entre cuentas', t('cashCount') + ' y cierre de semana', t('receivables') + ' por clienta y antigüedad'],
+    deposito: ['Armar envíos con pasos de control', 'Bloqueo si no está pago o no coinciden las unidades', 'Pedidos pendientes con aviso de días'],
+    logistica: ['Hoja de ruta para mandar por WhatsApp', 'Mensajeros con tarifario por zona', 'Liquidación de la moto, que pasa sola a Caja'],
+  };
+
+  function currentRoute() {
+    const r = (location.hash || '#inicio').slice(1);
+    const m = MODULES.find(x => x.id === r);
+    if (!m || (m.ships && state.business.ships === false)) return 'inicio';
+    return r;
+  }
+
+  function viewShell() {
+    const route = currentRoute();
+    const nav = MODULES.filter(m => !(m.ships && state.business.ships === false)).map(m =>
+      h('a', { href: '#' + m.id, 'aria-current': route === m.id ? 'page' : null, class: m.stage ? 'soon' : null },
+        h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
+    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig };
+    const body = views[route] ? views[route]() : viewSoon(MODULES.find(m => m.id === route));
+    return h('div', { class: 'shell' },
+      h('aside', { class: 'side' },
+        h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, 'Cadelo · demo'))),
+        h('nav', { class: 'nav', 'aria-label': 'Secciones' }, nav),
+        h('div', { class: 'side-foot' },
+          !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : null,
+          h('span', null, 'Datos guardados en este navegador.'),
+          downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
+      h('main', { class: 'main' }, body));
+  }
+
+  function refreshNav() { const el = document.getElementById('nav-name'); if (el) el.textContent = state.business.name || 'Tu negocio'; }
+
+  function greeting() {
+    const hr = new Date().getHours();
+    return hr < 6 ? 'Buenas noches' : hr < 13 ? 'Buen día' : hr < 20 ? 'Buenas tardes' : 'Buenas noches';
+  }
+  function longDate() {
+    try { return new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return C.isoDate(new Date()); }
+  }
+
+  function viewHome() {
+    const b = state.business;
+    const actions = [
+      ['Generar remito', 'Llega en la etapa 3'],
+      ['Cargar un cobro', 'Llega en la etapa 4'],
+      ['Buscar una clienta', 'Llega en la etapa 2'],
+      b.ships !== false ? ['Armar envíos del día', 'Llega en la etapa 5'] : ['Cargar un gasto', 'Llega en la etapa 4'],
+    ];
+    return h('div', { class: 'page' },
+      h('div', { class: 'hello' }, logoBox('logo'),
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'muted', style: 'text-transform:capitalize' }, longDate()), h('h1', null, greeting() + ', ' + (b.name || 'bienvenido') + '.'))),
+      h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
+      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#tablero', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver tablero →')),
+      h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
+        h('div', { class: 'quick' }, actions.map(([a, s]) => h('button', { type: 'button', disabled: true }, a, h('span', null, s))))),
+      h('div', { class: 'msg info' }, 'Demo en construcción. Esta es la etapa 1: configuración del negocio, cuentas y saldos. Las demás secciones se van habilitando por etapas.'));
+  }
+
+  function viewBoard() {
+    const hidden = state.ui.hideAmounts;
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' },
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Tablero'), h('h1', null, t('accounts'))),
+        h('button', { type: 'button', id: 'eye', 'aria-pressed': String(hidden), onclick: () => set({ ...state, ui: { ...state.ui, hideAmounts: !hidden } }) }, hidden ? 'Mostrar montos' : 'Ocultar montos')),
+      h('section', { class: 'card' },
+        h('div', { class: 'row between' }, h('span', { class: 'muted' }, 'Total en todas las cuentas'), h('span', { class: 'small muted' }, 'Desde el ' + state.openingDate.split('-').reverse().join('/'))),
+        h('div', { class: 'big-total' }, money(C.totalOpening(state))),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', null, 'Tipo'), h('th', { class: 'r' }, 'Saldo'))),
+          h('tbody', null, state.accounts.map(a => h('tr', null, h('td', null, h('strong', null, a.name)), h('td', { class: 'muted' }, C.ACCOUNT_TYPES[a.type].label),
+            h('td', { class: 'r' }, a.opening == null ? h('span', { class: 'muted small' }, 'Sin cargar') : money(a.opening)))))))),
+      state.accounts.some(a => a.opening == null) ? h('div', { class: 'msg warn' }, 'Hay cuentas sin saldo inicial. ', h('a', { href: '#configuracion' }, 'Completalas en Configuración'), '.') : null,
+      h('p', { class: 'muted small' }, 'Por ahora el tablero muestra los saldos iniciales. Con Caja (etapa 4) se suman cobros, gastos, deudores y alertas.'));
+  }
+
+  function viewSoon(m) {
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Etapa ' + m.stage), h('h1', null, m.label))),
+      h('div', { class: 'soon-box' }, h('h3', null, 'Esta sección llega en la etapa ' + m.stage), h('p', { class: 'muted' }, 'Lo que vas a poder hacer:'), h('ul', null, (SOON[m.id] || []).map(x => h('li', null, x)))));
+  }
+
+  function viewConfig() {
+    const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Configuración'), h('h1', null, 'Tu negocio'))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      sections,
+      h('section', { class: 'card', id: 'cfg-respaldo' }, h('h2', null, 'Respaldo'),
+        h('p', { class: 'muted small' }, 'Tus datos están guardados solo en este navegador. Si se borra el historial o cambiás de compu, se pierden: descargá un respaldo cada tanto.'),
+        h('div', { class: 'row' },
+          downloads ? h('button', { type: 'button', class: 'primary', onclick: downloadBackup }, 'Descargar respaldo') : h('span', { class: 'muted small' }, 'La descarga no está disponible en esta vista.'),
+          h('span', { class: 'btn file-btn' }, 'Restaurar respaldo', restoreInput()))),
+      h('section', { class: 'card', id: 'cfg-borrar' }, h('h2', null, 'Empezar de cero'),
+        confirming === 'wipe'
+          ? h('div', { class: 'confirm' }, h('strong', null, '¿Borrar todos los datos de este navegador?'), h('span', { class: 'small' }, 'No se puede deshacer. Si querés conservarlos, descargá un respaldo antes.'),
+            h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; set(C.emptyState()); location.hash = '#inicio'; } }, 'Sí, borrar todo'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar')))
+          : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'wipe'; render(); } }, 'Borrar todos los datos'))));
+  }
+
+  /* ---------- Render ---------- */
+  function render() {
+    const active = document.activeElement;
+    const focusId = active && active.id;
+    const sel = focusId && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : null;
+    let view;
+    if (!state.setupDone) view = state.setupStep > 0 ? viewSetup() : viewWelcome();
+    else view = viewShell();
+    root.replaceChildren(view);
+    if (focusId) {
+      const el = document.getElementById(focusId);
+      if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* nada */ } }
+    }
+  }
+  window.addEventListener('hashchange', () => { flash = null; confirming = null; render(); scrollTop(); });
+  render();
+})();
+
+</script>

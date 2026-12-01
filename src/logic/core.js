@@ -1,0 +1,324 @@
+/*
+ * Cadelo — lógica central (sin pantallas).
+ * Funciones puras: se usan en la página y en las pruebas automáticas.
+ * Etapa 1: configuración del negocio, cuentas, lenguaje, IVA, respaldo.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloCore = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const SCHEMA_VERSION = 1;
+  const APP = 'cadelo';
+
+  /* ---------- Plata ---------- */
+
+  // Interpreta lo que escribe una persona en Argentina: "1.234,50", "1234.5", "$ 60 mil", "60k".
+  function parseMoney(input) {
+    if (typeof input === 'number') return Number.isFinite(input) ? round2(input) : null;
+    if (input == null) return null;
+    let s = String(input).trim().toLowerCase();
+    if (!s) return null;
+    let mult = 1;
+    if (/\d\s*(millones|millón|millon|m)$/.test(s)) { mult = 1e6; s = s.replace(/\s*(millones|millón|millon|m)$/, ''); }
+    else if (/\d\s*(mil|k)$/.test(s)) { mult = 1000; s = s.replace(/\s*(mil|k)$/, ''); }
+    s = s.replace(/[$\s]/g, '');
+    const neg = s.startsWith('-');
+    s = s.replace(/^[-+]/, '');
+    if (!/^[\d.,]+$/.test(s)) return null;
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    if (lastComma > -1 && lastDot > -1) {
+      // El separador que aparece último es el decimal.
+      if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
+      else s = s.replace(/,/g, '');
+    } else if (lastComma > -1) {
+      const dec = s.length - lastComma - 1;
+      s = (s.split(',').length === 2 && dec <= 2) ? s.replace(',', '.') : s.replace(/,/g, '');
+    } else if (lastDot > -1) {
+      const parts = s.split('.');
+      const dec = s.length - lastDot - 1;
+      // "1.234" o "1.234.567" = miles; "12.5" o "12.50" = decimales.
+      if (!(parts.length === 2 && dec <= 2)) s = s.replace(/\./g, '');
+    }
+    const n = Number(s);
+    if (!Number.isFinite(n)) return null;
+    return round2((neg ? -n : n) * mult);
+  }
+
+  function round2(n) { return Math.round(n * 100) / 100; }
+
+  function formatMoney(n, { decimals = 'auto', sign = false } = {}) {
+    if (n == null || !Number.isFinite(n)) return '—';
+    const abs = Math.abs(n);
+    const hasCents = Math.round(abs * 100) % 100 !== 0;
+    const d = decimals === 'auto' ? (hasCents ? 2 : 0) : decimals;
+    const [int, frac] = abs.toFixed(d).split('.');
+    const intFmt = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const body = '$ ' + intFmt + (frac ? ',' + frac : '');
+    if (n < 0) return '−' + body;
+    return (sign && n > 0 ? '+' : '') + body;
+  }
+
+  /* ---------- IVA según condición fiscal ---------- */
+
+  const FISCAL = {
+    monotributo: { label: 'Monotributo', usesIva: false },
+    responsable_inscripto: { label: 'Responsable inscripto', usesIva: true },
+    sociedad: { label: 'Sociedad (SRL, SA, SAS)', usesIva: true },
+    exento: { label: 'Exento de IVA', usesIva: false },
+  };
+
+  function usesIva(fiscal) { return !!(FISCAL[fiscal] && FISCAL[fiscal].usesIva); }
+
+  // Separa un importe final en neto + IVA solo si el negocio discrimina IVA.
+  function splitIva(total, fiscal, rate = 0.21) {
+    if (!usesIva(fiscal)) return { total: round2(total), neto: round2(total), iva: 0 };
+    const neto = round2(total / (1 + rate));
+    return { total: round2(total), neto, iva: round2(total - neto) };
+  }
+
+  /* ---------- Lenguaje sencillo / técnico ---------- */
+
+  const TERMS = {
+    receivables: { sencillo: 'Plata que te deben', tecnico: 'Cuentas por cobrar' },
+    payables: { sencillo: 'Lo que debés a proveedores', tecnico: 'Cuentas por pagar' },
+    cashflow: { sencillo: 'Plata que entró y salió', tecnico: 'Flujo de caja' },
+    cashCount: { sencillo: 'Contar la plata de la caja', tecnico: 'Arqueo de caja' },
+    credit: { sencillo: 'Plata a favor de la clienta', tecnico: 'Saldo acreedor' },
+    openingBalance: { sencillo: 'Con cuánta plata arrancás', tecnico: 'Saldo inicial' },
+    accounts: { sencillo: 'Dónde tenés la plata', tecnico: 'Cuentas y cajas' },
+    transfer: { sencillo: 'Pasar plata entre cuentas', tecnico: 'Transferencia entre cuentas' },
+    ownerDraw: { sencillo: 'Plata que se lleva un socio', tecnico: 'Retiro de socio' },
+    overdue: { sencillo: 'Atrasada', tecnico: 'En mora' },
+    deliveryNote: { sencillo: 'Remito', tecnico: 'Remito' },
+    fiscal: { sencillo: 'Cómo estás inscripto en ARCA', tecnico: 'Condición fiscal' },
+  };
+
+  function term(key, mode) {
+    const t = TERMS[key];
+    if (!t) return key;
+    return t[mode === 'tecnico' ? 'tecnico' : 'sencillo'];
+  }
+
+  /* ---------- Opciones sugeridas (todas editables) ---------- */
+
+  const ACCOUNT_TYPES = {
+    efectivo: { label: 'Efectivo', hint: 'La caja con billetes' },
+    banco: { label: 'Cuenta de banco', hint: 'Transferencias, débito' },
+    billetera: { label: 'Billetera virtual', hint: 'Mercado Pago, Ualá, Naranja X…' },
+    tarjeta: { label: 'Tarjetas / cobro con posnet', hint: 'Se acredita después' },
+    cheques: { label: 'Cheques y eCheq', hint: 'Cartera de cheques' },
+  };
+
+  const SUGGESTED_SHIPPING = ['Moto', 'Correo Argentino', 'Andreani', 'OCA', 'Vía Cargo', 'Retiro en el local'];
+
+  const EXPENSE_FAMILIES = [
+    { id: 'compra', kind: 'compra', label: 'Compra de mercadería' },
+    { id: 'fijos', kind: 'pago', label: 'Gastos fijos' },
+    { id: 'variables', kind: 'pago', label: 'Gastos variables' },
+    { id: 'sueldos', kind: 'pago', label: 'Sueldos y adelantos' },
+    { id: 'envios', kind: 'pago', label: 'Envíos y mensajería' },
+    { id: 'impuestos', kind: 'pago', label: 'Impuestos' },
+  ];
+
+  /* ---------- Estado inicial ---------- */
+
+  let idCounter = 0;
+  function uid(prefix) {
+    idCounter = (idCounter + 1) % 1e6;
+    return prefix + '_' + Date.now().toString(36) + idCounter.toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function emptyState(today = isoDate(new Date())) {
+    return {
+      app: APP,
+      schema: SCHEMA_VERSION,
+      createdAt: today,
+      setupDone: false,
+      setupStep: 0,
+      business: { name: '', logo: null, fiscal: null, language: null, ships: null },
+      accounts: [{ id: 'acc_efectivo', type: 'efectivo', name: 'Efectivo', fixed: true, opening: null }],
+      people: [],
+      partners: [],
+      shipping: [],
+      pickupPoints: [],
+      suppliers: [],
+      remitoNumbering: { prefix: '0001', next: 1 },
+      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7 },
+      openingDate: today,
+      ui: { hideAmounts: false },
+    };
+  }
+
+  function isoDate(d) {
+    const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return z.toISOString().slice(0, 10);
+  }
+
+  /* ---------- Cuentas ---------- */
+
+  function cleanName(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+  function sameName(a, b) { return normalizeText(a) === normalizeText(b); }
+
+  function normalizeText(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function addAccount(state, { type, name }) {
+    const n = cleanName(name);
+    if (!n) return { ok: false, error: 'Poné un nombre para la cuenta.' };
+    if (!ACCOUNT_TYPES[type] || type === 'efectivo') return { ok: false, error: 'Elegí qué tipo de cuenta es.' };
+    if (state.accounts.some(a => sameName(a.name, n))) return { ok: false, error: 'Ya tenés una cuenta con ese nombre.' };
+    const acc = { id: uid('acc'), type, name: n, fixed: false, opening: null };
+    return { ok: true, state: { ...state, accounts: [...state.accounts, acc] }, account: acc };
+  }
+
+  function renameAccount(state, id, name) {
+    const n = cleanName(name);
+    const acc = state.accounts.find(a => a.id === id);
+    if (!acc) return { ok: false, error: 'No encontré esa cuenta.' };
+    if (acc.fixed) return { ok: false, error: 'La cuenta Efectivo no se puede renombrar.' };
+    if (!n) return { ok: false, error: 'Poné un nombre para la cuenta.' };
+    if (state.accounts.some(a => a.id !== id && sameName(a.name, n))) return { ok: false, error: 'Ya tenés una cuenta con ese nombre.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === id ? { ...a, name: n } : a) } };
+  }
+
+  function removeAccount(state, id) {
+    const acc = state.accounts.find(a => a.id === id);
+    if (!acc) return { ok: false, error: 'No encontré esa cuenta.' };
+    if (acc.fixed) return { ok: false, error: 'La cuenta Efectivo no se puede borrar.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.filter(a => a.id !== id) } };
+  }
+
+  function setOpening(state, id, value) {
+    const v = value === '' || value == null ? null : parseMoney(value);
+    if (value !== '' && value != null && v == null) return { ok: false, error: 'No entendí el importe. Escribilo así: 150.000 o 150000.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === id ? { ...a, opening: v } : a) } };
+  }
+
+  function totalOpening(state) {
+    return round2(state.accounts.reduce((s, a) => s + (a.opening || 0), 0));
+  }
+
+  /* ---------- Listas de nombres (personas, medios, puntos, proveedores) ---------- */
+
+  function addToList(list, name) {
+    const n = cleanName(name);
+    if (!n) return { ok: false, error: 'Escribí un nombre.' };
+    if (list.some(x => sameName(x.name, n))) return { ok: false, error: 'Ya está en la lista.' };
+    return { ok: true, list: [...list, { id: uid('it'), name: n }] };
+  }
+
+  function removeFromList(list, id) { return list.filter(x => x.id !== id); }
+
+  function toggleInList(list, name) {
+    const found = list.find(x => sameName(x.name, name));
+    if (found) return removeFromList(list, found.id);
+    return [...list, { id: uid('it'), name: cleanName(name) }];
+  }
+
+  /* ---------- Numeración de remitos ---------- */
+
+  function setNumbering(state, { prefix, next }) {
+    const p = String(prefix == null ? state.remitoNumbering.prefix : prefix).replace(/\D/g, '');
+    const nRaw = next == null ? state.remitoNumbering.next : String(next).replace(/\D/g, '');
+    const n = Number(nRaw);
+    if (!p || p.length > 5) return { ok: false, error: 'El punto de venta son hasta 5 números, por ejemplo 0001.' };
+    if (!Number.isInteger(n) || n < 1) return { ok: false, error: 'El próximo número tiene que ser 1 o más.' };
+    return { ok: true, state: { ...state, remitoNumbering: { prefix: p.padStart(4, '0'), next: n } } };
+  }
+
+  function formatRemitoNumber(prefix, n) {
+    return 'R ' + String(prefix).padStart(4, '0') + '-' + String(n).padStart(8, '0');
+  }
+
+  /* ---------- Alertas ---------- */
+
+  function setAlert(state, key, days) {
+    const n = Number(String(days).replace(/\D/g, ''));
+    if (!(key in state.alerts)) return { ok: false, error: 'Alerta desconocida.' };
+    if (!Number.isInteger(n) || n < 1 || n > 365) return { ok: false, error: 'Poné una cantidad de días entre 1 y 365.' };
+    return { ok: true, state: { ...state, alerts: { ...state.alerts, [key]: n } } };
+  }
+
+  /* ---------- Pasos de la configuración inicial ---------- */
+
+  // De menos a más: lo imprescindible primero; lo opcional se puede saltear.
+  const STEPS = [
+    { id: 'negocio', title: 'Tu negocio', required: true },
+    { id: 'fiscal', title: 'Condición fiscal', required: true },
+    { id: 'lenguaje', title: 'Cómo te hablamos', required: true },
+    { id: 'despacho', title: 'Cómo entregás', required: true },
+    { id: 'cuentas', title: 'Dónde tenés la plata', required: true },
+    { id: 'saldos', title: 'Con cuánto arrancás', required: false },
+    { id: 'equipo', title: 'Quiénes trabajan', required: false },
+    { id: 'envios', title: 'Envíos y retiros', required: false, onlyIfShips: true },
+    { id: 'proveedores', title: 'Proveedores y marcas', required: false },
+    { id: 'remitos', title: 'Numeración de remitos', required: false },
+    { id: 'alertas', title: 'Avisos', required: false },
+  ];
+
+  function stepsFor(state) {
+    return STEPS.filter(s => !s.onlyIfShips || state.business.ships !== false);
+  }
+
+  function stepComplete(state, stepId) {
+    const b = state.business;
+    switch (stepId) {
+      case 'negocio': return cleanName(b.name).length > 0;
+      case 'fiscal': return !!FISCAL[b.fiscal];
+      case 'lenguaje': return b.language === 'sencillo' || b.language === 'tecnico';
+      case 'despacho': return b.ships === true || b.ships === false;
+      case 'cuentas': return state.accounts.length >= 1;
+      default: return true;
+    }
+  }
+
+  function canFinishSetup(state) {
+    return stepsFor(state).filter(s => s.required).every(s => stepComplete(state, s.id));
+  }
+
+  function finishSetup(state) {
+    if (!canFinishSetup(state)) return { ok: false, error: 'Faltan datos obligatorios.' };
+    return { ok: true, state: { ...state, setupDone: true } };
+  }
+
+  /* ---------- Respaldo ---------- */
+
+  function serialize(state) {
+    return JSON.stringify({ ...state, savedAt: new Date().toISOString() });
+  }
+
+  function parseBackup(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return { ok: false, error: 'El archivo no es un respaldo de Cadelo.' }; }
+    if (!data || data.app !== APP) return { ok: false, error: 'El archivo no es un respaldo de Cadelo.' };
+    if (typeof data.schema !== 'number' || data.schema > SCHEMA_VERSION) return { ok: false, error: 'El respaldo es de una versión más nueva de Cadelo.' };
+    const base = emptyState(data.createdAt);
+    const merged = { ...base, ...data, business: { ...base.business, ...data.business }, alerts: { ...base.alerts, ...data.alerts }, remitoNumbering: { ...base.remitoNumbering, ...data.remitoNumbering }, ui: { ...base.ui, ...data.ui } };
+    if (!Array.isArray(merged.accounts) || !merged.accounts.some(a => a.type === 'efectivo')) {
+      merged.accounts = [base.accounts[0], ...(Array.isArray(merged.accounts) ? merged.accounts : [])];
+    }
+    delete merged.savedAt;
+    return { ok: true, state: merged };
+  }
+
+  function backupFileName(state, now = new Date()) {
+    const slug = normalizeText(state.business.name || 'negocio').replace(/ /g, '-').slice(0, 30) || 'negocio';
+    return 'cadelo-respaldo-' + slug + '-' + isoDate(now) + '.json';
+  }
+
+  return {
+    SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
+    parseMoney, formatMoney, round2, usesIva, splitIva, term,
+    emptyState, isoDate, uid, normalizeText, cleanName,
+    addAccount, renameAccount, removeAccount, setOpening, totalOpening,
+    addToList, removeFromList, toggleInList,
+    setNumbering, formatRemitoNumber, setAlert,
+    stepsFor, stepComplete, canFinishSetup, finishSetup,
+    serialize, parseBackup, backupFileName,
+  };
+});

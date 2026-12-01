@@ -1,0 +1,126 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const C = require('../src/logic/core.js');
+
+test('parseMoney entiende cómo se escriben los importes en Argentina', () => {
+  assert.equal(C.parseMoney('1.234,50'), 1234.5);
+  assert.equal(C.parseMoney('150.000'), 150000);
+  assert.equal(C.parseMoney('1.234.567'), 1234567);
+  assert.equal(C.parseMoney('150000'), 150000);
+  assert.equal(C.parseMoney('$ 60.000'), 60000);
+  assert.equal(C.parseMoney('60 mil'), 60000);
+  assert.equal(C.parseMoney('60k'), 60000);
+  assert.equal(C.parseMoney('2,5 millones'), 2500000);
+  assert.equal(C.parseMoney('12,5'), 12.5);
+  assert.equal(C.parseMoney('12.50'), 12.5);
+  assert.equal(C.parseMoney('1,234.50'), 1234.5);
+  assert.equal(C.parseMoney('-500'), -500);
+  assert.equal(C.parseMoney(''), null);
+  assert.equal(C.parseMoney('hola'), null);
+  assert.equal(C.parseMoney(42), 42);
+});
+
+test('formatMoney muestra pesos con punto de miles y coma decimal', () => {
+  assert.equal(C.formatMoney(150000), '$ 150.000');
+  assert.equal(C.formatMoney(1234.5), '$ 1.234,50');
+  assert.equal(C.formatMoney(-500), '−$ 500');
+  assert.equal(C.formatMoney(0), '$ 0');
+  assert.equal(C.formatMoney(null), '—');
+});
+
+test('IVA: el monotributista no discrimina, el responsable inscripto sí', () => {
+  assert.deepEqual(C.splitIva(12100, 'monotributo'), { total: 12100, neto: 12100, iva: 0 });
+  assert.deepEqual(C.splitIva(12100, 'responsable_inscripto'), { total: 12100, neto: 10000, iva: 2100 });
+  assert.deepEqual(C.splitIva(10000, 'sociedad'), { total: 10000, neto: 8264.46, iva: 1735.54 });
+  assert.equal(C.usesIva('exento'), false);
+});
+
+test('lenguaje sencillo o técnico', () => {
+  assert.equal(C.term('receivables', 'sencillo'), 'Plata que te deben');
+  assert.equal(C.term('receivables', 'tecnico'), 'Cuentas por cobrar');
+  assert.equal(C.term('receivables', null), 'Plata que te deben');
+});
+
+test('Efectivo viene fija y no se puede borrar ni renombrar', () => {
+  const s = C.emptyState('2026-12-01');
+  assert.equal(s.accounts.length, 1);
+  assert.equal(s.accounts[0].name, 'Efectivo');
+  assert.equal(C.removeAccount(s, 'acc_efectivo').ok, false);
+  assert.equal(C.renameAccount(s, 'acc_efectivo', 'Caja').ok, false);
+});
+
+test('agregar cuentas con cualquier nombre, sin repetir', () => {
+  let s = C.emptyState('2026-12-01');
+  let r = C.addAccount(s, { type: 'banco', name: '  Banco  Galicia ' });
+  assert.ok(r.ok); s = r.state;
+  assert.equal(s.accounts[1].name, 'Banco Galicia');
+  assert.equal(C.addAccount(s, { type: 'billetera', name: 'banco galicia' }).ok, false);
+  assert.equal(C.addAccount(s, { type: 'banco', name: '' }).ok, false);
+  assert.equal(C.addAccount(s, { type: 'efectivo', name: 'Otra caja' }).ok, false);
+  r = C.addAccount(s, { type: 'billetera', name: 'Mercado Pago' }); s = r.state;
+  r = C.renameAccount(s, s.accounts[2].id, 'MP Nano'); assert.ok(r.ok); s = r.state;
+  assert.equal(s.accounts[2].name, 'MP Nano');
+  r = C.removeAccount(s, s.accounts[1].id); assert.ok(r.ok);
+  assert.equal(r.state.accounts.length, 2);
+});
+
+test('saldos iniciales y total', () => {
+  let s = C.emptyState('2026-12-01');
+  s = C.addAccount(s, { type: 'banco', name: 'Banco' }).state;
+  s = C.setOpening(s, 'acc_efectivo', '454.900').state;
+  s = C.setOpening(s, s.accounts[1].id, '2,5 millones').state;
+  assert.equal(C.totalOpening(s), 2954900);
+  assert.equal(C.setOpening(s, 'acc_efectivo', 'abc').ok, false);
+  s = C.setOpening(s, 'acc_efectivo', '').state;
+  assert.equal(s.accounts[0].opening, null);
+});
+
+test('listas sin repetidos y con tildar/destildar', () => {
+  let r = C.addToList([], 'Lalo'); assert.ok(r.ok);
+  assert.equal(C.addToList(r.list, 'LALO').ok, false);
+  let l = C.toggleInList([], 'Moto');
+  assert.equal(l.length, 1);
+  l = C.toggleInList(l, 'moto');
+  assert.equal(l.length, 0);
+});
+
+test('numeración de remitos', () => {
+  let s = C.emptyState('2026-12-01');
+  const r = C.setNumbering(s, { prefix: '1', next: '2825' });
+  assert.ok(r.ok);
+  assert.deepEqual(r.state.remitoNumbering, { prefix: '0001', next: 2825 });
+  assert.equal(C.formatRemitoNumber('0001', 2825), 'R 0001-00002825');
+  assert.equal(C.setNumbering(s, { prefix: '1', next: '0' }).ok, false);
+});
+
+test('alertas configurables', () => {
+  const s = C.emptyState('2026-12-01');
+  assert.equal(C.setAlert(s, 'overdueDays', '20').state.alerts.overdueDays, 20);
+  assert.equal(C.setAlert(s, 'overdueDays', '0').ok, false);
+  assert.equal(C.setAlert(s, 'otra', '5').ok, false);
+});
+
+test('pasos: si no despacha, se saltea envíos; obligatorios antes de terminar', () => {
+  let s = C.emptyState('2026-12-01');
+  assert.ok(C.stepsFor(s).some(x => x.id === 'envios'));
+  s = { ...s, business: { ...s.business, ships: false } };
+  assert.ok(!C.stepsFor(s).some(x => x.id === 'envios'));
+  assert.equal(C.canFinishSetup(s), false);
+  s = { ...s, business: { name: 'El Baúl', fiscal: 'monotributo', language: 'sencillo', ships: true, logo: null } };
+  assert.equal(C.canFinishSetup(s), true);
+  assert.equal(C.finishSetup(s).state.setupDone, true);
+});
+
+test('respaldo: ida y vuelta, y rechaza archivos ajenos', () => {
+  let s = C.emptyState('2026-12-01');
+  s = C.addAccount(s, { type: 'banco', name: 'Banco' }).state;
+  s = { ...s, business: { ...s.business, name: 'El Baúl' } };
+  const back = C.parseBackup(C.serialize(s));
+  assert.ok(back.ok);
+  assert.equal(back.state.accounts.length, 2);
+  assert.equal(back.state.business.name, 'El Baúl');
+  assert.equal(C.parseBackup('{"app":"otra"}').ok, false);
+  assert.equal(C.parseBackup('no es json').ok, false);
+  assert.equal(C.parseBackup(JSON.stringify({ app: 'cadelo', schema: 99 })).ok, false);
+  assert.match(C.backupFileName(s, new Date('2026-12-01T12:00:00')), /^cadelo-respaldo-el-baul-2026-12-01\.json$/);
+});

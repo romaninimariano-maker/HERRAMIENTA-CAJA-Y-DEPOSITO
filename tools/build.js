@@ -1,0 +1,14 @@
+// Arma dist/cadelo.html en un solo archivo, juntando lógica, pantallas y estilos.
+const fs = require('fs');
+const path = require('path');
+const r = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+const html = r('src/index.html')
+  .replace('/*STYLES*/', () => r('src/ui/styles.css'))
+  .replace('/*CORE*/', () => r('src/logic/core.js'))
+  .replace('/*APP*/', () => r('src/ui/app.js'));
+fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });
+fs.writeFileSync(path.join(__dirname, '..', 'dist', 'cadelo.html'), html);
+// Copia para probar localmente con el mismo envoltorio que agrega claude.ai al publicar.
+const preview = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>' + html + '</body></html>';
+fs.writeFileSync(path.join(__dirname, '..', 'dist', 'preview.html'), preview);
+console.log('dist/cadelo.html', (html.length / 1024).toFixed(1) + ' KB');
