@@ -13,7 +13,6 @@ _Última actualización: 1/12/2026_
 6. **Usuarios y permisos:** cuántas personas por negocio, qué roles y qué ve cada uno.
 7. **Cifrado de punta a punta, detalle:** cómo compartir la clave entre usuarios del mismo negocio, cómo funciona sin señal y cómo se arma el prototipo.
 8. **Stock semanal:** cargar el stock inicial y final de cada semana para detectar faltantes o sobrantes. Puede ir acá o en Rentabilidad Real.
-8b. **Preguntas por voz o texto ("¿cuánto me debe Gómez?"):** prioridad en consultas; cargar por voz después y con confirmación. Privacidad: la IA solo traduce la pregunta a una búsqueda y la app busca en el equipo, sin enviar datos. Opcional y con aviso. Definir si entra en la primera o segunda versión (sugerencia: segunda, preparada desde el diseño). Sumar su costo por consulta al cálculo de costos.
 
 ### Para consultar afuera
 9. **Contador:** categoría fiscal propia (monotributo, responsable inscripto o sociedad) según la facturación esperada; Ingresos Brutos.
@@ -82,6 +81,12 @@ _Última actualización: 1/12/2026_
 36. **Seguridad desde el diseño:** cada negocio ve solo lo suyo, permisos por persona, registro de cambios y copias de seguridad.
 37. **Cifrado de punta a punta:** ni nosotros podemos ver los datos de los usuarios. Clave de recuperación y respaldos cifrados.
 38. **Facturación electrónica ARCA:** prevista, apagada por defecto y sin contacto con ARCA mientras esté apagada. Primera etapa: link a ARCA. Después, intermediario o conexión directa.
+
+### Etapas y voz
+38b. **Etapas:** primero la **Demo** (se arma en Claude, con datos ficticios, cuando llegue el Excel de Zoologic); después la **versión en línea**.
+38c. **La Demo no tiene voz.**
+38d. **Versión en línea: preguntas por voz solo para consultas** ("¿cuánto me debe Gómez?"), no para cargar. Opcional: cada usuario elige con voz o sin voz. La IA solo traduce la pregunta y la app busca en el equipo, sin enviar datos. Sumar su costo por consulta al cálculo de costos.
+38e. **Carga por voz:** se evalúa más adelante.
 
 ### Para más adelante (previsto, no ahora)
 39. Módulo de Stock.
