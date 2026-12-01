@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   const C = window.CadeloCore;
+  const K = window.CadeloClients;
+  const T = window.CadeloTabular;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -344,7 +346,7 @@
   const MODULES = [
     { id: 'inicio', label: 'Inicio' },
     { id: 'tablero', label: 'Tablero' },
-    { id: 'clientas', label: 'Clientas', stage: 2 },
+    { id: 'clientas', label: 'Clientas' },
     { id: 'remitos', label: 'Remitos', stage: 3 },
     { id: 'caja', label: 'Caja', stage: 4 },
     { id: 'deposito', label: 'Depósito', stage: 5, ships: true },
@@ -371,7 +373,7 @@
     const nav = MODULES.filter(m => !(m.ships && state.business.ships === false)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id ? 'page' : null, class: m.stage ? 'soon' : null },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig };
+    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientas: viewClients };
     const body = views[route] ? views[route]() : viewSoon(MODULES.find(m => m.id === route));
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
@@ -397,9 +399,9 @@
   function viewHome() {
     const b = state.business;
     const actions = [
+      ['Buscar una clienta', state.clients.length + ' clientas cargadas', () => { clientUI = { mode: 'list' }; focusPickerSoon = true; location.hash = '#clientas'; }],
       ['Generar remito', 'Llega en la etapa 3'],
       ['Cargar un cobro', 'Llega en la etapa 4'],
-      ['Buscar una clienta', 'Llega en la etapa 2'],
       b.ships !== false ? ['Armar envíos del día', 'Llega en la etapa 5'] : ['Cargar un gasto', 'Llega en la etapa 4'],
     ];
     return h('div', { class: 'page' },
@@ -408,8 +410,8 @@
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#tablero', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver tablero →')),
       h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
-        h('div', { class: 'quick' }, actions.map(([a, s]) => h('button', { type: 'button', disabled: true }, a, h('span', null, s))))),
-      h('div', { class: 'msg info' }, 'Demo en construcción. Esta es la etapa 1: configuración del negocio, cuentas y saldos. Las demás secciones se van habilitando por etapas.'));
+        h('div', { class: 'quick' }, actions.map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
+      h('div', { class: 'msg info' }, 'Demo en construcción: ya están la configuración y Clientas. Las demás secciones se van habilitando por etapas.'));
   }
 
   function viewBoard() {
@@ -453,6 +455,229 @@
           : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'wipe'; render(); } }, 'Borrar todos los datos'))));
   }
 
+  /* ---------- Clientas ---------- */
+  let clientUI = { mode: 'list' }; // list | ficha | nueva | importar | repetidas
+  let focusPickerSoon = false;
+  let listLimit = 60;
+
+  // Buscador reutilizable: escribís unas letras y aparecen las clientas. Maneja su propio DOM
+  // para no perder lo que se está escribiendo.
+  function clientPicker({ id, placeholder, onPick, allowCreate = true, autofocus = false }) {
+    const wrap = h('div', { class: 'picker' });
+    const input = h('input', { id, type: 'search', autocomplete: 'off', placeholder: placeholder || 'Buscar clienta: nombre, código o teléfono', 'aria-label': 'Buscar clienta', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id + '-list' });
+    const list = h('ul', { class: 'picker-list', id: id + '-list', role: 'listbox', hidden: true });
+    const note = h('div', { class: 'picker-note', hidden: true });
+    let items = []; let hi = 0;
+    function statusOf(c) { return c.codes.length ? 'Cód. ' + c.codes.join(' · ') : (c.locality || c.phone || ''); }
+    function paint() {
+      const q = input.value;
+      const res = K.search(state.clients, q, { recent: state.recentClients || [] });
+      items = res.map(c => ({ kind: 'client', c }));
+      const name = C.cleanName(q);
+      if (allowCreate && name && !res.some(c => C.normalizeText(c.name) === C.normalizeText(name))) items.push({ kind: 'create', name });
+      hi = Math.min(hi, Math.max(items.length - 1, 0));
+      list.replaceChildren(...[
+        !q && items.length ? h('li', { class: 'picker-head', role: 'presentation' }, 'Usadas hace poco') : null,
+        items.map((it, i) => h('li', { role: 'option', 'aria-selected': String(i === hi), class: 'picker-item' + (it.kind === 'create' ? ' create' : ''),
+          onmousedown: e => { e.preventDefault(); choose(i); }, onmousemove: () => { if (hi !== i) { hi = i; paint(); } } },
+          it.kind === 'client' ? [h('span', { class: 'pi-name' }, it.c.name), h('span', { class: 'pi-meta' }, statusOf(it.c))] : [h('span', { class: 'pi-name' }, '＋ Crear «' + it.name + '» como clienta nueva')])),
+        q && !items.length ? h('li', { class: 'picker-empty', role: 'presentation' }, 'No hay clientas con ese nombre.') : null].flat(Infinity).filter(Boolean));
+      const open = items.length > 0 || !!q;
+      list.hidden = !open; input.setAttribute('aria-expanded', String(open));
+    }
+    function choose(i) {
+      const it = items[i]; if (!it) return;
+      if (it.kind === 'client') { close(); input.value = ''; onPick(it.c); return; }
+      const r = K.addClient(state, { name: it.name });
+      if (r.ok) { close(); input.value = ''; state = K.touchRecent(r.state, r.client.id); save(); toast('Clienta creada'); onPick(r.client, true); return; }
+      if (r.needsConfirm) {
+        note.hidden = false; list.hidden = true;
+        note.replaceChildren(h('strong', null, '¿No será alguna de estas?'),
+          h('div', { class: 'chips' }, r.similar.slice(0, 4).map(sm => h('button', { type: 'button', class: 'chip toggle', onclick: () => { note.hidden = true; input.value = ''; onPick(sm.client); } }, 'Sí, es ' + sm.client.name))),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => {
+            const r2 = K.addClient(state, { name: it.name }, { force: true });
+            if (r2.ok) { note.hidden = true; input.value = ''; state = K.touchRecent(r2.state, r2.client.id); save(); toast('Clienta creada'); onPick(r2.client, true); }
+          } }, 'No, crear «' + it.name + '»'), h('button', { type: 'button', class: 'ghost', onclick: () => { note.hidden = true; input.focus(); } }, 'Cancelar')));
+        return;
+      }
+      flash = { kind: 'error', text: r.error }; render();
+    }
+    function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); }
+    input.addEventListener('input', () => { hi = 0; note.hidden = true; paint(); });
+    input.addEventListener('focus', paint);
+    input.addEventListener('blur', () => setTimeout(close, 120));
+    input.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) paint(); hi = Math.min(hi + 1, items.length - 1); paint(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(hi - 1, 0); paint(); }
+      else if (e.key === 'Enter') { e.preventDefault(); choose(hi); }
+      else if (e.key === 'Escape') { close(); }
+    });
+    wrap.append(input, list, note);
+    if (autofocus) setTimeout(() => input.focus(), 0);
+    return wrap;
+  }
+
+  function openClient(c) { state = K.touchRecent(state, c.id); save(); clientUI = { mode: 'ficha', id: c.id }; flash = null; render(); scrollTop(); }
+
+  function viewClients() {
+    const m = clientUI.mode;
+    if (m === 'ficha') return viewClientCard();
+    if (m === 'importar') return viewClientImport();
+    if (m === 'repetidas') return viewDuplicates();
+    const dups = K.findDuplicates(state.clients, state.notDuplicates);
+    const sorted = state.clients.slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' },
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Clientas'), h('h1', null, state.clients.length ? state.clients.length + ' clientas' : 'Tus clientas')),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', id: 'btn-import', onclick: () => { clientUI = { mode: 'importar', step: 'archivo' }; flash = null; render(); } }, 'Importar desde Excel'),
+          h('button', { type: 'button', class: 'primary', id: 'btn-new', onclick: () => { focusLater('client-search'); toast('Escribí el nombre y elegí «Crear»'); } }, 'Nueva clienta'))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('div', { class: 'card' },
+        h('label', { class: 'field', for: 'client-search' }, 'Buscar o crear', h('span', { class: 'hint' }, 'Escribí unas letras del nombre, en cualquier orden. También busca por código o teléfono.')),
+        clientPicker({ id: 'client-search', onPick: (c, created) => created ? openClient(c) : openClient(c) })),
+      dups.length ? h('div', { class: 'msg warn row between' }, h('span', null, h('strong', null, dups.length + (dups.length === 1 ? ' posible repetida' : ' posibles repetidas')), ' · Clientas que parecen ser la misma persona.'),
+        h('button', { type: 'button', id: 'btn-dups', onclick: () => { clientUI = { mode: 'repetidas', i: 0 }; render(); } }, 'Revisar')) : null,
+      state.clients.length === 0
+        ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no tenés clientas'),
+            h('p', null, 'Importalas desde un Excel de tu sistema, o creá la primera escribiendo su nombre en el buscador. También se van a crear solas cuando generes remitos.'))
+        : h('div', { class: 'card', style: 'padding:8px 12px' }, h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+            h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Zona'))),
+            h('tbody', null, sorted.slice(0, listLimit).map(c => h('tr', { tabindex: '0', onclick: () => openClient(c), onkeydown: e => { if (e.key === 'Enter') openClient(c); } },
+              h('td', null, h('strong', null, c.name)), h('td', { class: 'num small muted' }, c.codes.join(' · ') || '—'), h('td', { class: 'small' }, c.phone || h('span', { class: 'muted' }, '—')), h('td', { class: 'small' }, c.locality || h('span', { class: 'muted' }, '—'))))))),
+          sorted.length > listLimit ? h('div', { class: 'row', style: 'padding:8px' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (sorted.length - listLimit) + ' restantes)')) : null));
+  }
+
+  function viewClientCard() {
+    const c = state.clients.find(x => x.id === clientUI.id);
+    if (!c) { clientUI = { mode: 'list' }; return viewClients(); }
+    const field = (f, label, hint, attrs) => h('label', { class: 'field', for: 'cli-' + f }, label, hint ? h('span', { class: 'hint' }, hint) : null,
+      h('input', { id: 'cli-' + f, type: 'text', value: c[f] || '', ...(attrs || {}), onchange: e => { if (apply(K.updateClient(state, c.id, { [f]: e.target.value }))) toast('Guardado'); } }));
+    const addCode = () => {
+      const inp = document.getElementById('cli-newcode'); const v = inp.value.trim(); if (!v) return;
+      if (apply(K.updateClient(state, c.id, { codes: [...c.codes, v] }))) focusLater('cli-newcode');
+    };
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; flash = null; confirming = null; render(); } }, '← Volver a clientas')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha de la clienta'), h('h1', null, c.name))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('section', { class: 'card' }, h('h3', null, 'Datos'),
+        h('div', { class: 'grid2' }, field('name', 'Nombre'), field('phone', 'Teléfono', 'Para WhatsApp', { inputmode: 'tel' }), field('email', 'Email', null, { inputmode: 'email' }))),
+      h('section', { class: 'card' }, h('h3', null, 'Entrega'),
+        h('div', { class: 'grid2' }, field('address', 'Dirección', 'Calle, número, piso'), field('locality', 'Localidad o zona', 'Sirve para la tarifa del mensajero')),
+        field('schedule', 'Horarios e indicaciones', 'Por ejemplo: de 14 a 18, tocar timbre B')),
+      h('section', { class: 'card' }, h('h3', null, 'Códigos de cliente'),
+        h('p', { class: 'muted small' }, 'El número con que figura en tu sistema de remitos. Si la unís con una repetida, quedan los dos.'),
+        c.codes.length ? h('div', { class: 'chips' }, c.codes.map(k => h('span', { class: 'chip num' }, k,
+          h('button', { type: 'button', 'aria-label': 'Quitar código ' + k, onclick: () => apply(K.updateClient(state, c.id, { codes: c.codes.filter(x => x !== k) })) }, '×')))) : h('p', { class: 'muted small' }, 'Sin código.'),
+        h('div', { class: 'inline-add' }, h('input', { id: 'cli-newcode', type: 'text', placeholder: 'Agregar código', 'aria-label': 'Agregar código', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addCode(); } } }), h('button', { type: 'button', onclick: addCode }, 'Agregar'))),
+      h('section', { class: 'card' }, h('h3', null, 'Notas'), field('notes', 'Notas internas', 'Solo las ven ustedes')),
+      h('section', { class: 'card' }, h('h3', null, 'Cuenta corriente'), h('p', { class: 'muted small' }, 'Acá vas a ver lo que compró, lo que pagó, lo que debe y su saldo a favor. Llega con Remitos (etapa 3) y Caja (etapa 4).')),
+      h('section', { class: 'card' },
+        confirming === 'del-' + c.id
+          ? h('div', { class: 'confirm' }, h('strong', null, '¿Borrar a ' + c.name + '?'), h('span', { class: 'small' }, 'No se puede deshacer.'),
+              h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(K.removeClient(state, c.id))) { clientUI = { mode: 'list' }; render(); toast('Clienta borrada'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar')))
+          : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'del-' + c.id; render(); } }, 'Borrar clienta'))));
+  }
+
+  /* ----- Importar desde Excel ----- */
+  async function readSheet(file) {
+    if (!window.XLSX) throw new Error('No se pudo cargar el lector de Excel. Revisá la conexión y recargá la página.');
+    const buf = await file.arrayBuffer();
+    const wb = window.XLSX.read(buf, { type: 'array', cellDates: false });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return window.XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true });
+  }
+
+  function viewClientImport() {
+    const u = clientUI;
+    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a clientas'));
+    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Importar clientas'), h('h1', null, 'Desde un Excel')));
+    const err = flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null;
+    if (u.step === 'archivo') {
+      return h('div', { class: 'page' }, back, head, err,
+        h('section', { class: 'card' },
+          h('p', null, 'Subí la planilla de clientes tal cual la baja tu sistema: .xls, .xlsx o .csv. No hace falta acomodarla: Cadelo encuentra los títulos y saltea encabezados, filas vacías y totales.'),
+          h('div', { class: 'row' }, h('span', { class: 'btn file-btn primary', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Elegir archivo',
+            h('input', { id: 'import-file', type: 'file', accept: '.xls,.xlsx,.csv,.ods', 'aria-label': 'Elegir archivo de clientas', onchange: async e => {
+              const f = e.target.files && e.target.files[0]; if (!f) return;
+              try {
+                const rows = await readSheet(f);
+                const det = K.detectClientColumns(rows);
+                if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
+                flash = null; clientUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }; render();
+              } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
+            } }))),
+          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')));
+    }
+    if (u.step === 'columnas') {
+      const plan = K.planClientImport(state, u.rows, u.headerRow, u.columns);
+      const fieldRow = (f, spec) => h('div', { class: 'stack', style: 'gap:6px' },
+        h('span', { style: 'font-weight:600' }, spec.label, spec.required ? ' *' : h('span', { class: 'muted small', style: 'font-weight:450' }, ' (opcional)')),
+        h('div', { class: 'chips' },
+          u.headers.map(hd => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] === hd.index), onclick: () => {
+            const cols = { ...u.columns };
+            for (const k of Object.keys(cols)) if (cols[k] === hd.index) delete cols[k];
+            cols[f] = hd.index; clientUI = { ...u, columns: cols }; render();
+          } }, hd.label)),
+          spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; clientUI = { ...u, columns: cols }; render(); } }, 'No tiene')));
+      return h('div', { class: 'page' }, back, head, err,
+        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
+          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
+          Object.entries(K.IMPORT_FIELDS).map(([f, spec]) => fieldRow(f, spec))),
+        plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+            h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Email'))),
+            h('tbody', null, plan.items.slice(0, 6).map(it => h('tr', null, h('td', null, it.name), h('td', { class: 'num small' }, it.code || '—'), h('td', { class: 'small' }, it.phone || '—'), h('td', { class: 'small' }, it.email || '—')))))),
+          h('div', { class: 'msg info' }, h('strong', null, plan.summary.total + ' clientas encontradas. '),
+            plan.summary.added + ' nuevas', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban y se completan sus datos' : '', plan.summary.same ? ' · ' + plan.summary.same + ' ya estaban iguales' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas sin nombre se ignoran' : '', '.'),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'do-import', disabled: !plan.summary.added && !plan.summary.updated, onclick: () => {
+            const r = K.applyClientImport(state, plan); set(r.state);
+            const d = K.findDuplicates(state.clients, state.notDuplicates).length;
+            clientUI = { mode: 'importar', step: 'listo', summary: plan.summary, dups: d }; render(); scrollTop();
+          } }, 'Importar ' + (plan.summary.added + plan.summary.updated) + ' clientas'))) : h('div', { class: 'msg error' }, plan.error));
+    }
+    // listo
+    return h('div', { class: 'page' }, back, head,
+      h('section', { class: 'card' }, h('h3', null, '¡Importación lista!'),
+        h('p', null, u.summary.added + ' clientas nuevas' + (u.summary.updated ? ', ' + u.summary.updated + ' actualizadas' : '') + '.'),
+        u.dups ? h('div', { class: 'msg warn' }, 'Encontramos ' + u.dups + ' posibles repetidas: clientas que parecen ser la misma persona cargada dos veces.') : null,
+        h('div', { class: 'row' },
+          u.dups ? h('button', { type: 'button', class: 'primary', id: 'go-dups', onclick: () => { clientUI = { mode: 'repetidas', i: 0 }; render(); } }, 'Revisar repetidas') : null,
+          h('button', { type: 'button', onclick: () => { clientUI = { mode: 'list' }; render(); } }, 'Ver clientas'))));
+  }
+
+  /* ----- Repetidas ----- */
+  function viewDuplicates() {
+    const dups = K.findDuplicates(state.clients, state.notDuplicates);
+    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; render(); } }, '← Volver a clientas'));
+    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Posibles repetidas'), h('h1', null, '¿Son la misma clienta?')));
+    if (!dups.length) return h('div', { class: 'page' }, back, head, h('div', { class: 'empty' }, h('h3', null, 'No quedan repetidas para revisar'), h('p', null, 'Todas tus clientas son distintas. Si aparece alguna nueva, te avisamos acá.')));
+    const i = Math.min(clientUI.i || 0, dups.length - 1);
+    const d = dups[i];
+    const card = c => h('div', { class: 'card dup-card' },
+      h('strong', { style: 'font-size:1.05rem' }, c.name),
+      h('dl', { class: 'kv' },
+        h('dt', null, 'Código'), h('dd', { class: 'num' }, c.codes.join(' · ') || '—'),
+        h('dt', null, 'Teléfono'), h('dd', null, c.phone || '—'),
+        h('dt', null, 'Email'), h('dd', null, c.email || '—'),
+        h('dt', null, 'Zona'), h('dd', null, c.locality || '—')));
+    const merge = (keep, drop) => { if (apply(K.mergeClients(state, keep.id, drop.id))) toast('Unidas: quedó «' + keep.name + '» con los dos códigos'); };
+    return h('div', { class: 'page' }, back, head,
+      h('div', { class: 'row between' }, h('span', { class: 'muted' }, (i + 1) + ' de ' + dups.length), h('span', { class: 'tag' }, d.reason)),
+      h('div', { class: 'grid2' }, card(d.a), card(d.b)),
+      h('section', { class: 'card' },
+        h('h3', null, d.a.name === d.b.name ? 'Sí, es la misma' : 'Sí, es la misma. ¿Con qué nombre se queda?'),
+        d.a.name === d.b.name
+          ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'keep-a', onclick: () => merge(d.a, d.b) }, 'Sí, unirlas'))
+          : h('div', { class: 'row' },
+              h('button', { type: 'button', class: 'primary', id: 'keep-a', onclick: () => merge(d.a, d.b) }, d.a.name),
+              h('button', { type: 'button', class: 'primary', id: 'keep-b', onclick: () => merge(d.b, d.a) }, d.b.name)),
+        h('div', { class: 'row', style: 'border-top:1px solid var(--line);padding-top:12px' },
+          h('button', { type: 'button', id: 'not-dup', onclick: () => { set(K.markNotDuplicate(state, d.a.id, d.b.id).state); } }, 'No, son distintas'),
+          h('button', { type: 'button', class: 'ghost', id: 'skip-dup', onclick: () => { clientUI = { mode: 'repetidas', i: (i + 1) % dups.length }; render(); } }, 'Saltear por ahora'))));
+  }
+
   /* ---------- Render ---------- */
   function render() {
     const active = document.activeElement;
@@ -467,6 +692,6 @@
       if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* nada */ } }
     }
   }
-  window.addEventListener('hashchange', () => { flash = null; confirming = null; render(); scrollTop(); });
+  window.addEventListener('hashchange', () => { flash = null; confirming = null; render(); scrollTop(); if (focusPickerSoon) { focusPickerSoon = false; focusLater('client-search'); } });
   render();
 })();

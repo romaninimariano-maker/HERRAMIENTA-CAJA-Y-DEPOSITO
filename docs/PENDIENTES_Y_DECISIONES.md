@@ -7,8 +7,8 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 | Etapa | Contenido | Estado |
 |---|---|---|
 | 1 | Bienvenida, configuración inicial, cuentas, saldos, respaldo | ✅ Lista |
-| 2 | Clientas: importar desde Excel, repetidas, ficha, buscador | ⏳ Siguiente |
-| 3 | Remitos: importar, generar propios, anular | ⏳ |
+| 2 | Clientas: importar desde Excel, repetidas, ficha, buscador | ✅ Lista |
+| 3 | Remitos: importar, generar propios, anular | ⏳ Siguiente |
 | 4 | Caja | ⏳ |
 | 5 | Depósito y Logística | ⏳ |
 | 6 | Tablero y exportar | ⏳ |

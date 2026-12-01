@@ -150,6 +150,10 @@
       alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7 },
       openingDate: today,
       ui: { hideAmounts: false },
+      clients: [],
+      recentClients: [],
+      notDuplicates: [],
+      mergedClients: {},
     };
   }
 

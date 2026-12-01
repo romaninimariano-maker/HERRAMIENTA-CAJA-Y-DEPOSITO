@@ -5,6 +5,8 @@ const r = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const html = r('src/index.html')
   .replace('/*STYLES*/', () => r('src/ui/styles.css'))
   .replace('/*CORE*/', () => r('src/logic/core.js'))
+  .replace('/*TABULAR*/', () => r('src/logic/tabular.js'))
+  .replace('/*CLIENTS*/', () => r('src/logic/clients.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, '..', 'dist', 'cadelo.html'), html);

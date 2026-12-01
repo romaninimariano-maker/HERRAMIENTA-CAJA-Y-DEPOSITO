@@ -196,3 +196,20 @@ table.list tfoot td { font-weight: 700; border-top: 2px solid var(--line); borde
 .empty { border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 22px; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
 .soon-box { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
 .soon-box ul { margin: 0; padding-left: 20px; color: var(--muted); }
+
+/* ---------- Clientas ---------- */
+.picker { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.picker-list { list-style: none; margin: 0; padding: 4px; position: absolute; top: 46px; left: 0; right: 0; z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 340px; overflow-y: auto; }
+.picker-item { display: flex; justify-content: space-between; gap: 12px; padding: 9px 10px; border-radius: 7px; cursor: pointer; }
+.picker-item[aria-selected="true"] { background: var(--accent-soft); }
+.picker-item.create .pi-name { color: var(--accent); font-weight: 600; }
+.pi-name { font-weight: 550; min-width: 0; overflow-wrap: anywhere; }
+.pi-meta { color: var(--muted); font-size: 0.84rem; font-family: var(--font-num); white-space: nowrap; }
+.picker-head { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 6px 10px 2px; font-weight: 600; }
+.picker-empty { padding: 10px; color: var(--muted); }
+.picker-note { border: 1.5px solid var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+table.clickable tbody tr { cursor: pointer; }
+table.clickable tbody tr:hover, table.clickable tbody tr:focus { background: var(--surface-2); outline: none; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 0.92rem; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
