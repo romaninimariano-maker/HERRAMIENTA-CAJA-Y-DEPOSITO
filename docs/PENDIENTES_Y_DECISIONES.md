@@ -45,6 +45,7 @@ _Última actualización: 1/12/2026_
 9. **Condición fiscal** del negocio (monotributo, responsable inscripto, sociedad), cargada al inicio. **Define cómo se trata el IVA:** si es monotributista, el IVA no impacta y se usa el total; si es responsable inscripto, se guarda el importe sin IVA y el IVA por separado.
 9b. **"Importar desde Excel", nunca "desde Zoologic":** cada cliente usa su propio sistema. La importación acepta cualquier formato de Excel (.xls viejo o .xlsx, con encabezados, filas vacías, totales y columnas en cualquier orden), reconoce las columnas por nombre y, si no, pregunta con botones.
 9c. **Pensada primero para la computadora:** el uso principal va a ser desde la compu, sin dejar de funcionar bien en el celular.
+9e. **Buscador de clientas automático** en toda la app: se escriben unas letras y aparecen las coincidencias (nombre en cualquier orden, sin importar mayúsculas ni acentos, también por código o teléfono). Si no existe, se crea en el momento; antes avisa si hay una parecida para no duplicar. Pensado para quien carga todo a mano.
 9d. **Lenguaje a elección: sencillo o técnico.** Cada usuario elige cómo se le muestran los textos (por ejemplo, "plata que te deben" o "cuentas por cobrar"). Cambia solo las palabras y las explicaciones, nunca los cálculos. Se puede cambiar en cualquier momento.
 
 ### Caja
@@ -84,6 +85,7 @@ _Última actualización: 1/12/2026_
 
 ### Etapas y voz
 38b. **Etapas:** primero la **Demo** (se arma en Claude, con datos ficticios, cuando llegue el Excel de Zoologic); después la **versión en línea**.
+38a. **Nombre de la Demo: Cadelo** (Caja, Depósito, Logística).
 38c. **La Demo no tiene voz.**
 38c2. **La Demo arranca vacía:** se recorren todos los pasos como un negocio nuevo (configuración inicial, importar clientes, importar remitos). Los datos reales los sube el usuario en su navegador; nunca van al código ni a GitHub.
 38d. **Versión en línea: preguntas por voz solo para consultas** ("¿cuánto me debe Gómez?"), no para cargar. Opcional: cada usuario elige con voz o sin voz. La IA solo traduce la pregunta y la app busca en el equipo, sin enviar datos. Sumar su costo por consulta al cálculo de costos.
