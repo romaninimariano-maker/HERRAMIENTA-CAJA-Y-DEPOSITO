@@ -13,6 +13,7 @@ _Última actualización: 1/12/2026_
 6. **Usuarios y permisos:** cuántas personas por negocio, qué roles y qué ve cada uno.
 7. **Cifrado de punta a punta, detalle:** cómo compartir la clave entre usuarios del mismo negocio, cómo funciona sin señal y cómo se arma el prototipo.
 8. **Stock semanal:** cargar el stock inicial y final de cada semana para detectar faltantes o sobrantes. Puede ir acá o en Rentabilidad Real.
+8b. **Comandos por voz:** alcance (dictado, navegación o carga completa con confirmación) y privacidad (el audio suele pasar por servicios externos; propuesta: opcional y apagado por defecto). No entra en la primera versión salvo decisión contraria.
 
 ### Para consultar afuera
 9. **Contador:** categoría fiscal propia (monotributo, responsable inscripto o sociedad) según la facturación esperada; Ingresos Brutos.
