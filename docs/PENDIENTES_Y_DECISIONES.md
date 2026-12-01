@@ -10,8 +10,10 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 | 2 | Clientas: importar desde Excel, repetidas, ficha, buscador | ✅ Lista |
 | 3 | Remitos: importar, generar propios, anular | ✅ Lista |
 | 4 | Caja: cobros, gastos, retiros, pases, saldo a favor, deudores, arqueo, cierre | ✅ Lista |
-| 5 | Depósito y Logística | ⏳ Siguiente |
-| 6 | Tablero y exportar | ⏳ |
+| 5 | Depósito y Logística: envíos con control y bloqueos, mensajeros y tarifario, hoja de ruta, rendición de la moto | ✅ Lista |
+| 6 | Tablero con alertas y exportar a Excel para el contador | ✅ Lista |
+
+**Próximo paso:** pruebas de Mariano y Carolina con casos reales, y lista de ajustes.
 
 _Última actualización: 1/12/2026_
 

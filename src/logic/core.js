@@ -160,6 +160,11 @@
       closedUntil: null,
       policy: { refunds: 'saldo' },
       log: [],
+      shipments: [],
+      shipSeq: 0,
+      couriers: [],
+      routes: [],
+      routeSeq: 0,
     };
   }
 

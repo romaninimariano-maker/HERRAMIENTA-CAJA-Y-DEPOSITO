@@ -6,6 +6,7 @@
   const T = window.CadeloTabular;
   const R = window.CadeloRemitos;
   const X = window.CadeloCaja;
+  const D = window.CadeloDeposito;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -352,8 +353,8 @@
     { id: 'clientas', label: 'Clientas' },
     { id: 'remitos', label: 'Remitos' },
     { id: 'caja', label: 'Caja' },
-    { id: 'deposito', label: 'Depósito', stage: 5, ships: true },
-    { id: 'logistica', label: 'Logística', stage: 5, ships: true },
+    { id: 'deposito', label: 'Depósito', ships: true },
+    { id: 'logistica', label: 'Logística', ships: true },
     { id: 'configuracion', label: 'Configuración' },
   ];
   const SOON = {
@@ -376,7 +377,7 @@
     const nav = MODULES.filter(m => !(m.ships && state.business.ships === false)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientas: viewClients, remitos: viewRemitos, caja: viewCaja };
+    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientas: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const body = views[route] ? views[route]() : viewSoon(MODULES.find(m => m.id === route));
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
@@ -394,6 +395,8 @@
     if (id === 'clientas') clientUI = { mode: 'list' };
     if (id === 'remitos') remitoUI = { mode: 'list' };
     if (id === 'caja') cajaUI = { tab: 'resumen' };
+    if (id === 'deposito') depUI = { tab: 'pendientes' };
+    if (id === 'logistica') logUI = { tab: 'hoja' };
     flash = null; confirming = null;
     if (currentRoute() === id) render();
   }
@@ -415,7 +418,7 @@
       ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
       ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
       ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
-      b.ships !== false ? ['Armar envíos del día', 'Llega en la etapa 5'] : null,
+      b.ships !== false ? ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { tab: 'pendientes' }; location.hash = '#deposito'; render(); }] : null,
     ];
     return h('div', { class: 'page' },
       h('div', { class: 'hello' }, logoBox('logo'),
@@ -424,7 +427,7 @@
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#tablero', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver tablero →')),
       h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
         h('div', { class: 'quick' }, actions.filter(Boolean).map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
-      h('div', { class: 'msg info' }, 'Demo en construcción: ya están la configuración, Clientas, Remitos y Caja. Depósito y Logística llegan en la etapa 5.'));
+      h('div', { class: 'msg info' }, 'Versión demo: los datos se guardan en este navegador. Descargá un respaldo cada tanto desde Configuración.'));
   }
 
   function viewBoard() {
@@ -444,6 +447,8 @@
       b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
       gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
+      state.business.ships !== false && D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
+      state.business.ships !== false && (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
     ].filter(Boolean);
     return h('div', { class: 'page' },
@@ -1057,7 +1062,7 @@
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Saldo'), h('th', { class: 'r' }, 'A acreditar'))),
           h('tbody', null, b.list.map(x => h('tr', null, h('td', null, h('strong', null, x.account.name)), h('td', { class: 'r' }, money(x.balance)), h('td', { class: 'r' }, x.pending ? money(x.pending) : h('span', { class: 'muted' }, '—')))))))),
-      h('section', { class: 'card' }, h('h3', null, 'Período'), periodPicker(render),
+      h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, 'Período'), h('button', { type: 'button', id: 'export-xlsx', onclick: exportExcel }, 'Exportar a Excel para el contador')), periodPicker(render),
         h('div', { class: 'stats' }, statMoney('Ventas (remitos)', s.ventas), statMoney('Cobrado', s.cobrado), h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, s.porcentajeCobrado == null ? '—' : s.porcentajeCobrado + '%'), h('span', { class: 'stat-l' }, 'Cobrado sobre ventas')), statMoney('Egresos', s.egresos), statMoney(t('ownerDraw') === 'Retiro de socio' ? 'Retiros de socios' : 'Lo que se llevaron los socios', s.retiros), statMoney('Neto de caja', s.neto)),
         h('div', { class: 'grid2' },
           h('div', { class: 'stack' }, h('strong', null, 'En qué se fue la plata'), h('table', { class: 'list' }, h('tbody', null,
@@ -1074,6 +1079,32 @@
           h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Cobrado'), h('th', { class: 'r' }, 'Egresos'), h('th', { class: 'r' }, 'Retiros'), h('th', { class: 'r' }, 'Neto'))),
           h('tbody', null, cuts.map(c => h('tr', null, h('td', { class: 'num small' }, fmtDate(c.from) + ' – ' + fmtDate(c.to)), h('td', { class: 'r' }, money(c.cobrado)), h('td', { class: 'r' }, money(c.egresos)), h('td', { class: 'r' }, money(c.retiros)), h('td', { class: 'r' }, money(c.neto)))))))));
   }
+  // Planilla para el contador: movimientos, ventas, deudores, saldos y clientas del período.
+  async function exportExcel() {
+    if (!window.XLSX) { toast('No se pudo cargar el generador de Excel. Recargá la página.'); return; }
+    if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
+    const [f, to] = periodRange(period);
+    const XL = window.XLSX;
+    const wb = XL.utils.book_new();
+    const add = (name, rows) => XL.utils.book_append_sheet(wb, XL.utils.json_to_sheet(rows.length ? rows : [{ Sin: 'datos' }]), name);
+    const mv = (state.movements || []).filter(m => m.date >= f && m.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+    add('Movimientos', mv.map(m => ({ Fecha: fmtDate(m.date), Tipo: X.TYPES[m.type] || m.type, Detalle: describe(m), Cuenta: m.type === 'transferencia' ? accName(m.fromAccountId) + ' → ' + accName(m.toAccountId) : m.accountId ? accName(m.accountId) : '', Importe: signedAmount(m) || m.amount, Comision: m.fee || 0, Acreditado: m.type === 'cobro' ? (m.settled ? 'Sí' : 'No, el ' + fmtDate(m.settleDate)) : '' })));
+    const rems = state.remitos.filter(r => r.date >= f && r.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+    add('Remitos', rems.map(r => { const b = X.remitoBalance(state, r); return { Fecha: fmtDate(r.date), Numero: r.number, Clienta: clientNameOf(r), Unidades: r.units, Total: r.total, Neto: r.neto, IVA: r.iva, Pagado: b.paid, Falta: b.due, Estado: r.status === 'anulado' ? 'Anulado' : 'Vigente' }; }));
+    const d = X.debtors(state, today());
+    add('Deudores', d.list.map(x => ({ Clienta: (clientById(x.clientId) || {}).name || '', Debe: x.debt, Remitos: x.remitos, Dias: x.days })));
+    const s2 = X.periodSummary(state, f, to);
+    add('Resumen', [
+      { Concepto: 'Período', Valor: fmtDate(f) + ' al ' + fmtDate(to) }, { Concepto: 'Ventas (remitos vigentes)', Valor: s2.ventas }, { Concepto: 'Cobrado', Valor: s2.cobrado },
+      ...Object.entries(X.FAMILIES).map(([k, v]) => ({ Concepto: v.label, Valor: s2.byFamily[k] })),
+      { Concepto: 'Retiros de socios', Valor: s2.retiros }, { Concepto: 'Aportes de socios', Valor: s2.aportes }, { Concepto: 'Comisiones', Valor: s2.comisiones }, { Concepto: 'Neto de caja', Valor: s2.neto },
+      ...X.balances(state).list.map(x => ({ Concepto: 'Saldo hoy: ' + x.account.name, Valor: x.balance }))]);
+    add('Clientas', state.clients.map(c => ({ Nombre: c.name, Codigos: c.codes.join(' / '), Telefono: c.phone, Email: c.email, Direccion: c.address, Zona: c.locality })));
+    const out = XL.write(wb, { bookType: 'xlsx', type: 'array' });
+    try { await downloads.save({ filename: 'cadelo-' + (C.normalizeText(state.business.name).replace(/ /g, '-') || 'negocio') + '-' + f + '-a-' + to + '.xlsx', data: new Blob([out]) }); toast('Excel descargado'); }
+    catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar el Excel.'); }
+  }
+
   function statMoney(label, v) { return h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, money(v)), h('span', { class: 'stat-l' }, label)); }
 
   /* ----- Cobrar ----- */
@@ -1285,8 +1316,320 @@
         } }, 'Registrar'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; render(); } }, 'Cancelar'))) : null);
   }
 
+  /* ---------- Depósito ---------- */
+  let depUI = { tab: 'pendientes' };
+  const shipById = id => (state.shipments || []).find(s => s.id === id);
+  const shipPill = sh => h('span', { class: 'pill ' + ({ armando: 'pill-warn', listo: 'pill-ok', en_camino: 'pill-info', entregado: 'pill-ok', cancelado: 'pill-bad' }[sh.status]) }, D.STATUS[sh.status]);
+  const personName = id => { const p = (state.people || []).find(x => x.id === id); return p ? p.name : '—'; };
+
+  function depTabs() {
+    return h('div', { class: 'tabs', role: 'tablist' }, [['pendientes', 'Pendientes de entrega'], ['envios', 'Envíos']].map(([k, l]) =>
+      h('button', { type: 'button', role: 'tab', id: 'dtab-' + k, 'aria-selected': String(depUI.tab === k && !depUI.shipId), onclick: () => { depUI = { tab: k }; flash = null; render(); } }, l)));
+  }
+
+  function viewDeposito() {
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Depósito'), h('h1', null, depUI.shipId ? 'Envío ' + (shipById(depUI.shipId) || {}).number : 'Pedidos y envíos'))),
+      depTabs(),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      depUI.shipId ? depShipment() : depUI.tab === 'envios' ? depShipments() : depPending());
+  }
+
+  function startShipment(clientId) {
+    const pend = D.pendingDeliveries(state).filter(p => p.remito.clientId === clientId && !p.shipment).map(p => p.remito.id);
+    const r = D.createShipment(state, { clientId, remitoIds: pend });
+    if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+    flash = null; depUI = { tab: 'envios', shipId: r.shipment.id }; set(r.state); scrollTop(); toast('Envío ' + r.shipment.number + ' creado');
+  }
+
+  function depPending() {
+    const list = D.pendingDeliveries(state);
+    const lim = (state.alerts && state.alerts.storedOrderDays) || 30;
+    const old = list.filter(p => p.days > lim);
+    const q = depUI.q || '';
+    const shown = q ? list.filter(p => C.normalizeText(clientNameOf(p.remito) + ' ' + p.remito.number).includes(C.normalizeText(q))) : list;
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      old.length ? h('div', { class: 'msg warn' }, h('strong', null, plural(old.length, 'pedido lleva', 'pedidos llevan') + ' más de ' + lim + ' días guardados. '), 'Conviene contactar a la clienta.') : null,
+      h('section', { class: 'card', style: 'padding:14px' },
+        h('div', { class: 'row between' }, h('span', { class: 'muted small' }, plural(list.length, 'remito sin entregar', 'remitos sin entregar') + ' · ' + plural(list.reduce((s2, p) => s2 + (p.remito.units || 0), 0), 'unidad', 'unidades')),
+          h('input', { id: 'dep-q', type: 'search', placeholder: 'Buscar clienta o remito', value: q, style: 'width:auto;flex:0 1 260px', 'aria-label': 'Buscar pendientes', oninput: e => { depUI = { ...depUI, q: e.target.value }; render(); } })),
+        list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', null, 'Remito'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Pago'), h('th', null, 'Envío'))),
+          h('tbody', null, shown.slice(0, 200).map(p => h('tr', null,
+            h('td', null, clientNameOf(p.remito)), h('td', { class: 'num small' }, p.remito.number), h('td', { class: 'r num' }, p.remito.units == null ? '—' : String(p.remito.units)),
+            h('td', { class: 'r' }, h('span', { class: p.days > lim ? 'pill pill-bad' : 'num' }, String(p.days))),
+            h('td', null, p.due > 0 ? h('span', { class: 'pill pill-warn' }, 'Debe ' + C.formatMoney(p.due)) : h('span', { class: 'pill pill-ok' }, 'Pago')),
+            h('td', null, p.shipment ? h('button', { type: 'button', class: 'icon', onclick: () => { depUI = { tab: 'envios', shipId: p.shipment.id }; render(); } }, p.shipment.number + ' · ' + D.STATUS[p.shipment.status])
+              : h('button', { type: 'button', class: 'icon primary', onclick: () => startShipment(p.remito.clientId) }, 'Armar envío'))))))) : h('div', { class: 'empty' }, h('p', null, 'No hay pedidos pendientes de entrega.'))));
+  }
+
+  function depShipments() {
+    const list = (state.shipments || []).filter(s => s.status !== 'cancelado').sort((a, b) => ['armando', 'listo', 'en_camino', 'entregado'].indexOf(a.status) - ['armando', 'listo', 'en_camino', 'entregado'].indexOf(b.status) || b.number.localeCompare(a.number));
+    return h('section', { class: 'card', style: 'padding:14px' },
+      list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+        h('thead', null, h('tr', null, h('th', null, 'Envío'), h('th', null, 'Clienta'), h('th', null, 'Cómo sale'), h('th', { class: 'r' }, 'Remitos'), h('th', null, 'Estado'))),
+        h('tbody', null, list.slice(0, 200).map(sh => { const c = clientById(sh.clientId); return h('tr', { tabindex: '0', onclick: () => { depUI = { tab: 'envios', shipId: sh.id }; render(); scrollTop(); } },
+          h('td', { class: 'num small' }, sh.number), h('td', null, c ? c.name : '—'), h('td', { class: 'small' }, sh.method || h('span', { class: 'muted' }, 'Sin definir')), h('td', { class: 'r num' }, String(sh.remitoIds.length)), h('td', null, shipPill(sh))); })))) : h('div', { class: 'empty' }, h('p', null, 'Todavía no armaste envíos. Empezá desde «Pendientes de entrega».')));
+  }
+
+  function depShipment() {
+    const sh = shipById(depUI.shipId);
+    if (!sh) { depUI = { tab: 'envios' }; return depShipments(); }
+    const c = clientById(sh.clientId);
+    const inf = D.shipmentInfo(state, sh);
+    const bl = D.blockers(state, sh);
+    const editable = sh.status === 'armando' || sh.status === 'listo';
+    const up = patch => apply(D.updateShipment(state, sh.id, patch));
+    const others = D.pendingDeliveries(state).filter(p => p.remito.clientId === sh.clientId && !p.shipment);
+    const methods = [...(state.shipping || []).map(x => x.name), ...(state.pickupPoints || []).map(x => 'Retiro: ' + x.name)];
+    if (!methods.some(m => /retiro/i.test(m))) methods.push('Retiro en el local');
+    const pick = (list, sel, on) => list.length ? h('div', { class: 'chips' }, list.map(x => h('button', { type: 'button', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(sel === x.id), onclick: () => on(x.id) }, x.name))) : h('p', { class: 'muted small' }, 'Cargá las personas en Configuración → Quiénes trabajan.');
+    const pickup = D.isPickup(state, sh.method);
+    const onRoute = sh.method && /moto|cadete|mensaj/i.test(sh.method);
+    const disp = depUI.disp || { cost: '', accountId: 'acc_efectivo' };
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { depUI = { tab: 'envios' }; flash = null; render(); } }, '← Volver a envíos'), shipPill(sh)),
+      h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, c ? c.name : '—'), h('span', { class: 'small muted' }, [c && c.locality, c && c.address].filter(Boolean).join(' · ') || 'Sin dirección cargada')),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Remito'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Pago'), h('th', null, ''))),
+          h('tbody', null, inf.remitos.map(r => { const b = X.remitoBalance(state, r); return h('tr', null, h('td', { class: 'num small' }, r.number), h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)),
+            h('td', null, r.status === 'anulado' ? h('span', { class: 'pill pill-bad' }, 'Anulado') : b.due ? h('span', { class: 'pill pill-warn' }, 'Debe ' + C.formatMoney(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago')),
+            h('td', { class: 'r' }, editable && sh.remitoIds.length > 1 ? h('button', { type: 'button', class: 'icon', onclick: () => up({ remitoIds: sh.remitoIds.filter(x => x !== r.id) }) }, 'Sacar') : null)); })))),
+        editable && others.length ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Otros pedidos de la clienta:'), others.map(p => h('button', { type: 'button', class: 'chip toggle', onclick: () => up({ remitoIds: [...sh.remitoIds, p.remito.id] }) }, '+ ' + p.remito.number))) : null),
+      h('section', { class: 'card' }, h('h3', null, 'Cómo sale'),
+        h('div', { class: 'chips' }, methods.map(m => h('button', { type: 'button', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(sh.method === m), onclick: () => up({ method: m }) }, m)))),
+      h('section', { class: 'card' }, h('h3', null, 'Preparación y control'),
+        h('div', { class: 'grid2' },
+          h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Preparó'), pick(state.people || [], sh.preparedBy, id => up({ preparedBy: id }))),
+          h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Controló'), pick(state.people || [], sh.checkedBy, id => up({ checkedBy: id })))),
+        h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'sh-bags' }, 'Bolsas', h('input', { id: 'sh-bags', type: 'text', inputmode: 'numeric', class: 'money', disabled: !editable, value: sh.bags == null ? '' : String(sh.bags), onchange: e => up({ bags: e.target.value }) })),
+          h('label', { class: 'field', for: 'sh-units' }, 'Unidades contadas', h('span', { class: 'hint' }, inf.expectedUnits == null ? 'Sin dato en los remitos' : 'Según remitos: ' + inf.expectedUnits),
+            h('input', { id: 'sh-units', type: 'text', inputmode: 'numeric', class: 'money', disabled: !editable, value: sh.unitsCounted == null ? '' : String(sh.unitsCounted), onchange: e => up({ unitsCounted: e.target.value }) }))),
+        h('button', { type: 'button', id: 'sh-physical', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(!!sh.physicalOk), onclick: () => up({ physicalOk: !sh.physicalOk }) }, sh.physicalOk ? '✓ Control físico hecho' : 'Control físico hecho')),
+      h('section', { class: 'card' }, h('h3', null, 'Cobro y envío'),
+        inf.due > 0 ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', null, 'Falta pagar ', h('strong', null, C.formatMoney(inf.due)), '.'),
+          h('div', { class: 'row' }, h('button', { type: 'button', id: 'sh-collect', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(!!sh.collect), onclick: () => up({ collect: !sh.collect }) }, 'Cobra en destino'),
+            h('button', { type: 'button', onclick: () => { cobroForm = newCobro(sh.clientId); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); } }, 'Registrar el pago en Caja'))) : h('p', null, h('span', { class: 'pill pill-ok' }, 'Pagado'), ' Puede salir.'),
+        pickup ? null : h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Costo del envío para la clienta'),
+          h('div', { class: 'chips' }, [['sin_cargo', 'No se cobra'], ['incluido', 'Ya lo pagó con la transferencia'], ['bonificado', 'Bonificado'], ['destino', 'Cobrar en destino']].map(([k, l]) =>
+            h('button', { type: 'button', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(sh.shipCharge === k), onclick: () => up({ shipCharge: k }) }, l))),
+          sh.shipCharge === 'destino' ? h('label', { class: 'field', for: 'sh-shipamt', style: 'max-width:240px' }, 'Importe del envío', h('input', { id: 'sh-shipamt', type: 'text', inputmode: 'decimal', class: 'money', disabled: !editable, value: sh.shipAmount ? C.formatMoney(sh.shipAmount).replace('$ ', '') : '', onchange: e => up({ shipAmount: e.target.value }) })) : null),
+        sh.extraCharge ? h('div', { class: 'msg warn' }, 'Por una entrega fallida, la clienta tiene que pagar ' + C.formatMoney(sh.extraCharge) + ' más.') : null,
+        inf.toCollect > 0 ? h('div', { class: 'msg info' }, 'El mensajero tiene que cobrar ', h('strong', null, C.formatMoney(inf.toCollect)), ' en destino.') : null),
+      sh.attempts.length ? h('section', { class: 'card' }, h('h3', null, 'Intentos de entrega'), sh.attempts.map(a => h('div', { class: 'small' }, fmtDate(a.date) + ' · ' + (a.result === 'entregado' ? 'Entregado' : 'No entregado: ' + a.reason + (a.chargeClient ? ' (lo paga la clienta)' : ''))))) : null,
+      sh.status === 'armando' ? h('section', { class: 'card' },
+        bl.length ? h('div', { class: 'msg warn' }, h('strong', null, 'Todavía no puede salir:'), h('ul', { style: 'margin:6px 0 0;padding-left:18px' }, bl.map(x => h('li', null, x)))) : h('div', { class: 'msg info' }, 'Todo controlado.'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-ready', disabled: bl.length > 0, onclick: () => { if (apply(D.markReady(state, sh.id))) toast('Listo para salir'); } }, 'Marcar listo para salir'),
+          h('button', { type: 'button', class: 'danger', onclick: () => { if (apply(D.cancelShipment(state, sh.id))) { depUI = { tab: 'envios' }; render(); toast('Envío cancelado'); } } }, 'Cancelar envío'))) : null,
+      sh.status === 'listo' ? h('section', { class: 'card' },
+        pickup ? [h('p', null, 'Cuando la clienta lo retire, marcalo como entregado.'), inf.toCollect ? h('p', { class: 'small muted' }, 'Si paga al retirar, registrá el cobro en Caja.') : null,
+            h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-pickup', onclick: () => { if (apply(D.dispatch(state, sh.id, { date: today(), delivered: true }))) toast('Entregado'); } }, 'Entregado en el local'))]
+          : onRoute ? [h('p', null, 'Sale en moto: armá la hoja de ruta en Logística.'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => { logUI = { tab: 'hoja' }; location.hash = '#logistica'; } }, 'Ir a la hoja de ruta'))]
+          : [h('p', null, 'Confirmá la salida. Si el envío tiene costo, pasa a Caja como gasto de envío.'),
+            h('div', { class: 'grid2' }, h('label', { class: 'field', for: 'sh-cost' }, 'Costo del envío', h('span', { class: 'hint' }, 'Lo que pagás al correo o transporte'), h('input', { id: 'sh-cost', type: 'text', inputmode: 'decimal', class: 'money', value: disp.cost, oninput: e => { disp.cost = e.target.value; depUI.disp = disp; } }))),
+            h('span', { class: 'small', style: 'font-weight:600' }, '¿De qué cuenta sale?'), accountChips(disp.accountId, id => { depUI = { ...depUI, disp: { ...disp, accountId: id } }; render(); }, 'sh-acc'),
+            h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-dispatch', onclick: () => { if (apply(D.dispatch(state, sh.id, { date: today(), cost: disp.cost, accountId: disp.accountId }))) toast('Salida confirmada'); } }, 'Confirmar salida'))]) : null,
+      sh.status === 'en_camino' && !sh.routeId ? h('section', { class: 'card' }, h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-delivered', onclick: () => { if (apply(D.markDelivered(state, sh.id, today()))) toast('Entregado'); } }, 'Marcar entregado'))) : null,
+      sh.status === 'en_camino' && sh.routeId ? h('div', { class: 'msg info' }, 'Está en una hoja de ruta. Se marca entregado al rendir la moto en Logística.') : null);
+  }
+
+  /* ---------- Logística ---------- */
+  let logUI = { tab: 'hoja' };
+  const courierById = id => (state.couriers || []).find(c => c.id === id);
+
+  function viewLogistica() {
+    const tabs = [['hoja', 'Hoja de ruta'], ['rendir', 'Rendición'], ['mensajeros', 'Mensajeros y tarifas']];
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Logística'), h('h1', null, 'Mensajeros y rutas'))),
+      h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { type: 'button', role: 'tab', id: 'ltab-' + k, 'aria-selected': String(logUI.tab === k), onclick: () => { logUI = { tab: k }; flash = null; render(); } }, l))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      logUI.tab === 'mensajeros' ? logCouriers() : logUI.tab === 'rendir' ? logSettle() : logRoute());
+  }
+
+  function logCouriers() {
+    const add = () => {
+      const n = document.getElementById('cour-name').value, p = document.getElementById('cour-price').value;
+      if (apply(D.addCourier(state, { name: n, defaultPrice: p }))) toast('Mensajero agregado');
+    };
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      (state.couriers || []).map(c => {
+        const draftRates = (logUI.rates && logUI.rates[c.id]) || c.rates.map(r => ({ zone: r.zone, price: C.formatMoney(r.price).replace('$ ', '') }));
+        const setDraft = rates => { logUI = { ...logUI, rates: { ...(logUI.rates || {}), [c.id]: rates } }; };
+        return h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, c.name), h('span', { class: 'small muted' }, plural(c.rates.length, 'zona', 'zonas'))),
+          h('label', { class: 'field', for: 'cp-' + c.id, style: 'max-width:280px' }, 'Precio general por entrega', h('span', { class: 'hint' }, 'Si la zona no está en el tarifario. Vacío = preguntar'),
+            h('input', { id: 'cp-' + c.id, type: 'text', inputmode: 'decimal', class: 'money', value: c.defaultPrice == null ? '' : C.formatMoney(c.defaultPrice).replace('$ ', ''), onchange: e => { if (apply(D.setCourier(state, c.id, { defaultPrice: e.target.value }))) toast('Guardado'); } })),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Zona o localidad'), h('th', { class: 'r' }, 'Precio por entrega'), h('th', null, ''))),
+            h('tbody', null, draftRates.map((r, i) => h('tr', null,
+              h('td', null, h('input', { id: 'rz-' + c.id + '-' + i, type: 'text', value: r.zone, placeholder: 'Caballito, CABA, Zona Sur…', 'aria-label': 'Zona', oninput: e => { r.zone = e.target.value; setDraft(draftRates); } })),
+              h('td', { style: 'width:180px' }, h('input', { id: 'rp-' + c.id + '-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: r.price, 'aria-label': 'Precio', oninput: e => { r.price = e.target.value; setDraft(draftRates); } })),
+              h('td', { class: 'r', style: 'width:44px' }, h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar zona', onclick: () => { setDraft(draftRates.filter((_, j) => j !== i)); render(); } }, '×'))))))),
+          h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => { setDraft([...draftRates, { zone: '', price: '' }]); render(); focusLater('rz-' + c.id + '-' + draftRates.length); } }, '+ Agregar zona'),
+            h('button', { type: 'button', class: 'primary', id: 'save-rates-' + c.id, onclick: () => { if (apply(D.setCourier(state, c.id, { rates: draftRates }))) { const r2_ = { ...(logUI.rates || {}) }; delete r2_[c.id]; logUI = { ...logUI, rates: r2_ }; render(); toast('Tarifario guardado'); } } }, 'Guardar tarifario')),
+          h('p', { class: 'muted small' }, 'Los precios cambian con la inflación: actualizalos acá cuando el mensajero te pase el aumento.'));
+      }),
+      h('section', { class: 'card' }, h('h3', null, 'Agregar mensajero'),
+        h('div', { class: 'grid2' }, h('label', { class: 'field', for: 'cour-name' }, 'Nombre', h('input', { id: 'cour-name', type: 'text', placeholder: 'Por ejemplo: Moto Juan' })),
+          h('label', { class: 'field', for: 'cour-price' }, 'Precio general por entrega', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cour-price', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 8.000' }))),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cour-add', onclick: add }, 'Agregar'))));
+  }
+
+  function logRoute() {
+    const couriers = state.couriers || [];
+    if (!couriers.length) return h('div', { class: 'empty' }, h('h3', null, 'Primero cargá un mensajero'), h('p', null, 'Con su tarifario por zona, Cadelo calcula cuánto le pagás en cada hoja de ruta.'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => { logUI = { tab: 'mensajeros' }; render(); } }, 'Cargar mensajero')));
+    const u = logUI;
+    const courierId = u.courierId || couriers[0].id;
+    const cour = courierById(courierId);
+    const ready = (state.shipments || []).filter(s => s.status === 'listo' && !D.isPickup(state, s.method));
+    const sel = u.sel || ready.map(s => s.id);
+    const date = u.date || today();
+    let tot = 0, pay = 0;
+    const rows = ready.map(sh => {
+      const c = clientById(sh.clientId); const inf = D.shipmentInfo(state, sh);
+      const price = sh.courierCost != null ? sh.courierCost : D.rateFor(cour, c && c.locality);
+      const on = sel.includes(sh.id);
+      if (on) { tot += inf.toCollect; pay += price || 0; }
+      return h('tr', null,
+        h('td', null, h('input', { type: 'checkbox', id: 'rt-' + sh.id, checked: on, 'aria-label': 'Incluir ' + sh.number, onchange: e => { logUI = { ...u, sel: e.target.checked ? [...sel, sh.id] : sel.filter(x => x !== sh.id) }; render(); } })),
+        h('td', null, h('strong', null, c ? c.name : '—'), h('div', { class: 'small muted' }, [c && c.address, c && c.locality].filter(Boolean).join(' · ') || 'Sin dirección')),
+        h('td', { class: 'r num' }, String(sh.bags || '—')),
+        h('td', { class: 'r' }, inf.toCollect ? money(inf.toCollect) : h('span', { class: 'pill pill-ok' }, 'Pago')),
+        h('td', { class: 'r' }, price == null ? h('span', { class: 'pill pill-warn' }, 'Sin tarifa') : money(price)));
+    });
+    const routes = (state.routes || []).slice().reverse();
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' }, h('h3', null, 'Armar hoja de ruta'),
+        h('div', { class: 'row' }, couriers.map(c => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(c.id === courierId), onclick: () => { logUI = { ...u, courierId: c.id }; render(); } }, c.name)),
+          h('input', { id: 'rt-date', type: 'date', value: date, style: 'width:auto', 'aria-label': 'Fecha', onchange: e => { logUI = { ...u, date: e.target.value }; } })),
+        ready.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Bolsas'), h('th', { class: 'r' }, 'Cobrar'), h('th', { class: 'r' }, 'Pago al mensajero'))),
+          h('tbody', null, rows),
+          h('tfoot', null, h('tr', null, h('td', null, ''), h('td', null, 'Total'), h('td', null, ''), h('td', { class: 'r' }, money(C.round2(tot))), h('td', { class: 'r' }, money(C.round2(pay))))))) : h('p', { class: 'muted' }, 'No hay envíos listos para salir. Marcalos como listos en Depósito.'),
+        ready.length ? h('div', { class: 'msg info' }, 'El mensajero cobra ', h('strong', null, C.formatMoney(C.round2(tot))), ', se queda con su pago de ', h('strong', null, C.formatMoney(C.round2(pay))), ' y trae ', h('strong', null, C.formatMoney(C.round2(tot - pay))), '.') : null,
+        ready.length ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rt-create', onclick: () => {
+          const r = D.createRoute(state, { date, courierId, shipmentIds: sel });
+          if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+          flash = null; logUI = { tab: 'hoja', show: r.route.id }; set(r.state); toast('Hoja de ruta ' + r.route.number + ' armada');
+        } }, 'Armar hoja de ruta')) : null),
+      routes.length ? h('section', { class: 'card' }, h('h3', null, 'Hojas de ruta'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Número'), h('th', null, 'Fecha'), h('th', null, 'Mensajero'), h('th', { class: 'r' }, 'Entregas'), h('th', null, 'Estado'), h('th', null, ''))),
+          h('tbody', null, routes.slice(0, 30).map(rt => h('tr', null, h('td', { class: 'num small' }, rt.number), h('td', { class: 'num small' }, fmtDate(rt.date)), h('td', null, (courierById(rt.courierId) || {}).name || '—'),
+            h('td', { class: 'r num' }, String(rt.shipmentIds.length)), h('td', null, h('span', { class: 'pill ' + (rt.status === 'rendida' ? 'pill-ok' : 'pill-info') }, rt.status === 'rendida' ? 'Rendida' : 'En la calle')),
+            h('td', { class: 'r' }, downloads ? h('button', { type: 'button', class: 'icon', id: 'rt-png-' + rt.id, onclick: () => downloadRoute(rt) }, 'Imagen') : null,
+              rt.status !== 'rendida' ? h('button', { type: 'button', class: 'icon primary', onclick: () => { logUI = { tab: 'rendir', routeId: rt.id }; render(); } }, 'Rendir') : null))))))) : null,
+      u.show ? routePreview(routes.find(r => r.id === u.show)) : null);
+  }
+
+  function routePreview(rt) {
+    if (!rt) return null;
+    const img = h('img', { class: 'remito-img', alt: 'Hoja de ruta ' + rt.number });
+    routeCanvas(rt).then(cv => { img.src = cv.toDataURL('image/png'); }).catch(e => console.error('hoja de ruta', e));
+    return h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, 'Hoja de ruta ' + rt.number),
+      downloads ? h('button', { type: 'button', class: 'primary', id: 'rt-png', onclick: () => downloadRoute(rt) }, 'Descargar imagen para WhatsApp') : h('span', { class: 'small muted' }, 'La descarga funciona en claude.ai.')), img);
+  }
+
+  // Imagen grande y clara para leer en el celular del mensajero.
+  async function routeCanvas(rt) {
+    const b = state.business; const cour = courierById(rt.courierId);
+    const sum = D.routeSummary(state, rt);
+    const W = 1080, pad = 56, rowH = 210;
+    const H = 330 + sum.shipments.length * rowH + 240;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const F = (w, s) => w + ' ' + s + 'px "Figtree", "Segoe UI", Arial, sans-serif';
+    const M = (w, s) => w + ' ' + s + 'px "IBM Plex Mono", Menlo, monospace';
+    const fit = (txt, max) => { let s = txt || ''; while (g.measureText(s).width > max && s.length > 3) s = s.slice(0, -2); return s === (txt || '') ? s : s + '…'; };
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#0d7468'; g.fillRect(0, 0, W, 150);
+    let x = pad;
+    if (b.logo) { try { const im = await loadImage(b.logo); const s = 90 / Math.max(im.width, im.height); g.drawImage(im, x, 30, im.width * s, im.height * s); x += im.width * s + 24; } catch (e) { /* sin logo */ } }
+    g.fillStyle = '#ffffff'; g.font = F('800', 44); g.fillText('Hoja de ruta', x, 74);
+    g.font = F('600', 28); g.fillText((b.name || '') + ' · ' + fmtDate(rt.date) + ' · ' + (cour ? cour.name : ''), x, 118);
+    g.textAlign = 'right'; g.font = M('600', 28); g.fillText(rt.number, W - pad, 74); g.textAlign = 'left';
+    let y = 200;
+    sum.shipments.forEach((sh, i) => {
+      const c = clientById(sh.clientId); const inf = D.shipmentInfo(state, sh);
+      g.fillStyle = i % 2 ? '#ffffff' : '#f3f6f5'; g.fillRect(0, y - 20, W, rowH);
+      g.fillStyle = '#0d7468'; g.font = F('800', 52); g.fillText(String(i + 1), pad, y + 46);
+      const tx = pad + 80, maxW = W - tx - pad - 260;
+      g.fillStyle = '#142624'; g.font = F('700', 38); g.fillText(fit(c ? c.name : '—', maxW), tx, y + 36);
+      g.font = F('500', 30); g.fillStyle = '#142624'; g.fillText(fit([c && c.address, c && c.locality].filter(Boolean).join(' · ') || 'Sin dirección', maxW), tx, y + 82);
+      g.fillStyle = '#566a67'; g.font = F('500', 26); g.fillText(fit([c && c.schedule, c && c.phone ? 'Tel. ' + c.phone : ''].filter(Boolean).join(' · ') || ' ', maxW), tx, y + 122);
+      g.fillText(plural(sh.bags || 0, 'bolsa', 'bolsas'), tx, y + 160);
+      g.textAlign = 'right';
+      if (inf.toCollect > 0) { g.fillStyle = '#b42318'; g.font = F('800', 26); g.fillText('COBRAR', W - pad, y + 34); g.font = M('600', 40); g.fillText(C.formatMoney(inf.toCollect), W - pad, y + 84); }
+      else { g.fillStyle = '#1d7448'; g.font = F('800', 32); g.fillText('PAGADO', W - pad, y + 60); }
+      g.textAlign = 'left';
+      y += rowH;
+    });
+    y += 40; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y, W - pad * 2, 2);
+    const line = (label, v, bold) => { y += 56; g.fillStyle = '#142624'; g.font = F(bold ? '800' : '500', 32); g.fillText(label, pad, y); g.textAlign = 'right'; g.font = M('600', 34); g.fillText(C.formatMoney(v), W - pad, y); g.textAlign = 'left'; };
+    line('Total a cobrar', sum.toCollect); line('Tu pago', sum.courierPay); line('A rendir', sum.toBring, true);
+    return cv;
+  }
+
+  async function downloadRoute(rt) {
+    if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
+    try { const cv = await routeCanvas(rt); const blob = await new Promise(res => cv.toBlob(res, 'image/png')); await downloads.save({ filename: 'hoja-de-ruta-' + rt.number + '-' + rt.date + '.png', data: blob }); toast('Imagen descargada'); }
+    catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar la imagen.'); }
+  }
+
+  function logSettle() {
+    const open = (state.routes || []).filter(r => r.status !== 'rendida');
+    const done = (state.routes || []).filter(r => r.status === 'rendida').slice().reverse();
+    const rt = open.find(r => r.id === logUI.routeId) || open[0];
+    const hist = done.length ? h('section', { class: 'card' }, h('h3', null, 'Rendiciones anteriores'), h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+      h('thead', null, h('tr', null, h('th', null, 'Hoja'), h('th', null, 'Mensajero'), h('th', { class: 'r' }, 'Cobró'), h('th', { class: 'r' }, 'Su pago'), h('th', { class: 'r' }, 'Trajo'), h('th', { class: 'r' }, 'Diferencia'))),
+      h('tbody', null, done.slice(0, 20).map(r => h('tr', null, h('td', { class: 'num small' }, r.number + ' · ' + fmtDate(r.date)), h('td', null, (courierById(r.courierId) || {}).name || '—'), h('td', { class: 'r' }, money(r.settlement.collected)), h('td', { class: 'r' }, money(r.settlement.courierPay)), h('td', { class: 'r' }, money(r.settlement.brought)),
+        h('td', { class: 'r' }, r.settlement.diff === 0 ? 'Coincide' : h('span', { class: r.settlement.diff < 0 ? 'neg' : 'pos' }, C.formatMoney(r.settlement.diff))))))))) : null;
+    if (!rt) return h('div', { class: 'stack', style: 'gap:16px' }, h('div', { class: 'empty' }, h('p', null, 'No hay hojas de ruta para rendir.')), hist);
+    const res = (logUI.results && logUI.routeId === rt.id) ? logUI.results : {};
+    const setRes = (id, v) => { logUI = { ...logUI, routeId: rt.id, results: { ...res, [id]: { ...(res[id] || { result: 'entregado' }), ...v } } }; render(); };
+    const sum = D.routeSummary(state, rt);
+    let collect = 0;
+    for (const sh of sum.shipments) if ((res[sh.id] || { result: 'entregado' }).result === 'entregado') collect += D.shipmentInfo(state, sh).toCollect;
+    const should = C.round2(collect - sum.courierPay);
+    const brought = C.parseMoney(logUI.brought);
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      open.length > 1 ? h('div', { class: 'chips' }, open.map(r => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(r.id === rt.id), onclick: () => { logUI = { tab: 'rendir', routeId: r.id }; render(); } }, r.number + ' · ' + fmtDate(r.date)))) : null,
+      h('section', { class: 'card' }, h('h3', null, 'Rendición ' + rt.number + ' · ' + ((courierById(rt.courierId) || {}).name || '')),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Cobrar'), h('th', null, 'Resultado'))),
+          h('tbody', null, sum.shipments.map(sh => { const c = clientById(sh.clientId); const rr = res[sh.id] || { result: 'entregado' }; const inf = D.shipmentInfo(state, sh);
+            return h('tr', null, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, inf.toCollect ? money(inf.toCollect) : '—'),
+              h('td', null, h('div', { class: 'chips' },
+                h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(rr.result === 'entregado'), onclick: () => setRes(sh.id, { result: 'entregado' }) }, 'Entregado'),
+                h('button', { type: 'button', class: 'chip toggle', id: 'fail-' + sh.id, 'aria-pressed': String(rr.result === 'fallido'), onclick: () => setRes(sh.id, { result: 'fallido' }) }, 'No se entregó')),
+                rr.result === 'fallido' ? h('div', { class: 'row', style: 'margin-top:6px' },
+                  h('input', { type: 'text', placeholder: 'Motivo', value: rr.reason || '', 'aria-label': 'Motivo', style: 'flex:1 1 160px;width:auto', onchange: e => setRes(sh.id, { reason: e.target.value }) }),
+                  h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!!rr.chargeClient), onclick: () => setRes(sh.id, { chargeClient: !rr.chargeClient }) }, 'El costo lo paga la clienta')) : null)); })))),
+        h('table', { class: 'list' }, h('tbody', null,
+          h('tr', null, h('td', null, 'Cobró en destino'), h('td', { class: 'r' }, money(C.round2(collect)))),
+          h('tr', null, h('td', null, 'Su pago (se lo queda)'), h('td', { class: 'r' }, money(sum.courierPay))),
+          h('tr', null, h('td', null, h('strong', null, 'Tiene que traer')), h('td', { class: 'r' }, h('strong', null, money(should)))))),
+        h('label', { class: 'field', for: 'st-brought', style: 'max-width:260px' }, 'Cuánto trajo', h('input', { id: 'st-brought', type: 'text', inputmode: 'decimal', class: 'money', value: logUI.brought || '', placeholder: '$ 0', oninput: e => { logUI.brought = e.target.value; }, onchange: () => render() })),
+        brought != null ? h('div', { class: 'msg ' + (C.round2(brought - should) === 0 ? 'info' : 'warn') }, C.round2(brought - should) === 0 ? 'Coincide.' : (brought > should ? 'Sobran ' : 'Faltan ') + C.formatMoney(Math.abs(C.round2(brought - should))) + '. Queda registrado como diferencia.') : null,
+        h('p', { class: 'small muted' }, 'Al registrar: los cobros pasan a Caja (cuenta Efectivo) y se imputan a los remitos, el pago al mensajero queda como gasto de envío y los pedidos no entregados vuelven a «Listo para salir».'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'st-save', onclick: () => {
+          const r = D.settleRoute(state, rt.id, { date: today(), results: res, broughtCash: logUI.brought });
+          if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+          flash = null; logUI = { tab: 'rendir' }; set(r.state); toast('Rendición registrada');
+        } }, 'Registrar rendición'))),
+      hist);
+  }
+
   /* ---------- Render ---------- */
+  // Si el dedo o el mouse está apretado (por ejemplo, al salir de un campo tocando un botón),
+  // se espera a que se suelte: así el toque no se pierde cuando la pantalla se redibuja.
+  let pointerDown = false, pendingRender = false;
+  document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+  const release = () => { pointerDown = false; if (pendingRender) setTimeout(() => { if (pendingRender) { pendingRender = false; render(); } }, 0); };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
   function render() {
+    if (pointerDown) { pendingRender = true; return; }
+    pendingRender = false;
     const active = document.activeElement;
     const focusId = active && active.id;
     const sel = focusId && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : null;

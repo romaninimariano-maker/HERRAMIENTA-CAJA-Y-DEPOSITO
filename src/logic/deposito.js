@@ -1,0 +1,252 @@
+/*
+ * Cadelo — Depósito y Logística: envíos (armado, control, bloqueos, salida),
+ * mensajeros con tarifario por zona, hoja de ruta, entregas fallidas y
+ * rendición de la moto, que pasa sola a Caja. Funciones puras.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'), root.CadeloCaja || req('./caja.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloDeposito = api;
+})(typeof self !== 'undefined' ? self : this, function (C, X) {
+  'use strict';
+  const r2 = C.round2;
+  const ships = s => s.shipments || [];
+  const STATUS = { armando: 'Armando', listo: 'Listo para salir', en_camino: 'En camino', entregado: 'Entregado', cancelado: 'Cancelado' };
+  const isPickup = (state, method) => /retiro/i.test(method || '') || (state.pickupPoints || []).some(p => C.normalizeText(p.name) === C.normalizeText(method));
+
+  /* ---------- Envíos ---------- */
+  function nextShipNumber(state) { return 'E-' + String((state.shipSeq || 0) + 1).padStart(5, '0'); }
+
+  function activeShipmentOf(state, remitoId) {
+    return ships(state).find(s => s.remitoIds.includes(remitoId) && s.status !== 'cancelado') || null;
+  }
+
+  // Remitos que todavía no se entregaron (sin envío, o con envío no entregado).
+  function pendingDeliveries(state, today = C.isoDate(new Date())) {
+    const paid = X.paidByRemito(state);
+    return state.remitos.filter(r => r.status === 'vigente').map(r => {
+      const sh = activeShipmentOf(state, r.id);
+      if (sh && sh.status === 'entregado') return null;
+      const b = X.remitoBalance(state, r, paid);
+      return { remito: r, shipment: sh, due: b.due, days: X.daysBetween(r.date, today) };
+    }).filter(Boolean).sort((a, b) => b.days - a.days);
+  }
+
+  function createShipment(state, { clientId, remitoIds, date = C.isoDate(new Date()) }) {
+    if (!remitoIds || !remitoIds.length) return { ok: false, error: 'Elegí al menos un remito.' };
+    const rems = remitoIds.map(id => state.remitos.find(r => r.id === id));
+    if (rems.some(r => !r)) return { ok: false, error: 'No encontré alguno de los remitos.' };
+    if (rems.some(r => r.clientId !== clientId)) return { ok: false, error: 'Todos los remitos del envío tienen que ser de la misma clienta.' };
+    if (rems.some(r => r.status !== 'vigente')) return { ok: false, error: 'Hay un remito anulado: no puede salir.' };
+    const busy = rems.find(r => activeShipmentOf(state, r.id));
+    if (busy) return { ok: false, error: 'El remito ' + busy.number + ' ya está en otro envío.' };
+    const sh = {
+      id: C.uid('env'), number: nextShipNumber(state), clientId, remitoIds: remitoIds.slice(), createdAt: date, status: 'armando',
+      method: null, preparedBy: null, checkedBy: null, bags: null, unitsCounted: null, physicalOk: false,
+      collect: false, shipCharge: 'sin_cargo', shipAmount: 0, courierId: null, courierCost: null, routeId: null, attempts: [], extraCharge: 0, dispatchedAt: null, deliveredAt: null,
+    };
+    return { ok: true, shipment: sh, state: { ...state, shipments: [...ships(state), sh], shipSeq: (state.shipSeq || 0) + 1 } };
+  }
+
+  function updateShipment(state, id, patch) {
+    const sh = ships(state).find(s => s.id === id);
+    if (!sh) return { ok: false, error: 'No encontré ese envío.' };
+    if (sh.status === 'entregado' || sh.status === 'cancelado') return { ok: false, error: 'Ese envío ya está cerrado.' };
+    const next = { ...sh, ...patch };
+    if (patch.bags != null && patch.bags !== '' ) { const n = Number(patch.bags); if (!Number.isInteger(n) || n < 0) return { ok: false, error: 'Las bolsas tienen que ser un número entero.' }; next.bags = n; }
+    if (patch.unitsCounted != null && patch.unitsCounted !== '') { const n = Number(patch.unitsCounted); if (!Number.isInteger(n) || n < 0) return { ok: false, error: 'Las unidades contadas tienen que ser un número entero.' }; next.unitsCounted = n; }
+    if (patch.shipAmount != null) { const a = C.parseMoney(patch.shipAmount); next.shipAmount = a == null ? 0 : a; }
+    if (patch.courierCost != null && patch.courierCost !== '') { const a = C.parseMoney(patch.courierCost); if (a == null || a < 0) return { ok: false, error: 'El costo del envío no se entiende.' }; next.courierCost = a; }
+    if (patch.remitoIds) {
+      const rems = patch.remitoIds.map(rid => state.remitos.find(r => r.id === rid));
+      if (!rems.length || rems.some(r => !r || r.clientId !== sh.clientId)) return { ok: false, error: 'Los remitos tienen que ser de la misma clienta.' };
+      const busy = rems.find(r => { const o = activeShipmentOf(state, r.id); return o && o.id !== id; });
+      if (busy) return { ok: false, error: 'El remito ' + busy.number + ' ya está en otro envío.' };
+    }
+    if (next.status === 'listo' || next.status === 'en_camino') {
+      // Si se cambia algo del control, vuelve a armado y hay que revisarlo de nuevo.
+      const ctrl = ['bags', 'unitsCounted', 'physicalOk', 'remitoIds', 'preparedBy', 'checkedBy', 'collect'];
+      if (next.status === 'listo' && ctrl.some(k => k in patch)) next.status = 'armando';
+    }
+    return { ok: true, state: { ...state, shipments: ships(state).map(s => s.id === id ? next : s) } };
+  }
+
+  function shipmentInfo(state, sh) {
+    const paid = X.paidByRemito(state);
+    const rems = sh.remitoIds.map(id => state.remitos.find(r => r.id === id)).filter(Boolean);
+    const expectedUnits = rems.every(r => r.units != null) ? rems.reduce((s, r) => s + r.units, 0) : null;
+    const due = r2(rems.reduce((s, r) => s + X.remitoBalance(state, r, paid).due, 0));
+    const total = r2(rems.reduce((s, r) => s + (r.status === 'vigente' ? r.total : 0), 0));
+    const toCollect = sh.collect ? r2(due + (sh.shipCharge === 'destino' ? sh.shipAmount : 0) + (sh.extraCharge || 0)) : r2((sh.shipCharge === 'destino' ? sh.shipAmount : 0) + (sh.extraCharge || 0));
+    return { remitos: rems, expectedUnits, due, total, toCollect };
+  }
+
+  // Motivos que frenan la salida. Lista vacía = puede salir.
+  function blockers(state, sh) {
+    const inf = shipmentInfo(state, sh);
+    const out = [];
+    if (inf.remitos.some(r => r.status !== 'vigente')) out.push('Hay un remito anulado en el envío.');
+    if (inf.remitos.some(r => r.clientId !== sh.clientId)) out.push('Hay remitos de otra clienta.');
+    if (inf.due > 0 && !sh.collect) out.push('Falta pagar ' + C.formatMoney(inf.due) + '. Cobralo en Caja o marcá «Cobra en destino».');
+    if (!sh.method) out.push('Elegí cómo sale (medio de envío o retiro).');
+    if (!sh.preparedBy) out.push('Falta quién lo preparó.');
+    if (!sh.checkedBy) out.push('Falta quién lo controló.');
+    if (!sh.bags) out.push('Cargá cuántas bolsas son.');
+    if (sh.unitsCounted == null) out.push('Contá las unidades.');
+    else if (inf.expectedUnits != null && sh.unitsCounted !== inf.expectedUnits) out.push('Las unidades contadas (' + sh.unitsCounted + ') no coinciden con los remitos (' + inf.expectedUnits + ').');
+    if (!sh.physicalOk) out.push('Falta tildar el control físico.');
+    return out;
+  }
+
+  function markReady(state, id) {
+    const sh = ships(state).find(s => s.id === id);
+    if (!sh) return { ok: false, error: 'No encontré ese envío.' };
+    const b = blockers(state, sh);
+    if (b.length) return { ok: false, error: b[0], blockers: b };
+    return { ok: true, state: { ...state, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'listo' } : s) } };
+  }
+
+  // Salida sin hoja de ruta (correo, Vía Cargo) o entrega en el local.
+  function dispatch(state, id, { date, cost, accountId, delivered }) {
+    const sh = ships(state).find(s => s.id === id);
+    if (!sh) return { ok: false, error: 'No encontré ese envío.' };
+    if (sh.status !== 'listo') return { ok: false, error: 'Primero marcalo como listo para salir.' };
+    let s = state;
+    const c = cost === '' || cost == null ? 0 : C.parseMoney(cost);
+    if (c == null || c < 0) return { ok: false, error: 'El costo del envío no se entiende.' };
+    if (c > 0) {
+      const r = X.registerEgreso(s, { date, family: 'envios', detail: sh.method + ' · ' + sh.number, accountId, amount: c });
+      if (!r.ok) return r;
+      s = r.state;
+    }
+    const upd = { ...sh, status: delivered ? 'entregado' : 'en_camino', dispatchedAt: date, deliveredAt: delivered ? date : null, courierCost: c || sh.courierCost };
+    return { ok: true, state: { ...s, shipments: ships(s).map(x => x.id === id ? upd : x) } };
+  }
+
+  function markDelivered(state, id, date) {
+    const sh = ships(state).find(s => s.id === id);
+    if (!sh || sh.status !== 'en_camino') return { ok: false, error: 'Ese envío no está en camino.' };
+    return { ok: true, state: { ...state, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'entregado', deliveredAt: date, attempts: [...s.attempts, { date, result: 'entregado' }] } : s) } };
+  }
+
+  function cancelShipment(state, id) {
+    const sh = ships(state).find(s => s.id === id);
+    if (!sh) return { ok: false, error: 'No encontré ese envío.' };
+    if (sh.status === 'entregado' || sh.status === 'en_camino') return { ok: false, error: 'Ya salió: no se puede deshacer.' };
+    return { ok: true, state: { ...state, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'cancelado' } : s) } };
+  }
+
+  /* ---------- Mensajeros y tarifario ---------- */
+  function addCourier(state, { name, defaultPrice }) {
+    const n = C.cleanName(name);
+    if (!n) return { ok: false, error: 'Escribí el nombre del mensajero.' };
+    if ((state.couriers || []).some(c => C.normalizeText(c.name) === C.normalizeText(n))) return { ok: false, error: 'Ya hay un mensajero con ese nombre.' };
+    const p = defaultPrice === '' || defaultPrice == null ? null : C.parseMoney(defaultPrice);
+    const c = { id: C.uid('msj'), name: n, defaultPrice: p, rates: [] };
+    return { ok: true, courier: c, state: { ...state, couriers: [...(state.couriers || []), c] } };
+  }
+
+  function setCourier(state, id, patch) {
+    const c = (state.couriers || []).find(x => x.id === id);
+    if (!c) return { ok: false, error: 'No encontré ese mensajero.' };
+    const next = { ...c };
+    if (patch.defaultPrice != null) { const p = patch.defaultPrice === '' ? null : C.parseMoney(patch.defaultPrice); if (patch.defaultPrice !== '' && p == null) return { ok: false, error: 'El precio no se entiende.' }; next.defaultPrice = p; }
+    if (patch.rates) {
+      const rates = [];
+      for (const r of patch.rates) {
+        const z = C.cleanName(r.zone); const p = C.parseMoney(r.price);
+        if (!z && (r.price === '' || r.price == null)) continue;
+        if (!z) return { ok: false, error: 'Falta el nombre de una zona.' };
+        if (p == null || p < 0) return { ok: false, error: 'Falta el precio de la zona ' + z + '.' };
+        if (rates.some(x => C.normalizeText(x.zone) === C.normalizeText(z))) return { ok: false, error: 'La zona ' + z + ' está repetida.' };
+        rates.push({ zone: z, price: p });
+      }
+      next.rates = rates;
+    }
+    return { ok: true, state: { ...state, couriers: state.couriers.map(x => x.id === id ? next : x) } };
+  }
+
+  // Precio según la zona de la clienta; si no está en el tarifario, el precio general o null (preguntar).
+  function rateFor(courier, locality) {
+    if (!courier) return null;
+    const z = C.normalizeText(locality);
+    if (z) { const hit = courier.rates.find(r => C.normalizeText(r.zone) === z || z.includes(C.normalizeText(r.zone))); if (hit) return hit.price; }
+    return courier.defaultPrice;
+  }
+
+  /* ---------- Hoja de ruta ---------- */
+  function createRoute(state, { date, courierId, shipmentIds }) {
+    const cour = (state.couriers || []).find(c => c.id === courierId);
+    if (!cour) return { ok: false, error: 'Elegí el mensajero.' };
+    if (!shipmentIds || !shipmentIds.length) return { ok: false, error: 'Elegí al menos un envío.' };
+    const list = shipmentIds.map(id => ships(state).find(s => s.id === id));
+    if (list.some(s => !s || s.status !== 'listo')) return { ok: false, error: 'Solo pueden ir envíos listos para salir.' };
+    const missing = [];
+    let shipments = ships(state);
+    for (const sh of list) {
+      const cli = state.clients.find(c => c.id === sh.clientId);
+      const price = sh.courierCost != null ? sh.courierCost : rateFor(cour, cli && cli.locality);
+      if (price == null) missing.push(cli ? cli.name : sh.number);
+      shipments = shipments.map(s => s.id === sh.id ? { ...s, courierCost: price } : s);
+    }
+    if (missing.length) return { ok: false, error: 'Falta la tarifa para: ' + missing.join(', ') + '. Cargá la zona en el tarifario o el costo en el envío.', missingRate: missing };
+    const route = { id: C.uid('ruta'), number: 'HR-' + String((state.routeSeq || 0) + 1).padStart(4, '0'), date, courierId, shipmentIds: shipmentIds.slice(), status: 'en_calle', settlement: null };
+    shipments = shipments.map(s => shipmentIds.includes(s.id) ? { ...s, status: 'en_camino', routeId: route.id, courierId, dispatchedAt: date } : s);
+    return { ok: true, route, state: { ...state, shipments, routes: [...(state.routes || []), route], routeSeq: (state.routeSeq || 0) + 1 } };
+  }
+
+  function routeSummary(state, route) {
+    const list = route.shipmentIds.map(id => ships(state).find(s => s.id === id)).filter(Boolean);
+    const toCollect = r2(list.reduce((s, sh) => s + shipmentInfo(state, sh).toCollect, 0));
+    const courierPay = r2(list.reduce((s, sh) => s + (sh.courierCost || 0), 0));
+    return { shipments: list, toCollect, courierPay, toBring: r2(toCollect - courierPay) };
+  }
+
+  // Rendición: resultados de cada entrega + efectivo que trajo. Genera los movimientos de Caja.
+  function settleRoute(state, routeId, { date, results, broughtCash, accountId = 'acc_efectivo' }) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route) return { ok: false, error: 'No encontré esa hoja de ruta.' };
+    if (route.status === 'rendida') return { ok: false, error: 'Esa hoja de ruta ya se rindió.' };
+    const brought = C.parseMoney(broughtCash);
+    if (brought == null || brought < 0) return { ok: false, error: 'Poné cuánta plata trajo el mensajero.' };
+    let s = state;
+    const cour = (s.couriers || []).find(c => c.id === route.courierId);
+    let expected = 0, pay = 0;
+    for (const id of route.shipmentIds) {
+      const sh = ships(s).find(x => x.id === id);
+      const res = results[id] || { result: 'entregado' };
+      pay = r2(pay + (sh.courierCost || 0));
+      if (res.result === 'entregado') {
+        const inf = shipmentInfo(s, sh);
+        if (inf.toCollect > 0) {
+          const shipPart = r2((sh.shipCharge === 'destino' ? sh.shipAmount : 0) + (sh.extraCharge || 0));
+          const r = X.registerCobro(s, { date, clientId: sh.clientId, accountId, amount: inf.toCollect, shipping: shipPart, notes: 'Cobrado en destino · ' + route.number });
+          if (!r.ok) return r;
+          s = r.state; expected = r2(expected + inf.toCollect);
+        }
+        s = { ...s, shipments: ships(s).map(x => x.id === id ? { ...x, status: 'entregado', deliveredAt: date, attempts: [...x.attempts, { date, result: 'entregado', routeId }] } : x) };
+      } else {
+        const extra = res.chargeClient ? (sh.courierCost || 0) : 0;
+        s = { ...s, shipments: ships(s).map(x => x.id === id ? { ...x, status: 'listo', routeId: null, courierCost: null, extraCharge: r2((x.extraCharge || 0) + extra),
+          attempts: [...x.attempts, { date, result: 'fallido', reason: C.cleanName(res.reason) || 'No se pudo entregar', chargeClient: !!res.chargeClient, routeId }] } : x) };
+      }
+    }
+    if (pay > 0) {
+      const r = X.registerEgreso(s, { date, family: 'envios', detail: (cour ? cour.name : 'Mensajero') + ' · ' + route.number, accountId, amount: pay });
+      if (!r.ok) return r;
+      s = r.state;
+    }
+    const shouldBring = r2(expected - pay);
+    const diff = r2(brought - shouldBring);
+    if (diff !== 0) {
+      s = { ...s, movements: [...s.movements, { id: C.uid('mov'), createdAt: C.isoDate(new Date()), type: 'ajuste', date, accountId, amount: diff, notes: 'Diferencia en la rendición ' + route.number }] };
+    }
+    const settlement = { date, collected: expected, courierPay: pay, shouldBring, brought, diff };
+    s = { ...s, routes: s.routes.map(r => r.id === routeId ? { ...r, status: 'rendida', settlement } : r) };
+    return { ok: true, state: s, settlement };
+  }
+
+  return { STATUS, isPickup, activeShipmentOf, pendingDeliveries, createShipment, updateShipment, shipmentInfo, blockers, markReady, dispatch, markDelivered, cancelShipment,
+    addCourier, setCourier, rateFor, createRoute, routeSummary, settleRoute };
+});

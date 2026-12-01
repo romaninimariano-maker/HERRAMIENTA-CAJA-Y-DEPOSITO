@@ -238,3 +238,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .alert-link { display: flex; justify-content: space-between; gap: 10px; text-decoration: none; font-weight: 550; }
 .alert-link:hover { filter: brightness(0.97); }
 .stat .amount { font-size: 1.15rem; }
+
+.pill-info { background: var(--surface-2); color: var(--fg); }
+input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
+input:disabled { opacity: 0.6; }
