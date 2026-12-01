@@ -45,6 +45,7 @@ _Última actualización: 1/12/2026_
 9. **Condición fiscal** del negocio (monotributo, responsable inscripto, sociedad): informativa por ahora.
 9b. **Importación de cualquier Excel:** la app tiene que aceptar remitos en cualquier formato de Excel (columnas en otro orden, con otros nombres, filas de más), no solo el de Zoologic.
 9c. **Pensada primero para la computadora:** el uso principal va a ser desde la compu, sin dejar de funcionar bien en el celular.
+9d. **Lenguaje a elección: sencillo o técnico.** Cada usuario elige cómo se le muestran los textos (por ejemplo, "plata que te deben" o "cuentas por cobrar"). Cambia solo las palabras y las explicaciones, nunca los cálculos. Se puede cambiar en cualquier momento.
 
 ### Caja
 10. **Medios de cobro:** banco, billeteras (Mercado Pago, etc.), efectivo, tarjetas, cheques y eCheq.
