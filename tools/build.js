@@ -8,6 +8,7 @@ const html = r('src/index.html')
   .replace('/*TABULAR*/', () => r('src/logic/tabular.js'))
   .replace('/*CLIENTS*/', () => r('src/logic/clients.js'))
   .replace('/*REMITOS*/', () => r('src/logic/remitos.js'))
+  .replace('/*CAJA*/', () => r('src/logic/caja.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, '..', 'dist', 'cadelo.html'), html);

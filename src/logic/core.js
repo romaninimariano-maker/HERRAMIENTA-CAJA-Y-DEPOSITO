@@ -155,6 +155,11 @@
       notDuplicates: [],
       mergedClients: {},
       remitos: [],
+      movements: [],
+      cashCounts: [],
+      closedUntil: null,
+      policy: { refunds: 'saldo' },
+      log: [],
     };
   }
 
@@ -303,7 +308,7 @@
     if (!data || data.app !== APP) return { ok: false, error: 'El archivo no es un respaldo de Cadelo.' };
     if (typeof data.schema !== 'number' || data.schema > SCHEMA_VERSION) return { ok: false, error: 'El respaldo es de una versión más nueva de Cadelo.' };
     const base = emptyState(data.createdAt);
-    const merged = { ...base, ...data, business: { ...base.business, ...data.business }, alerts: { ...base.alerts, ...data.alerts }, remitoNumbering: { ...base.remitoNumbering, ...data.remitoNumbering }, ui: { ...base.ui, ...data.ui } };
+    const merged = { ...base, ...data, business: { ...base.business, ...data.business }, alerts: { ...base.alerts, ...data.alerts }, remitoNumbering: { ...base.remitoNumbering, ...data.remitoNumbering }, ui: { ...base.ui, ...data.ui }, policy: { ...base.policy, ...data.policy } };
     if (!Array.isArray(merged.accounts) || !merged.accounts.some(a => a.type === 'efectivo')) {
       merged.accounts = [base.accounts[0], ...(Array.isArray(merged.accounts) ? merged.accounts : [])];
     }

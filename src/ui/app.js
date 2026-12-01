@@ -5,6 +5,7 @@
   const K = window.CadeloClients;
   const T = window.CadeloTabular;
   const R = window.CadeloRemitos;
+  const X = window.CadeloCaja;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -59,6 +60,7 @@
   const money = n => state.ui.hideAmounts ? h('span', { class: 'amount hidden-amount', 'aria-label': 'Monto oculto' }, '$ •••••') : h('span', { class: 'amount' }, C.formatMoney(n));
 
   function toast(text) {
+    document.querySelectorAll('.toast').forEach(x => x.remove());
     const el = h('div', { class: 'toast', role: 'status' }, text);
     document.body.append(el);
     setTimeout(() => el.remove(), 2600);
@@ -349,7 +351,7 @@
     { id: 'tablero', label: 'Tablero' },
     { id: 'clientas', label: 'Clientas' },
     { id: 'remitos', label: 'Remitos' },
-    { id: 'caja', label: 'Caja', stage: 4 },
+    { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', stage: 5, ships: true },
     { id: 'logistica', label: 'Logística', stage: 5, ships: true },
     { id: 'configuracion', label: 'Configuración' },
@@ -374,7 +376,7 @@
     const nav = MODULES.filter(m => !(m.ships && state.business.ships === false)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientas: viewClients, remitos: viewRemitos };
+    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientas: viewClients, remitos: viewRemitos, caja: viewCaja };
     const body = views[route] ? views[route]() : viewSoon(MODULES.find(m => m.id === route));
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
@@ -391,6 +393,7 @@
   function resetModule(id) {
     if (id === 'clientas') clientUI = { mode: 'list' };
     if (id === 'remitos') remitoUI = { mode: 'list' };
+    if (id === 'caja') cajaUI = { tab: 'resumen' };
     flash = null; confirming = null;
     if (currentRoute() === id) render();
   }
@@ -410,8 +413,9 @@
     const actions = [
       ['Buscar una clienta', state.clients.length + ' clientas cargadas', () => { clientUI = { mode: 'list' }; focusPickerSoon = true; location.hash = '#clientas'; }],
       ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
-      ['Cargar un cobro', 'Llega en la etapa 4'],
-      b.ships !== false ? ['Armar envíos del día', 'Llega en la etapa 5'] : ['Cargar un gasto', 'Llega en la etapa 4'],
+      ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
+      ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
+      b.ships !== false ? ['Armar envíos del día', 'Llega en la etapa 5'] : null,
     ];
     return h('div', { class: 'page' },
       h('div', { class: 'hello' }, logoBox('logo'),
@@ -419,25 +423,42 @@
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#tablero', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver tablero →')),
       h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
-        h('div', { class: 'quick' }, actions.map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
-      h('div', { class: 'msg info' }, 'Demo en construcción: ya están la configuración, Clientas y Remitos. Las demás secciones se van habilitando por etapas.'));
+        h('div', { class: 'quick' }, actions.filter(Boolean).map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
+      h('div', { class: 'msg info' }, 'Demo en construcción: ya están la configuración, Clientas, Remitos y Caja. Depósito y Logística llegan en la etapa 5.'));
   }
 
   function viewBoard() {
     const hidden = state.ui.hideAmounts;
+    const td = C.isoDate(new Date());
+    const b = X.balances(state);
+    const d = X.debtors(state, td);
+    const credit = X.creditors(state).reduce((s2, x) => s2 + x.credit, 0);
+    const t0 = new Date(td + 'T12:00:00');
+    const mFrom = C.isoDate(new Date(t0.getFullYear(), t0.getMonth(), 1, 12));
+    const sum = X.periodSummary(state, mFrom, td);
+    const gaps = R.missingNumbers(state);
+    const late = d.list.filter(x => x.bucket !== 'al dia');
+    const dowT = (t0.getDay() + 6) % 7; const lastSun = new Date(t0); lastSun.setDate(t0.getDate() - dowT - 1);
+    const alerts = [
+      late.length ? ['warn', late.length + (late.length === 1 ? ' clienta debe' : ' clientas deben') + ' hace más de ' + d.overdueDays + ' días.', '#caja', () => { cajaUI = { tab: 'deudores' }; }] : null,
+      b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
+      gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
+      state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
+      state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
+    ].filter(Boolean);
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' },
-        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Tablero'), h('h1', null, t('accounts'))),
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Tablero'), h('h1', null, 'Cómo está el negocio hoy')),
         h('button', { type: 'button', id: 'eye', 'aria-pressed': String(hidden), onclick: () => set({ ...state, ui: { ...state.ui, hideAmounts: !hidden } }) }, hidden ? 'Mostrar montos' : 'Ocultar montos')),
-      h('section', { class: 'card' },
-        h('div', { class: 'row between' }, h('span', { class: 'muted' }, 'Total en todas las cuentas'), h('span', { class: 'small muted' }, 'Desde el ' + state.openingDate.split('-').reverse().join('/'))),
-        h('div', { class: 'big-total' }, money(C.totalOpening(state))),
+      alerts.length ? h('section', { class: 'stack', style: 'gap:8px' }, alerts.map(([k, txt, href, fn]) => h('a', { class: 'msg ' + k + ' alert-link', href, onclick: () => { if (fn) fn(); } }, txt, h('span', { 'aria-hidden': 'true' }, ' →')))) : h('div', { class: 'msg info' }, 'Sin alertas. Todo en orden.'),
+      h('div', { class: 'stats' }, statMoney('Plata en cuentas', b.total), statMoney(t('receivables'), d.total), statMoney(state.business.language === 'tecnico' ? 'Saldos acreedores de clientas' : 'Saldos a favor de clientas', C.round2(credit)), statMoney('Ventas del mes', sum.ventas), statMoney('Cobrado del mes', sum.cobrado), statMoney('Egresos del mes', sum.egresos)),
+      h('section', { class: 'card' }, h('h3', null, t('accounts')),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', null, 'Tipo'), h('th', { class: 'r' }, 'Saldo'))),
-          h('tbody', null, state.accounts.map(a => h('tr', null, h('td', null, h('strong', null, a.name)), h('td', { class: 'muted' }, C.ACCOUNT_TYPES[a.type].label),
-            h('td', { class: 'r' }, a.opening == null ? h('span', { class: 'muted small' }, 'Sin cargar') : money(a.opening)))))))),
-      state.accounts.some(a => a.opening == null) ? h('div', { class: 'msg warn' }, 'Hay cuentas sin saldo inicial. ', h('a', { href: '#configuracion' }, 'Completalas en Configuración'), '.') : null,
-      h('p', { class: 'muted small' }, 'Por ahora el tablero muestra los saldos iniciales. Con Caja (etapa 4) se suman cobros, gastos, deudores y alertas.'));
+          h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', null, 'Tipo'), h('th', { class: 'r' }, 'Saldo'), h('th', { class: 'r' }, 'A acreditar'))),
+          h('tbody', null, b.list.map(x => h('tr', null, h('td', null, h('strong', null, x.account.name)), h('td', { class: 'muted small' }, C.ACCOUNT_TYPES[x.account.type].label),
+            h('td', { class: 'r' }, money(x.balance)), h('td', { class: 'r' }, x.pending ? money(x.pending) : h('span', { class: 'muted' }, '—'))))),
+          h('tfoot', null, h('tr', null, h('td', null, 'Total'), h('td', null, ''), h('td', { class: 'r' }, money(b.total)), h('td', { class: 'r' }, b.pending ? money(b.pending) : '')))))),
+      h('p', { class: 'muted small' }, 'Saldo inicial cargado el ' + fmtDate(state.openingDate) + '. Desde ahí, todo se calcula solo con cobros, gastos, retiros y pases.'));
   }
 
   function viewSoon(m) {
@@ -448,6 +469,10 @@
 
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
+    const pol = (state.policy && state.policy.refunds) || 'saldo';
+    sections.push(h('section', { class: 'card', id: 'cfg-devoluciones' }, h('h2', null, 'Devoluciones'), h('p', { class: 'muted small' }, 'Cuando una clienta devuelve mercadería, ¿qué hace tu negocio?'),
+      h('div', { class: 'choice-grid' }, [['saldo', 'Queda saldo a favor', 'No se devuelve plata: se usa en la próxima compra.'], ['dinero', 'Se devuelve la plata', 'Sale de la cuenta que elijas.'], ['ambas', 'Depende del caso', 'Se elige en cada devolución.']].map(([k, l, d]) =>
+        h('button', { type: 'button', class: 'choice', 'aria-pressed': String(pol === k), onclick: () => set({ ...state, policy: { ...state.policy, refunds: k } }) }, h('strong', null, l), h('span', null, d))))));
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Configuración'), h('h1', null, 'Tu negocio'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
@@ -581,6 +606,7 @@
           h('button', { type: 'button', 'aria-label': 'Quitar código ' + k, onclick: () => apply(K.updateClient(state, c.id, { codes: c.codes.filter(x => x !== k) })) }, '×')))) : h('p', { class: 'muted small' }, 'Sin código.'),
         h('div', { class: 'inline-add' }, h('input', { id: 'cli-newcode', type: 'text', placeholder: 'Agregar código', 'aria-label': 'Agregar código', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addCode(); } } }), h('button', { type: 'button', onclick: addCode }, 'Agregar'))),
       h('section', { class: 'card' }, h('h3', null, 'Notas'), field('notes', 'Notas internas', 'Solo las ven ustedes')),
+      clientAccountCard(c),
       clientPurchases(c),
       h('section', { class: 'card' },
         confirming === 'del-' + c.id
@@ -794,7 +820,7 @@
         flash = null; remitoUI = { mode: 'detalle', id: r.id }; set(res.state); toast('Remito anulado');
       };
       return h('div', { class: 'confirm' }, h('strong', null, 'Anular el remito ' + r.number),
-        h('span', { class: 'small' }, 'Impacta en todo: deja de contar en ventas y deudas, y no sale del depósito. Queda registrado quién, cuándo y por qué.'),
+        h('span', { class: 'small' }, 'Impacta en todo: deja de contar en ventas y deudas, y no sale del depósito. Si ya tenía pagos, esa plata queda a favor de la clienta. Queda registrado cuándo y por qué.'),
         h('div', { class: 'chips' }, R.ANNUL_REASONS.map(m => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(st.reason === m), onclick: () => { remitoUI = { ...remitoUI, annul: { ...st, reason: m } }; render(); } }, m))),
         h('div', { class: 'grid2' },
           h('label', { class: 'field', for: 'an-reason' }, 'Motivo', h('input', { id: 'an-reason', type: 'text', value: st.reason, oninput: e => { st.reason = e.target.value; remitoUI.annul = st; } })),
@@ -815,6 +841,7 @@
             h('dt', null, 'Clienta'), h('dd', null, cli ? h('a', { href: '#clientas', onclick: () => { clientUI = { mode: 'ficha', id: cli.id }; } }, cli.name) : r.clientName),
             h('dt', null, 'Unidades'), h('dd', { class: 'num' }, r.units == null ? '—' : String(r.units)),
             h('dt', null, 'Total'), h('dd', null, money(r.total)),
+            r.status === 'vigente' ? (() => { const b = X.remitoBalance(state, r); return [h('dt', null, 'Pagado'), h('dd', null, money(b.paid)), h('dt', null, 'Falta'), h('dd', null, b.due ? h('strong', null, money(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago'))]; })() : null,
             usesIvaNow() ? [h('dt', null, 'Neto'), h('dd', null, money(r.neto)), h('dt', null, 'IVA'), h('dd', null, money(r.iva))] : null,
             r.notes ? [h('dt', null, 'Nota'), h('dd', null, r.notes)] : null,
             r.annulment ? [h('dt', null, 'Anulación'), h('dd', null, fmtDate(r.annulment.date) + ' · ' + r.annulment.reason)] : null),
@@ -824,6 +851,7 @@
           r.history && r.history.length ? h('div', { class: 'stack small muted' }, h('strong', null, 'Historial'), r.history.map(x => h('span', null, fmtDate(x.date) + ' · ' + x.what + (x.from ? ': de ' + C.formatMoney(x.from.total) + ' a ' + C.formatMoney(x.to.total) : '')))) : null,
           h('div', { class: 'row' },
             downloads ? h('button', { type: 'button', class: 'primary', id: 'rem-png', onclick: () => downloadRemito(r) }, 'Descargar imagen') : h('span', { class: 'muted small' }, 'La descarga funciona al abrir Cadelo en claude.ai.'),
+            r.status === 'vigente' && X.remitoBalance(state, r).due > 0 ? h('button', { type: 'button', id: 'rem-cobrar', onclick: () => { cobroForm = newCobro(r.clientId); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-amount'); } }, 'Cobrar') : null,
             r.status === 'vigente' && !remitoUI.annul ? h('button', { type: 'button', class: 'danger', id: 'rem-annul', onclick: () => { remitoUI = { ...remitoUI, annul: { date: C.isoDate(new Date()), reason: '' } }; render(); } }, 'Anular') : null),
           remitoUI.annul && r.status === 'vigente' ? annulForm() : null),
         h('section', { class: 'card remito-preview' }, h('span', { class: 'small muted' }, 'Así se ve el remito'), img)));
@@ -966,7 +994,295 @@
         h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Estado'))),
         h('tbody', null, list.slice(0, 30).map(r => h('tr', { tabindex: '0', onclick: () => { remitoUI = { mode: 'detalle', id: r.id }; location.hash = '#remitos'; render(); } },
           h('td', { class: 'num small' }, fmtDate(r.date)), h('td', { class: 'num small' }, r.number), h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, statusPill(r))))))) : h('p', { class: 'muted small' }, 'Todavía no tiene remitos.'),
-      h('p', { class: 'muted small' }, 'Lo que pagó, lo que debe y su saldo a favor se suman con Caja (etapa 4).'));
+      null);
+  }
+
+  /* ---------- Caja ---------- */
+  let cajaUI = { tab: 'resumen' };
+  let period = { preset: 'mes' };
+  let cobroForm = null;
+  let movForm = null;
+
+  const today = () => C.isoDate(new Date());
+  function periodRange(p) {
+    const t = new Date(today() + 'T12:00:00');
+    if (p.preset === 'semana') { const dow = (t.getDay() + 6) % 7; const f = new Date(t); f.setDate(t.getDate() - dow); const e = new Date(f); e.setDate(f.getDate() + 6); return [C.isoDate(f), C.isoDate(e)]; }
+    if (p.preset === 'mes') return [C.isoDate(new Date(t.getFullYear(), t.getMonth(), 1, 12)), C.isoDate(new Date(t.getFullYear(), t.getMonth() + 1, 0, 12))];
+    if (p.preset === 'mes_ant') return [C.isoDate(new Date(t.getFullYear(), t.getMonth() - 1, 1, 12)), C.isoDate(new Date(t.getFullYear(), t.getMonth(), 0, 12))];
+    return [p.from || today(), p.to || today()];
+  }
+  function periodPicker(onChange) {
+    const [f, t] = periodRange(period);
+    return h('div', { class: 'row', style: 'gap:8px' },
+      [['semana', 'Esta semana'], ['mes', 'Este mes'], ['mes_ant', 'Mes anterior'], ['custom', 'Elegir fechas']].map(([k, l]) =>
+        h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(period.preset === k), onclick: () => { period = k === 'custom' ? { preset: 'custom', from: f, to: t } : { preset: k }; onChange(); } }, l)),
+      period.preset === 'custom' ? [
+        h('input', { id: 'per-from', type: 'date', value: f, style: 'width:auto', 'aria-label': 'Desde', onchange: e => { period = { ...period, from: e.target.value }; onChange(); } }),
+        h('input', { id: 'per-to', type: 'date', value: t, style: 'width:auto', 'aria-label': 'Hasta', onchange: e => { period = { ...period, to: e.target.value }; onChange(); } })] : null,
+      h('span', { class: 'small muted' }, fmtDate(f) + ' al ' + fmtDate(t)));
+  }
+
+  const accName = id => { const a = state.accounts.find(x => x.id === id); return a ? a.name : '—'; };
+  function accountChips(sel, onPick, idPrefix) {
+    return h('div', { class: 'chips', role: 'group', 'aria-label': 'Cuenta' }, state.accounts.map(a =>
+      h('button', { type: 'button', id: idPrefix ? idPrefix + '-' + a.id : null, class: 'chip toggle', 'aria-pressed': String(sel === a.id), onclick: () => onPick(a.id) }, a.name)));
+  }
+
+  function cajaTabs() {
+    const tabs = [['resumen', 'Resumen'], ['cobrar', 'Cobrar'], ['movimiento', 'Gasto u otro movimiento'], ['movimientos', 'Movimientos'], ['deudores', t('receivables')], ['arqueo', 'Arqueo y cierre']];
+    return h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) =>
+      h('button', { type: 'button', role: 'tab', id: 'tab-' + k, 'aria-selected': String(cajaUI.tab === k), onclick: () => { cajaUI = { tab: k }; flash = null; confirming = null; if (k === 'cobrar' && !cobroForm) cobroForm = newCobro(); if (k === 'movimiento' && !movForm) movForm = newMov(); render(); } }, l)));
+  }
+
+  function viewCaja() {
+    const body = { resumen: cajaResumen, cobrar: cajaCobrar, movimiento: cajaMovimiento, movimientos: cajaMovimientos, deudores: cajaDeudores, arqueo: cajaArqueo }[cajaUI.tab] || cajaResumen;
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Caja'), h('h1', null, t('cashflow'))),
+        state.closedUntil ? h('span', { class: 'pill pill-warn' }, 'Cerrado hasta el ' + fmtDate(state.closedUntil)) : null),
+      cajaTabs(),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      body());
+  }
+
+  /* ----- Resumen ----- */
+  function cajaResumen() {
+    const [f, to] = periodRange(period);
+    const b = X.balances(state);
+    const s = X.periodSummary(state, f, to);
+    const cuts = X.weeklyCuts(state, f, to);
+    const row = (label, v, opts = {}) => h('tr', null, h('td', null, label), h('td', { class: 'r' }, opts.neg && v ? h('span', null, '−', money(v)) : money(v)));
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, t('accounts')), h('span', { class: 'small muted' }, 'Hoy')),
+        h('div', { class: 'big-total' }, money(b.total)),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Saldo'), h('th', { class: 'r' }, 'A acreditar'))),
+          h('tbody', null, b.list.map(x => h('tr', null, h('td', null, h('strong', null, x.account.name)), h('td', { class: 'r' }, money(x.balance)), h('td', { class: 'r' }, x.pending ? money(x.pending) : h('span', { class: 'muted' }, '—')))))))),
+      h('section', { class: 'card' }, h('h3', null, 'Período'), periodPicker(render),
+        h('div', { class: 'stats' }, statMoney('Ventas (remitos)', s.ventas), statMoney('Cobrado', s.cobrado), h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, s.porcentajeCobrado == null ? '—' : s.porcentajeCobrado + '%'), h('span', { class: 'stat-l' }, 'Cobrado sobre ventas')), statMoney('Egresos', s.egresos), statMoney(t('ownerDraw') === 'Retiro de socio' ? 'Retiros de socios' : 'Lo que se llevaron los socios', s.retiros), statMoney('Neto de caja', s.neto)),
+        h('div', { class: 'grid2' },
+          h('div', { class: 'stack' }, h('strong', null, 'En qué se fue la plata'), h('table', { class: 'list' }, h('tbody', null,
+            Object.entries(X.FAMILIES).map(([k, v]) => row(v.label, s.byFamily[k])),
+            row(t('ownerDraw') === 'Retiro de socio' ? 'Retiros de socios' : 'Retiros de socios', s.retiros),
+            s.devoluciones ? row('Devoluciones de dinero', s.devoluciones) : null,
+            s.comisiones ? row('Comisiones de cobro', s.comisiones) : null))),
+          h('div', { class: 'stack' }, h('strong', null, 'Compras por proveedor'),
+            Object.keys(s.bySupplier).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(s.bySupplier).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v)))) : h('p', { class: 'muted small' }, 'Sin compras en el período.'),
+            state.business.ships !== false ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientas', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
+              h('tr', null, h('td', null, h('strong', null, 'Resultado')), h('td', { class: 'r' }, h('strong', { class: s.envios.resultado < 0 ? 'neg' : '' }, money(s.envios.resultado))))))] : null))),
+      h('section', { class: 'card' }, h('h3', null, 'Cortes semanales (lunes a domingo)'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Cobrado'), h('th', { class: 'r' }, 'Egresos'), h('th', { class: 'r' }, 'Retiros'), h('th', { class: 'r' }, 'Neto'))),
+          h('tbody', null, cuts.map(c => h('tr', null, h('td', { class: 'num small' }, fmtDate(c.from) + ' – ' + fmtDate(c.to)), h('td', { class: 'r' }, money(c.cobrado)), h('td', { class: 'r' }, money(c.egresos)), h('td', { class: 'r' }, money(c.retiros)), h('td', { class: 'r' }, money(c.neto)))))))));
+  }
+  function statMoney(label, v) { return h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, money(v)), h('span', { class: 'stat-l' }, label)); }
+
+  /* ----- Cobrar ----- */
+  function newCobro(clientId) { return { clientId: clientId || null, date: today(), accountId: null, amount: '', hasShipping: false, shipping: '', pending: false, settleDate: '', fee: '', notes: '' }; }
+
+  function cajaCobrar() {
+    const f = cobroForm || (cobroForm = newCobro());
+    const cli = f.clientId ? clientById(f.clientId) : null;
+    const ca = cli ? X.clientAccount(state, cli.id) : null;
+    const unpaid = cli ? X.unpaidRemitos(state, cli.id) : [];
+    const total = C.parseMoney(f.amount) || 0;
+    const ship = f.hasShipping ? (C.parseMoney(f.shipping) || 0) : 0;
+    const preview = cli ? X.autoAllocate(state, cli.id, Math.max(total - ship, 0)) : null;
+    const submit = () => {
+      const r = X.registerCobro(state, { date: f.date, clientId: f.clientId, accountId: f.accountId, amount: f.amount, shipping: f.hasShipping ? f.shipping : 0, pending: f.pending, settleDate: f.settleDate, fee: f.fee, notes: f.notes });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; const mv = r.movement; cobroForm = newCobro(); state = K.touchRecent(r.state, mv.clientId); save(); render();
+      toast('Cobro registrado: ' + C.formatMoney(mv.amount) + (mv.toCredit ? ' (' + C.formatMoney(mv.toCredit) + ' quedan a favor)' : ''));
+    };
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' }, h('h3', null, 'Clienta'),
+        cli ? h('div', { class: 'row between' }, h('div', null, h('strong', null, cli.name),
+                h('div', { class: 'small' }, 'Debe ', money(ca.debt), ca.credit ? [' · A favor ', money(ca.credit)] : null)),
+              h('button', { type: 'button', onclick: () => { f.clientId = null; render(); focusLater('cob-client'); } }, 'Cambiar'))
+          : clientPicker({ id: 'cob-client', placeholder: 'Escribí el nombre de la clienta', allowCreate: false, onPick: c => { f.clientId = c.id; render(); focusLater('cob-amount'); } }),
+        cli && unpaid.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Remito'), h('th', null, 'Fecha'), h('th', { class: 'r' }, 'Falta'), h('th', { class: 'r' }, 'Con este pago'))),
+          h('tbody', null, unpaid.map(u => { const al = preview.allocations.find(a => a.remitoId === u.remito.id);
+            return h('tr', null, h('td', { class: 'num small' }, u.remito.number), h('td', { class: 'num small' }, fmtDate(u.remito.date)), h('td', { class: 'r' }, money(u.due)),
+              h('td', { class: 'r' }, al ? h('span', { class: 'pill ' + (al.amount >= u.due ? 'pill-ok' : 'pill-warn') }, al.amount >= u.due ? 'Queda pago' : 'Paga ' + C.formatMoney(al.amount)) : h('span', { class: 'muted small' }, '—'))); })))) : null,
+        cli && !unpaid.length ? h('p', { class: 'muted small' }, 'No tiene remitos pendientes: lo que pague queda como ' + t('credit').toLowerCase() + ' (por ejemplo, una seña).') : null,
+        cli && ca.credit && unpaid.length ? h('div', { class: 'msg info row between' }, h('span', null, 'Tiene ', money(ca.credit), ' a favor.'), h('button', { type: 'button', id: 'apply-credit', onclick: () => { const r = X.applyCredit(state, { date: f.date, clientId: cli.id }); if (apply(r)) toast('Saldo a favor aplicado a sus remitos'); } }, 'Usarlo para pagar sus remitos')) : null),
+      cli ? h('section', { class: 'card' }, h('h3', null, 'Pago'),
+        h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'cob-amount' }, 'Importe que pagó', h('input', { id: 'cob-amount', type: 'text', inputmode: 'decimal', class: 'money', value: f.amount, placeholder: '$ 0', oninput: e => { f.amount = e.target.value; }, onchange: () => render() })),
+          h('label', { class: 'field', for: 'cob-date' }, 'Fecha', h('input', { id: 'cob-date', type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } }))),
+        h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿A qué cuenta entró?'), accountChips(f.accountId, id => { f.accountId = id; render(); }, 'cob-acc')),
+        state.business.ships !== false ? h('div', { class: 'stack', style: 'gap:6px' },
+          h('button', { type: 'button', class: 'chip toggle', id: 'cob-ship-toggle', 'aria-pressed': String(f.hasShipping), onclick: () => { f.hasShipping = !f.hasShipping; render(); if (f.hasShipping) focusLater('cob-ship'); } }, 'Incluye envío'),
+          f.hasShipping ? h('label', { class: 'field', for: 'cob-ship', style: 'max-width:260px' }, 'Parte del envío', h('input', { id: 'cob-ship', type: 'text', inputmode: 'decimal', class: 'money', value: f.shipping, placeholder: '$ 8.000', oninput: e => { f.shipping = e.target.value; }, onchange: () => render() })) : null) : null,
+        h('div', { class: 'stack', style: 'gap:6px' },
+          h('button', { type: 'button', class: 'chip toggle', id: 'cob-pending', 'aria-pressed': String(f.pending), onclick: () => { f.pending = !f.pending; render(); } }, 'Se acredita después (tarjeta, Mercado Pago a plazo)'),
+          f.pending ? h('div', { class: 'grid2' },
+            h('label', { class: 'field', for: 'cob-settle' }, 'Fecha en que se acredita', h('input', { id: 'cob-settle', type: 'date', value: f.settleDate, onchange: e => { f.settleDate = e.target.value; } })),
+            h('label', { class: 'field', for: 'cob-fee' }, 'Comisión o retención', h('span', { class: 'hint' }, 'Lo que te descuentan'), h('input', { id: 'cob-fee', type: 'text', inputmode: 'decimal', class: 'money', value: f.fee, oninput: e => { f.fee = e.target.value; } }))) : null),
+        h('label', { class: 'field', for: 'cob-notes' }, 'Nota', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cob-notes', type: 'text', value: f.notes, oninput: e => { f.notes = e.target.value; } })),
+        total > 0 ? h('div', { class: 'msg info' }, 'Se imputan ', h('strong', null, C.formatMoney(Math.max(total - ship, 0) - preview.leftover)), ' a remitos', ship ? ', ' + C.formatMoney(ship) + ' al envío' : '', preview.leftover > 0 ? [' y ', h('strong', null, C.formatMoney(preview.leftover)), ' quedan a favor de la clienta'] : '', f.pending ? '. La plata entra a la cuenta cuando se acredite.' : '.') : null,
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cob-save', onclick: submit }, 'Registrar cobro'))) : null);
+  }
+
+  /* ----- Gasto u otro movimiento ----- */
+  function newMov() { return { kind: 'pago', family: 'variables', detail: '', personId: null, partnerId: null, accountId: null, toAccountId: null, amount: '', date: today(), notes: '' }; }
+
+  function cajaMovimiento() {
+    const f = movForm || (movForm = newMov());
+    const kinds = [['compra', 'Compra de mercadería'], ['pago', 'Pago de gastos'], ['retiro', t('ownerDraw')], ['aporte', 'Aporte de socio'], ['transferencia', t('transfer')]];
+    const submit = () => {
+      let r;
+      if (f.kind === 'compra' || f.kind === 'pago') r = X.registerEgreso(state, { date: f.date, family: f.kind === 'compra' ? 'compra' : f.family, detail: f.detail, accountId: f.accountId, amount: f.amount, personId: f.personId, notes: f.notes });
+      else if (f.kind === 'retiro' || f.kind === 'aporte') r = X.registerPartner(state, { type: f.kind, date: f.date, partnerId: f.partnerId, accountId: f.accountId, amount: f.amount, notes: f.notes });
+      else r = X.registerTransfer(state, { date: f.date, fromAccountId: f.accountId, toAccountId: f.toAccountId, amount: f.amount, notes: f.notes });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; movForm = { ...newMov(), kind: f.kind, family: f.family, accountId: f.accountId, date: f.date }; set(r.state); toast('Movimiento registrado'); focusLater('mov-amount');
+    };
+    const pick = (list, sel, onPick, emptyMsg) => list.length ? h('div', { class: 'chips' }, list.map(x => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(sel === x.id), onclick: () => onPick(x) }, x.name))) : h('p', { class: 'muted small' }, emptyMsg);
+    return h('section', { class: 'card' },
+      h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿Qué querés registrar?'),
+        h('div', { class: 'chips' }, kinds.map(([k, l]) => h('button', { type: 'button', id: 'mk-' + k, class: 'chip toggle', 'aria-pressed': String(f.kind === k), onclick: () => { f.kind = k; f.detail = ''; render(); } }, l)))),
+      f.kind === 'compra' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor o marca'),
+        pick(state.suppliers, null, x => { f.detail = x.name; render(); }, 'Todavía no cargaste proveedores. Escribilo abajo.'),
+        h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: 'Proveedor', 'aria-label': 'Proveedor', oninput: e => { f.detail = e.target.value; } })) : null,
+      f.kind === 'pago' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Tipo de gasto'),
+        h('div', { class: 'chips' }, Object.entries(X.FAMILIES).filter(([k]) => k !== 'compra').map(([k, v]) => h('button', { type: 'button', id: 'fam-' + k, class: 'chip toggle', 'aria-pressed': String(f.family === k), onclick: () => { f.family = k; render(); } }, v.label))),
+        f.family === 'sueldos' ? pick(state.people, f.personId, x => { f.personId = x.id; f.detail = (f.detail || 'Sueldo') ; f.detail = 'Sueldo ' + x.name; render(); }, 'Cargá las personas que trabajan en Configuración.') : null,
+        f.family === 'envios' && state.shipping.length ? pick(state.shipping, null, x => { f.detail = x.name; render(); }, '') : null,
+        h('label', { class: 'field', for: 'mov-detail' }, 'Detalle', h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: { fijos: 'Alquiler, luz, internet…', variables: 'Taxi, papelería, comida…', sueldos: 'Sueldo, adelanto…', envios: 'Moto, correo…', impuestos: 'Monotributo, IIBB…' }[f.family], oninput: e => { f.detail = e.target.value; } }))) : null,
+      (f.kind === 'retiro' || f.kind === 'aporte') ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Socio'), pick(state.partners, f.partnerId, x => { f.partnerId = x.id; render(); }, 'Cargá los socios en Configuración → Quiénes trabajan.')) : null,
+      h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, f.kind === 'transferencia' ? 'Sale de' : f.kind === 'aporte' ? '¿A qué cuenta entra?' : '¿De qué cuenta sale?'), accountChips(f.accountId, id => { f.accountId = id; render(); }, 'mov-acc')),
+      f.kind === 'transferencia' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Entra a'), accountChips(f.toAccountId, id => { f.toAccountId = id; render(); }, 'mov-to')) : null,
+      h('div', { class: 'grid2' },
+        h('label', { class: 'field', for: 'mov-amount' }, 'Importe', h('input', { id: 'mov-amount', type: 'text', inputmode: 'decimal', class: 'money', value: f.amount, placeholder: '$ 0', oninput: e => { f.amount = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } } })),
+        h('label', { class: 'field', for: 'mov-date' }, 'Fecha', h('input', { id: 'mov-date', type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } }))),
+      h('label', { class: 'field', for: 'mov-notes' }, 'Nota', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'mov-notes', type: 'text', value: f.notes, oninput: e => { f.notes = e.target.value; } })),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'mov-save', onclick: submit }, 'Registrar')));
+  }
+
+  /* ----- Movimientos ----- */
+  function describe(mv) {
+    const cl = mv.clientId ? clientById(mv.clientId) : null;
+    switch (mv.type) {
+      case 'cobro': return 'Cobro · ' + (cl ? cl.name : '') + (mv.shipping ? ' (incluye envío ' + C.formatMoney(mv.shipping) + ')' : '') + (mv.toCredit ? ' · ' + C.formatMoney(mv.toCredit) + ' a favor' : '') + (!mv.settled ? ' · se acredita el ' + fmtDate(mv.settleDate) : '');
+      case 'egreso': return X.FAMILIES[mv.family].label + ' · ' + mv.detail;
+      case 'retiro': case 'aporte': { const p = (state.partners || []).find(x => x.id === mv.partnerId); return X.TYPES[mv.type] + ' · ' + (p ? p.name : ''); }
+      case 'transferencia': return 'De ' + accName(mv.fromAccountId) + ' a ' + accName(mv.toAccountId);
+      case 'credito': return 'Saldo a favor · ' + (cl ? cl.name : '') + ' · ' + (mv.notes || '');
+      case 'aplicacion': return 'Uso de saldo a favor · ' + (cl ? cl.name : '');
+      case 'devolucion': return 'Devolución de dinero · ' + (cl ? cl.name : '');
+      case 'ajuste': return mv.notes || 'Ajuste de arqueo';
+      default: return mv.type;
+    }
+  }
+  function signedAmount(mv) {
+    if (mv.type === 'cobro' || mv.type === 'aporte') return mv.amount;
+    if (mv.type === 'ajuste') return mv.amount;
+    if (mv.type === 'transferencia' || mv.type === 'credito' || mv.type === 'aplicacion') return 0;
+    return -mv.amount;
+  }
+
+  function cajaMovimientos() {
+    const [f, to] = periodRange(period);
+    const list = (state.movements || []).filter(m => m.date >= f && m.date <= to).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+    return h('section', { class: 'card' }, periodPicker(render),
+      list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Importe'), h('th', null, ''))),
+        h('tbody', null, list.map(mv => {
+          const sa = signedAmount(mv);
+          const closed = X.isClosed(state, mv.date);
+          return h('tr', null, h('td', { class: 'num small' }, fmtDate(mv.date)), h('td', null, describe(mv)),
+            h('td', { class: 'small' }, mv.type === 'transferencia' ? '—' : mv.accountId ? accName(mv.accountId) : '—'),
+            h('td', { class: 'r' }, sa === 0 ? money(mv.amount) : h('span', { class: sa < 0 ? 'neg' : 'pos' }, sa < 0 ? '−' : '+', money(Math.abs(sa)))),
+            h('td', { class: 'r' },
+              mv.type === 'cobro' && !mv.settled ? h('button', { type: 'button', class: 'icon', onclick: () => { if (apply(X.settleCobro(state, mv.id, today()))) toast('Marcado como acreditado'); } }, 'Acreditado') : null,
+              closed ? h('span', { class: 'tag' }, 'Cerrado') : confirming === 'mv-' + mv.id
+                ? h('span', { class: 'row', style: 'gap:4px;justify-content:flex-end' }, h('button', { type: 'button', class: 'icon danger solid', onclick: () => { confirming = null; if (apply(X.deleteMovement(state, mv.id))) toast('Movimiento borrado'); } }, 'Borrar'), h('button', { type: 'button', class: 'icon', onclick: () => { confirming = null; render(); } }, 'No'))
+                : h('button', { type: 'button', class: 'icon', 'aria-label': 'Borrar movimiento', onclick: () => { confirming = 'mv-' + mv.id; render(); } }, '×')));
+        })))) : h('div', { class: 'empty' }, h('p', null, 'No hay movimientos en este período.')));
+  }
+
+  /* ----- Deudores y saldo a favor ----- */
+  function cajaDeudores() {
+    const d = X.debtors(state, today());
+    const cr = X.creditors(state);
+    const bucketPill = b => h('span', { class: 'pill ' + (b === 'al dia' ? 'pill-ok' : b === 'atrasada' ? 'pill-warn' : 'pill-bad') }, b === 'al dia' ? 'Al día' : b === 'atrasada' ? t('overdue') : 'Muy atrasada');
+    const go = id => { clientUI = { mode: 'ficha', id }; location.hash = '#clientas'; };
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' }, h('h3', null, t('receivables')),
+        h('div', { class: 'stats' }, statMoney('Total', d.total), statMoney('Hasta ' + d.overdueDays + ' días', d.buckets['al dia']), statMoney('De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada), statMoney('Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'])),
+        d.list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'))),
+          h('tbody', null, d.list.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
+            h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.debt)), h('td', { class: 'r num' }, String(x.remitos)), h('td', { class: 'r num' }, String(x.days)), h('td', null, bucketPill(x.bucket))); })))) : h('p', { class: 'muted' }, 'Nadie te debe plata.')),
+      h('section', { class: 'card' }, h('h3', null, t('credit')),
+        cr.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'A favor'))),
+          h('tbody', null, cr.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId) }, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.credit))); })))) : h('p', { class: 'muted' }, 'Ninguna clienta tiene saldo a favor.')));
+  }
+
+  /* ----- Arqueo y cierre ----- */
+  function cajaArqueo() {
+    const u = cajaUI;
+    const accId = u.arqAcc || 'acc_efectivo';
+    const d = u.arqDate || today();
+    const expected = X.balances(state, d).list.find(x => x.account.id === accId);
+    const counted = C.parseMoney(u.arqCounted);
+    const diff = counted == null || !expected ? null : C.round2(counted - expected.balance);
+    // Último domingo cumplido
+    const t0 = new Date(today() + 'T12:00:00'); const dow = (t0.getDay() + 6) % 7; const lastSun = new Date(t0); lastSun.setDate(t0.getDate() - dow - 1);
+    const sunIso = C.isoDate(lastSun);
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' }, h('h3', null, t('cashCount')),
+        h('p', { class: 'muted small' }, 'Contá la plata y cargá cuánto hay. Si no coincide, la diferencia queda registrada como ajuste.'),
+        accountChips(accId, id => { cajaUI = { ...u, arqAcc: id }; render(); }, 'arq-acc'),
+        h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'arq-date' }, 'Fecha', h('input', { id: 'arq-date', type: 'date', value: d, onchange: e => { cajaUI = { ...u, arqDate: e.target.value }; render(); } })),
+          h('label', { class: 'field', for: 'arq-counted' }, 'Cuánto contaste', h('input', { id: 'arq-counted', type: 'text', inputmode: 'decimal', class: 'money', value: u.arqCounted || '', placeholder: '$ 0', oninput: e => { u.arqCounted = e.target.value; }, onchange: () => { cajaUI = { ...u }; render(); } }))),
+        h('table', { class: 'list' }, h('tbody', null,
+          h('tr', null, h('td', null, 'Debería haber'), h('td', { class: 'r' }, money(expected ? expected.balance : 0))),
+          h('tr', null, h('td', null, 'Contaste'), h('td', { class: 'r' }, counted == null ? '—' : money(counted))),
+          h('tr', null, h('td', null, h('strong', null, 'Diferencia')), h('td', { class: 'r' }, diff == null ? '—' : h('strong', { class: diff < 0 ? 'neg' : diff > 0 ? 'pos' : '' }, diff === 0 ? 'Coincide' : (diff > 0 ? 'Sobran ' : 'Faltan ') + C.formatMoney(Math.abs(diff))))))),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'arq-save', onclick: () => {
+          const r = X.cashCount(state, { date: d, accountId: accId, counted: u.arqCounted });
+          if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+          flash = null; cajaUI = { tab: 'arqueo', arqAcc: accId }; set(r.state); toast(r.diff === 0 ? 'Arqueo registrado: coincide' : 'Arqueo registrado con diferencia de ' + C.formatMoney(r.diff));
+        } }, 'Registrar arqueo')),
+        (state.cashCounts || []).length ? h('details', { class: 'small' }, h('summary', null, 'Arqueos anteriores'), h('table', { class: 'list' }, h('tbody', null, state.cashCounts.slice().reverse().slice(0, 20).map(a => h('tr', null, h('td', { class: 'num' }, fmtDate(a.date)), h('td', null, accName(a.accountId)), h('td', { class: 'r' }, money(a.counted)), h('td', { class: 'r' }, a.diff === 0 ? 'Coincide' : C.formatMoney(a.diff))))))) : null),
+      h('section', { class: 'card' }, h('h3', null, 'Cierre de semana'),
+        h('p', { class: 'muted small' }, 'Cerrá la semana cuando ya la controlaste. Lo cerrado no se puede cargar, cambiar ni borrar sin reabrirlo.'),
+        h('p', null, state.closedUntil ? ['Cerrado hasta el ', h('strong', null, fmtDate(state.closedUntil)), '.'] : 'Todavía no cerraste ninguna semana.'),
+        h('div', { class: 'row' },
+          !state.closedUntil || state.closedUntil < sunIso ? h('button', { type: 'button', class: 'primary', id: 'close-week', onclick: () => { if (apply(X.closeUntil(state, sunIso))) toast('Cerrado hasta el ' + fmtDate(sunIso)); } }, 'Cerrar hasta el domingo ' + fmtDate(sunIso)) : null,
+          state.closedUntil ? (confirming === 'reopen'
+            ? h('div', { class: 'confirm' }, h('strong', null, '¿Reabrir la última semana cerrada?'), h('span', { class: 'small' }, 'Queda registrado. En la versión en línea esto le avisa al dueño.'),
+                h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; const d0 = new Date(state.closedUntil + 'T12:00:00'); d0.setDate(d0.getDate() - 6); if (apply(X.reopenFrom(state, C.isoDate(d0)))) toast('Semana reabierta'); } }, 'Sí, reabrir'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar')))
+            : h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'reopen'; render(); } }, 'Reabrir la última semana')) : null)));
+  }
+
+  /* ----- Cuenta corriente en la ficha de la clienta ----- */
+  function clientAccountCard(c) {
+    const ca = X.clientAccount(state, c.id);
+    const u = clientUI.ret;
+    const policy = (state.policy && state.policy.refunds) || 'saldo';
+    return h('section', { class: 'card' }, h('h3', null, 'Cuenta corriente'),
+      h('div', { class: 'stats' }, statMoney('Compró', ca.purchased), statMoney('Debe', ca.debt), statMoney('A favor', ca.credit)),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'primary', id: 'cli-cobrar', onclick: () => { cobroForm = newCobro(c.id); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; focusLater('cob-amount'); } }, 'Registrar un cobro'),
+        ca.credit && ca.debt ? h('button', { type: 'button', onclick: () => { if (apply(X.applyCredit(state, { date: today(), clientId: c.id }))) toast('Saldo a favor aplicado'); } }, 'Usar saldo a favor') : null,
+        !u ? h('button', { type: 'button', id: 'cli-devol', onclick: () => { clientUI = { ...clientUI, ret: { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } }; render(); } }, 'Registrar devolución') : null),
+      u ? h('div', { class: 'card flat', style: 'background:var(--surface-2)' }, h('strong', null, 'Devolución de mercadería'),
+        h('p', { class: 'small muted' }, policy === 'saldo' ? 'Tu negocio no devuelve dinero: el importe queda como saldo a favor para la próxima compra.' : policy === 'dinero' ? 'Tu negocio devuelve el dinero.' : 'Elegí si queda a favor o se devuelve la plata.'),
+        h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'ret-amount' }, 'Importe de lo devuelto', h('input', { id: 'ret-amount', type: 'text', inputmode: 'decimal', class: 'money', value: u.amount, oninput: e => { u.amount = e.target.value; } })),
+          h('label', { class: 'field', for: 'ret-reason' }, 'Motivo', h('input', { id: 'ret-reason', type: 'text', value: u.reason, placeholder: 'Talle, color, falla…', oninput: e => { u.reason = e.target.value; } }))),
+        policy === 'ambas' ? h('div', { class: 'chips' }, h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!u.refund), onclick: () => { u.refund = false; render(); } }, 'Queda a favor'), h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.refund), onclick: () => { u.refund = true; render(); } }, 'Devolver la plata')) : null,
+        u.refund ? [h('span', { class: 'small', style: 'font-weight:600' }, '¿De qué cuenta sale?'), accountChips(u.accountId, id => { u.accountId = id; render(); }, 'ret-acc')] : null,
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ret-save', onclick: () => {
+          const r = X.registerReturn(state, { date: u.date, clientId: c.id, amount: u.amount, reason: u.reason, refund: u.refund, accountId: u.accountId });
+          if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+          flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state); toast(u.refund ? 'Devolución registrada' : 'Saldo a favor registrado');
+        } }, 'Registrar'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; render(); } }, 'Cancelar'))) : null);
   }
 
   /* ---------- Render ---------- */

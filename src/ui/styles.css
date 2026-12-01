@@ -228,3 +228,13 @@ table.clickable tbody tr:hover, table.clickable tbody tr:focus { background: var
 .stat-v { font-size: 1.4rem; font-weight: 600; }
 .stat-l { font-size: 0.8rem; color: var(--muted); }
 details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+
+/* ---------- Caja ---------- */
+.tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+.tabs button { border: 0; border-bottom: 2.5px solid transparent; border-radius: 0; background: transparent; white-space: nowrap; color: var(--muted); padding: 10px 12px; min-height: 42px; }
+.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.neg { color: var(--danger); }
+.pos { color: var(--ok); }
+.alert-link { display: flex; justify-content: space-between; gap: 10px; text-decoration: none; font-weight: 550; }
+.alert-link:hover { filter: brightness(0.97); }
+.stat .amount { font-size: 1.15rem; }

@@ -1,0 +1,348 @@
+/*
+ * Cadelo — Caja: cobros, egresos, retiros y aportes, pases entre cuentas,
+ * saldo a favor, deudores, arqueo y cierre de semana. Funciones puras.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloCaja = api;
+})(typeof self !== 'undefined' ? self : this, function (C) {
+  'use strict';
+
+  const r2 = C.round2;
+  const FAMILIES = {
+    compra: { label: 'Compra de mercadería', kind: 'compra' },
+    fijos: { label: 'Gastos fijos', kind: 'pago' },
+    variables: { label: 'Gastos variables', kind: 'pago' },
+    sueldos: { label: 'Sueldos y adelantos', kind: 'pago' },
+    envios: { label: 'Envíos y mensajería', kind: 'pago' },
+    impuestos: { label: 'Impuestos', kind: 'pago' },
+  };
+  const TYPES = {
+    cobro: 'Cobro', egreso: 'Egreso', retiro: 'Retiro de socio', aporte: 'Aporte de socio',
+    transferencia: 'Pase entre cuentas', ajuste: 'Ajuste de arqueo', credito: 'Saldo a favor', aplicacion: 'Uso de saldo a favor', devolucion: 'Devolución de dinero',
+  };
+
+  const movs = s => s.movements || [];
+  const acc = (s, id) => s.accounts.find(a => a.id === id);
+
+  /* ---------- Semana cerrada ---------- */
+  function isClosed(state, date) { return !!(state.closedUntil && date <= state.closedUntil); }
+  function guardOpen(state, date) {
+    if (isClosed(state, date)) return { ok: false, error: 'La semana del ' + fmt(date) + ' está cerrada. Para cargar o cambiar algo ahí, primero reabrila.' };
+    return null;
+  }
+  const fmt = iso => iso ? iso.split('-').reverse().join('/') : '';
+
+  /* ---------- Remitos: cuánto se pagó y cuánto falta ---------- */
+  function paidByRemito(state) {
+    const m = new Map();
+    for (const mv of movs(state)) {
+      if (!mv.allocations) continue;
+      for (const al of mv.allocations) m.set(al.remitoId, r2((m.get(al.remitoId) || 0) + al.amount));
+    }
+    return m;
+  }
+
+  function remitoBalance(state, remito, paidMap = paidByRemito(state)) {
+    const paid = paidMap.get(remito.id) || 0;
+    if (remito.status === 'anulado') return { paid, due: 0 };
+    return { paid, due: r2(Math.max(remito.total - paid, 0)) };
+  }
+
+  // Remitos con saldo de una clienta, del más viejo al más nuevo.
+  function unpaidRemitos(state, clientId, paidMap = paidByRemito(state)) {
+    return state.remitos.filter(r => r.clientId === clientId && r.status === 'vigente')
+      .map(r => ({ remito: r, ...remitoBalance(state, r, paidMap) }))
+      .filter(x => x.due > 0)
+      .sort((a, b) => a.remito.date.localeCompare(b.remito.date) || a.remito.number.localeCompare(b.remito.number));
+  }
+
+  // Reparte un importe entre los remitos impagos, del más viejo al más nuevo. Lo que sobra queda a favor.
+  function autoAllocate(state, clientId, amount) {
+    let left = r2(amount);
+    const allocations = [];
+    for (const u of unpaidRemitos(state, clientId)) {
+      if (left <= 0) break;
+      const a = r2(Math.min(u.due, left));
+      allocations.push({ remitoId: u.remito.id, amount: a });
+      left = r2(left - a);
+    }
+    return { allocations, leftover: left };
+  }
+
+  /* ---------- Cuenta corriente de la clienta ---------- */
+  function clientAccount(state, clientId) {
+    const paidMap = paidByRemito(state);
+    const rems = state.remitos.filter(r => r.clientId === clientId);
+    let purchased = 0, debt = 0, paidToAnnulled = 0;
+    for (const r of rems) {
+      const b = remitoBalance(state, r, paidMap);
+      if (r.status === 'vigente') { purchased += r.total; debt += b.due; } else paidToAnnulled += b.paid;
+    }
+    let creditIn = paidToAnnulled, creditOut = 0;
+    for (const mv of movs(state)) {
+      if (mv.clientId !== clientId) continue;
+      if (mv.type === 'cobro') creditIn += mv.toCredit || 0;
+      if (mv.type === 'credito') creditIn += mv.amount;
+      if (mv.type === 'aplicacion') creditOut += mv.amount;
+      if (mv.type === 'devolucion') creditOut += mv.amount;
+    }
+    return { purchased: r2(purchased), debt: r2(debt), credit: r2(Math.max(creditIn - creditOut, 0)) };
+  }
+
+  /* ---------- Cargar movimientos ---------- */
+  function money(v) { const n = C.parseMoney(v); return n == null ? null : r2(n); }
+
+  function addMovement(state, mv) {
+    const g = guardOpen(state, mv.date); if (g) return g;
+    const full = { id: C.uid('mov'), createdAt: C.isoDate(new Date()), ...mv };
+    return { ok: true, movement: full, state: { ...state, movements: [...movs(state), full], log: [...(state.log || []), { at: new Date().toISOString(), what: 'Alta: ' + TYPES[mv.type], amount: mv.amount }] } };
+  }
+
+  // Cobro: entra plata a una cuenta y se reparte entre remitos; puede incluir envío y dejar saldo a favor.
+  function registerCobro(state, { date, clientId, accountId, amount, shipping, pending, settleDate, fee, notes, allocations }) {
+    const cli = state.clients.find(c => c.id === clientId);
+    if (!cli) return { ok: false, error: 'Elegí la clienta.' };
+    if (!acc(state, accountId)) return { ok: false, error: 'Elegí la cuenta donde entró la plata.' };
+    if (!date) return { ok: false, error: 'Poné la fecha.' };
+    const total = money(amount);
+    if (total == null || total <= 0) return { ok: false, error: 'Poné el importe que pagó.' };
+    const ship = shipping === '' || shipping == null ? 0 : money(shipping);
+    if (ship == null || ship < 0) return { ok: false, error: 'El importe del envío no se entiende.' };
+    if (ship > total) return { ok: false, error: 'El envío no puede ser mayor que lo que pagó.' };
+    const f = fee === '' || fee == null ? 0 : money(fee);
+    if (f == null || f < 0 || f >= total) return { ok: false, error: 'La comisión no se entiende.' };
+    if (pending && (!settleDate || settleDate < date)) return { ok: false, error: 'Poné la fecha en que se acredita (igual o posterior al cobro).' };
+    const forGoods = r2(total - ship);
+    let alloc;
+    if (allocations) {
+      const sum = r2(allocations.reduce((s, a) => s + a.amount, 0));
+      if (sum > forGoods) return { ok: false, error: 'Lo repartido entre remitos supera lo que pagó.' };
+      alloc = { allocations: allocations.filter(a => a.amount > 0), leftover: r2(forGoods - sum) };
+    } else alloc = autoAllocate(state, clientId, forGoods);
+    return addMovement(state, {
+      type: 'cobro', date, clientId, accountId, amount: total, shipping: ship, fee: f,
+      settled: !pending, settleDate: pending ? settleDate : date,
+      allocations: alloc.allocations, toCredit: alloc.leftover, notes: C.cleanName(notes),
+    });
+  }
+
+  function settleCobro(state, id, date) {
+    const mv = movs(state).find(m => m.id === id);
+    if (!mv || mv.type !== 'cobro') return { ok: false, error: 'No encontré ese cobro.' };
+    if (mv.settled) return { ok: false, error: 'Ya estaba acreditado.' };
+    const d = date || mv.settleDate;
+    const g = guardOpen(state, d); if (g) return g;
+    return { ok: true, state: { ...state, movements: movs(state).map(m => m.id === id ? { ...m, settled: true, settleDate: d } : m) } };
+  }
+
+  // Usar el saldo a favor para pagar remitos (no mueve plata).
+  function applyCredit(state, { date, clientId }) {
+    const ca = clientAccount(state, clientId);
+    if (ca.credit <= 0) return { ok: false, error: 'La clienta no tiene saldo a favor.' };
+    const al = autoAllocate(state, clientId, ca.credit);
+    const used = r2(ca.credit - al.leftover);
+    if (used <= 0) return { ok: false, error: 'La clienta no tiene remitos pendientes.' };
+    return addMovement(state, { type: 'aplicacion', date, clientId, amount: used, allocations: al.allocations, notes: 'Uso de saldo a favor' });
+  }
+
+  // Devolución de mercadería: genera saldo a favor (o devuelve plata si la política lo permite).
+  function registerReturn(state, { date, clientId, amount, reason, remitoId, refund, accountId }) {
+    const cli = state.clients.find(c => c.id === clientId);
+    if (!cli) return { ok: false, error: 'Elegí la clienta.' };
+    const a = money(amount);
+    if (a == null || a <= 0) return { ok: false, error: 'Poné el importe de lo que devolvió.' };
+    const policy = (state.policy && state.policy.refunds) || 'saldo';
+    if (refund && policy === 'saldo') return { ok: false, error: 'Tu negocio no devuelve dinero: queda como saldo a favor. Lo podés cambiar en Configuración.' };
+    if (!refund && policy === 'dinero') return { ok: false, error: 'Tu negocio devuelve el dinero. Lo podés cambiar en Configuración.' };
+    let s = state;
+    const r1 = addMovement(s, { type: 'credito', date, clientId, amount: a, remitoId: remitoId || null, notes: C.cleanName(reason) || 'Devolución de mercadería' });
+    if (!r1.ok) return r1;
+    s = r1.state;
+    if (refund) {
+      if (!acc(s, accountId)) return { ok: false, error: 'Elegí de qué cuenta sale la plata.' };
+      const r3 = addMovement(s, { type: 'devolucion', date, clientId, accountId, amount: a, notes: 'Devolución de dinero' });
+      if (!r3.ok) return r3;
+      s = r3.state;
+    }
+    return { ok: true, state: s };
+  }
+
+  function registerEgreso(state, { date, family, detail, accountId, amount, personId, notes }) {
+    if (!FAMILIES[family]) return { ok: false, error: 'Elegí qué tipo de gasto es.' };
+    if (!acc(state, accountId)) return { ok: false, error: 'Elegí de qué cuenta salió la plata.' };
+    const a = money(amount);
+    if (a == null || a <= 0) return { ok: false, error: 'Poné el importe.' };
+    const d = C.cleanName(detail);
+    if (!d) return { ok: false, error: family === 'compra' ? 'Elegí o escribí el proveedor.' : 'Escribí el detalle (por ejemplo: alquiler, taxi, correo).' };
+    if (!date) return { ok: false, error: 'Poné la fecha.' };
+    return addMovement(state, { type: 'egreso', date, family, detail: d, accountId, amount: a, personId: personId || null, notes: C.cleanName(notes) });
+  }
+
+  function registerPartner(state, { type, date, partnerId, accountId, amount, notes }) {
+    if (type !== 'retiro' && type !== 'aporte') return { ok: false, error: 'Tipo inválido.' };
+    if (!(state.partners || []).some(p => p.id === partnerId)) return { ok: false, error: 'Elegí el socio.' };
+    if (!acc(state, accountId)) return { ok: false, error: 'Elegí la cuenta.' };
+    const a = money(amount);
+    if (a == null || a <= 0) return { ok: false, error: 'Poné el importe.' };
+    if (!date) return { ok: false, error: 'Poné la fecha.' };
+    return addMovement(state, { type, date, partnerId, accountId, amount: a, notes: C.cleanName(notes) });
+  }
+
+  function registerTransfer(state, { date, fromAccountId, toAccountId, amount, notes }) {
+    if (!acc(state, fromAccountId) || !acc(state, toAccountId)) return { ok: false, error: 'Elegí las dos cuentas.' };
+    if (fromAccountId === toAccountId) return { ok: false, error: 'Elegí dos cuentas distintas.' };
+    const a = money(amount);
+    if (a == null || a <= 0) return { ok: false, error: 'Poné el importe.' };
+    if (!date) return { ok: false, error: 'Poné la fecha.' };
+    return addMovement(state, { type: 'transferencia', date, fromAccountId, toAccountId, amount: a, notes: C.cleanName(notes) });
+  }
+
+  function deleteMovement(state, id) {
+    const mv = movs(state).find(m => m.id === id);
+    if (!mv) return { ok: false, error: 'No encontré ese movimiento.' };
+    const g = guardOpen(state, mv.date); if (g) return g;
+    return { ok: true, state: { ...state, movements: movs(state).filter(m => m.id !== id), log: [...(state.log || []), { at: new Date().toISOString(), what: 'Baja: ' + TYPES[mv.type], amount: mv.amount }] } };
+  }
+
+  /* ---------- Saldos de cuentas ---------- */
+  function effects(mv) {
+    switch (mv.type) {
+      case 'cobro': return mv.settled ? [[mv.accountId, r2(mv.amount - (mv.fee || 0)), mv.settleDate]] : [];
+      case 'egreso': case 'retiro': case 'devolucion': return [[mv.accountId, -mv.amount, mv.date]];
+      case 'aporte': return [[mv.accountId, mv.amount, mv.date]];
+      case 'transferencia': return [[mv.fromAccountId, -mv.amount, mv.date], [mv.toAccountId, mv.amount, mv.date]];
+      case 'ajuste': return [[mv.accountId, mv.amount, mv.date]];
+      default: return [];
+    }
+  }
+
+  function balances(state, upTo = null) {
+    const out = new Map(state.accounts.map(a => [a.id, { account: a, balance: a.opening || 0, pending: 0 }]));
+    for (const mv of movs(state)) {
+      for (const [id, amt, d] of effects(mv)) {
+        if (upTo && d > upTo) continue;
+        const b = out.get(id); if (b) b.balance = r2(b.balance + amt);
+      }
+      if (mv.type === 'cobro' && !mv.settled) { const b = out.get(mv.accountId); if (b) b.pending = r2(b.pending + mv.amount - (mv.fee || 0)); }
+    }
+    const list = [...out.values()];
+    return { list, total: r2(list.reduce((s, x) => s + x.balance, 0)), pending: r2(list.reduce((s, x) => s + x.pending, 0)) };
+  }
+
+  /* ---------- Resumen de un período ---------- */
+  function inRange(d, from, to) { return (!from || d >= from) && (!to || d <= to); }
+
+  function periodSummary(state, from, to) {
+    const ventasR = state.remitos.filter(r => r.status === 'vigente' && inRange(r.date, from, to));
+    const ventas = r2(ventasR.reduce((s, r) => s + r.total, 0));
+    let cobrado = 0, envioCobrado = 0, comisiones = 0, aportes = 0, retiros = 0, egresos = 0, ajustes = 0, devoluciones = 0;
+    const byFamily = Object.fromEntries(Object.keys(FAMILIES).map(k => [k, 0]));
+    const bySupplier = {};
+    for (const mv of movs(state)) {
+      if (!inRange(mv.date, from, to)) continue;
+      if (mv.type === 'cobro') { cobrado += mv.amount; envioCobrado += mv.shipping || 0; comisiones += mv.fee || 0; }
+      if (mv.type === 'aporte') aportes += mv.amount;
+      if (mv.type === 'retiro') retiros += mv.amount;
+      if (mv.type === 'devolucion') devoluciones += mv.amount;
+      if (mv.type === 'ajuste') ajustes += mv.amount;
+      if (mv.type === 'egreso') {
+        egresos += mv.amount; byFamily[mv.family] = r2(byFamily[mv.family] + mv.amount);
+        if (mv.family === 'compra') bySupplier[mv.detail] = r2((bySupplier[mv.detail] || 0) + mv.amount);
+      }
+    }
+    const envioPagado = byFamily.envios;
+    return {
+      ventas, cantidadRemitos: ventasR.length, cobrado: r2(cobrado), porcentajeCobrado: ventas ? Math.round(cobrado / ventas * 100) : null,
+      egresos: r2(egresos), byFamily, bySupplier, retiros: r2(retiros), aportes: r2(aportes), ajustes: r2(ajustes), comisiones: r2(comisiones), devoluciones: r2(devoluciones),
+      neto: r2(cobrado - comisiones + aportes - egresos - retiros - devoluciones + ajustes),
+      envios: { cobrado: r2(envioCobrado), pagado: r2(envioPagado), resultado: r2(envioCobrado - envioPagado) },
+    };
+  }
+
+  // Semanas de lunes a domingo que tocan el período.
+  function weeks(from, to) {
+    const out = [];
+    const d0 = new Date(from + 'T12:00:00');
+    const dow = (d0.getDay() + 6) % 7;
+    let start = new Date(d0); start.setDate(d0.getDate() - dow);
+    const end = new Date(to + 'T12:00:00');
+    while (start <= end) {
+      const e = new Date(start); e.setDate(start.getDate() + 6);
+      out.push({ from: C.isoDate(start), to: C.isoDate(e) });
+      start = new Date(start); start.setDate(start.getDate() + 7);
+    }
+    return out;
+  }
+
+  function weeklyCuts(state, from, to) {
+    return weeks(from, to).map(w => {
+      const f = w.from < from ? from : w.from, t = w.to > to ? to : w.to;
+      const s = periodSummary(state, f, t);
+      return { ...w, cobrado: s.cobrado, egresos: s.egresos, retiros: s.retiros, neto: s.neto };
+    });
+  }
+
+  /* ---------- Deudores ---------- */
+  function daysBetween(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
+
+  function debtors(state, today = C.isoDate(new Date())) {
+    const od = (state.alerts && state.alerts.overdueDays) || 15;
+    const paidMap = paidByRemito(state);
+    const byClient = new Map();
+    for (const r of state.remitos) {
+      if (r.status !== 'vigente') continue;
+      const b = remitoBalance(state, r, paidMap);
+      if (b.due <= 0) continue;
+      if (!byClient.has(r.clientId)) byClient.set(r.clientId, { clientId: r.clientId, debt: 0, remitos: 0, oldest: r.date });
+      const x = byClient.get(r.clientId);
+      x.debt = r2(x.debt + b.due); x.remitos++; if (r.date < x.oldest) x.oldest = r.date;
+    }
+    const list = [...byClient.values()].map(x => {
+      const days = daysBetween(x.oldest, today);
+      const bucket = days <= od ? 'al dia' : days <= od * 2 ? 'atrasada' : 'muy atrasada';
+      return { ...x, days, bucket };
+    }).sort((a, b) => b.days - a.days || b.debt - a.debt);
+    const sum = k => r2(list.filter(x => x.bucket === k).reduce((s, x) => s + x.debt, 0));
+    return { list, total: r2(list.reduce((s, x) => s + x.debt, 0)), buckets: { 'al dia': sum('al dia'), atrasada: sum('atrasada'), 'muy atrasada': sum('muy atrasada') }, overdueDays: od };
+  }
+
+  function creditors(state) {
+    return state.clients.map(c => ({ clientId: c.id, credit: clientAccount(state, c.id).credit })).filter(x => x.credit > 0).sort((a, b) => b.credit - a.credit);
+  }
+
+  /* ---------- Arqueo y cierre ---------- */
+  function cashCount(state, { date, accountId, counted, notes }) {
+    const a = acc(state, accountId);
+    if (!a) return { ok: false, error: 'Elegí la cuenta.' };
+    const c = money(counted);
+    if (c == null || c < 0) return { ok: false, error: 'Poné cuánto contaste.' };
+    const g = guardOpen(state, date); if (g) return g;
+    const expected = balances(state, date).list.find(x => x.account.id === accountId).balance;
+    const diff = r2(c - expected);
+    let s = { ...state, cashCounts: [...(state.cashCounts || []), { id: C.uid('arq'), date, accountId, expected, counted: c, diff, notes: C.cleanName(notes) }] };
+    if (diff !== 0) s = addMovement(s, { type: 'ajuste', date, accountId, amount: diff, notes: 'Diferencia de arqueo' + (notes ? ': ' + C.cleanName(notes) : '') }).state;
+    return { ok: true, state: s, expected, diff };
+  }
+
+  function closeUntil(state, date) {
+    if (!date) return { ok: false, error: 'Elegí hasta qué día cerrar.' };
+    if (state.closedUntil && date <= state.closedUntil) return { ok: false, error: 'Eso ya estaba cerrado.' };
+    return { ok: true, state: { ...state, closedUntil: date, log: [...(state.log || []), { at: new Date().toISOString(), what: 'Cierre hasta ' + date }] } };
+  }
+
+  function reopenFrom(state, date) {
+    if (!state.closedUntil) return { ok: false, error: 'No hay semanas cerradas.' };
+    const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() - 1);
+    const until = C.isoDate(d);
+    return { ok: true, state: { ...state, closedUntil: until < (state.openingDate || '') ? null : until, log: [...(state.log || []), { at: new Date().toISOString(), what: 'Reapertura desde ' + date }] } };
+  }
+
+  return {
+    FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
+    registerCobro, settleCobro, applyCredit, registerReturn, registerEgreso, registerPartner, registerTransfer, deleteMovement,
+    balances, periodSummary, weeks, weeklyCuts, debtors, creditors, cashCount, closeUntil, reopenFrom, daysBetween,
+  };
+});

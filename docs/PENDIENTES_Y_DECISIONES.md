@@ -9,8 +9,8 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 | 1 | Bienvenida, configuración inicial, cuentas, saldos, respaldo | ✅ Lista |
 | 2 | Clientas: importar desde Excel, repetidas, ficha, buscador | ✅ Lista |
 | 3 | Remitos: importar, generar propios, anular | ✅ Lista |
-| 4 | Caja | ⏳ Siguiente |
-| 5 | Depósito y Logística | ⏳ |
+| 4 | Caja: cobros, gastos, retiros, pases, saldo a favor, deudores, arqueo, cierre | ✅ Lista |
+| 5 | Depósito y Logística | ⏳ Siguiente |
 | 6 | Tablero y exportar | ⏳ |
 
 _Última actualización: 1/12/2026_
