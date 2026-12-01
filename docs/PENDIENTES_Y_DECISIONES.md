@@ -1,0 +1,86 @@
+# Pendientes y decisiones
+
+_Última actualización: 1/12/2026_
+
+## ⏳ Pendientes
+
+### Para decidir (Mariano y Carolina)
+1. **Estructura comercial:** ¿dos productos (Rentabilidad Real + Caja, Depósito y Logística) más un combo, o un solo sistema con módulos? Ver `docs/comercial/Estrategia_comercial_y_precios.docx`.
+2. **Rentabilidad Real:** ¿pago único ($59.900 propuesto) o suscripción baja ($9.900 por mes)?
+3. **Precios de los planes:** propuesta de $19.900 / $29.900 / $59.900 / $109.900 por mes.
+4. **Ofertas de lanzamiento:** sugerencia de socios fundadores + prueba de 30 días + pago anual.
+5. **Nombre de la empresa** y nombre de cada producto.
+6. **Usuarios y permisos:** cuántas personas por negocio, qué roles y qué ve cada uno.
+7. **Cifrado de punta a punta, detalle:** cómo compartir la clave entre usuarios del mismo negocio, cómo funciona sin señal y cómo se arma el prototipo.
+8. **Stock semanal:** cargar el stock inicial y final de cada semana para detectar faltantes o sobrantes. Puede ir acá o en Rentabilidad Real.
+
+### Para consultar afuera
+9. **Contador:** categoría fiscal propia (monotributo, responsable inscripto o sociedad) según la facturación esperada; Ingresos Brutos.
+10. **Abogado:** términos y condiciones, política de privacidad, Ley 25.326 de Protección de Datos Personales.
+
+### Para mandar o completar
+11. **Excel original de Sologic**, sin retocar, para armar la importación automática.
+12. **Ideas nuevas de Mariano**, para tenerlas en cuenta antes de diseñar la base.
+13. **Verificar precios** de la competencia y de los servicios en las páginas oficiales antes de publicar.
+14. **Repositorio público:** evaluar pasarlo a privado.
+
+### Próximo paso propuesto
+15. Propuesta de **primera versión (prototipo)**: qué incluye, en qué orden y qué queda para después. Recién con el "arrancá" se empieza a construir.
+
+---
+
+## ✅ Decisiones tomadas
+
+### Producto
+1. La herramienta es de **Caja, Depósito y Logística**, apoyada sobre una **base común**: clientas, remitos, cuentas, configuración y alertas.
+2. **Carga madre única de remitos:** fecha, número, clienta, unidades e importe. Se carga una sola vez y la usan todos los sectores. Puede importarse de Sologic o de otro Excel, o cargarse a mano. Cualquier frecuencia de carga (diaria, por ciclos, semanal).
+3. **Remitos manuales** generados por la app, con la marca (logo y nombre) del negocio.
+4. **Anulación única:** se anula una vez sobre el remito, impacta en todo el sistema y queda registrada en cada sector.
+5. **Cuenta corriente de cada clienta:** concentra deuda, pagos y saldo a favor.
+   - Un pago puede cubrir varios remitos: se imputa del más viejo al más nuevo y el último queda con el saldo pendiente.
+   - Señas: cobro sin remito, queda como saldo a favor y se aplica sola al remito nuevo.
+6. **Devoluciones configurables:** solo saldo a favor, solo devolución de dinero, o las dos. Plazos (cambios y pedidos guardados) configurables. Si el remito de Sologic ya trae el descuento por devolución, la app solo marca el saldo a favor como usado.
+7. **Continuidad:** el saldo inicial se carga una sola vez; no se "reinicia" cada mes.
+8. **Todo configurable:** cuentas (solo Efectivo tiene nombre fijo), responsables, medios de envío, puntos de retiro, rubros, tarifas y alertas.
+9. **Condición fiscal** del negocio (monotributo, responsable inscripto, sociedad): informativa por ahora.
+
+### Caja
+10. **Medios de cobro:** banco, billeteras (Mercado Pago, etc.), efectivo, tarjetas, cheques y eCheq.
+11. **Acreditación diferida:** la clienta queda como pagada en el momento, pero la plata entra a la caja recién cuando se acredita ("a acreditar").
+12. **Cobro separable:** un mismo pago se divide entre mercadería y envío.
+13. **Egresos:** COMPRA (mercadería, por proveedor o marca) y PAGO (gastos fijos, gastos variables, sueldos y adelantos, envíos y mensajería, impuestos). Además: retiros y aportes de socios (por socio), movimientos entre cuentas y ajustes de arqueo.
+14. **Adelantos de sueldo** por persona, descontados al pagar el sueldo.
+15. **Gastos fijos previstos:** lista del mes con monto estimado y sin fecha; se tildan al pagarlos.
+16. **Cuentas por pagar a proveedores:** opcional.
+17. **Dólares:** cuenta aparte; el cambio se registra como movimiento entre cuentas con su cotización.
+18. **Arqueo** de efectivo y **control semanal** de bancos.
+19. **Bloqueo de semanas** controladas; reabrirlas requiere permiso del dueño.
+20. **Importar resumen del banco** para emparejar movimientos.
+21. **Indicadores:** se quedan los saldos por cuenta, deudores, cortes semanales, anulaciones y compras; se mejoran con período libre, deudores por clienta y por antigüedad, y ventas contra cobranzas; se suman resultado de envíos, arqueo, control de bancos y saldo a favor. Desaparecen los controles que existían solo por cómo funciona Excel.
+
+### Depósito y Logística
+22. **Bloqueos de salida** (sin pago, otra clienta, unidades que no coinciden). El "OK pago" sale solo de Caja.
+23. **Envío agrupado** con número propio; pasos de preparación y control con botones.
+24. **Ficha de clientas** con dirección, horarios e indicaciones. Unificación de clientas repetidas (usando el código de cliente de Sologic cuando existe).
+25. **Hoja de ruta** en PDF o imagen para WhatsApp, clara en el celular. El link para el mensajero queda como opción futura.
+26. **Varios mensajeros**, cada uno con su tarifario por zona, editable (inflación).
+27. **Liquidación de la moto:** cobró en destino − su pago = lo que tiene que traer. Pasa sola a Caja.
+28. **Correo y Vía Cargo:** el costo se imputa al despachar, por clienta, con bonificación total o parcial.
+29. **Entrega fallida:** se marca, se reprograma y el costo extra se imputa a la clienta o al negocio.
+30. **Varios puntos de retiro.**
+31. **Funciona sin señal** y sincroniza al volver la conexión.
+
+### Base, seguridad y alertas
+32. **Foto inicial:** asistente para cargar la situación de arranque, en modo simple (totales) o detallado (importar Excel).
+33. **Pantalla de bienvenida sin datos**; el tablero va en una segunda pantalla, según permisos, con botón para ocultar montos.
+34. **Alertas al celular** por persona e importancia, y "trampas" del dueño: él elige qué cambios le avisan y a quién.
+35. **Exportar para el contador** (Excel o PDF).
+36. **Seguridad desde el diseño:** cada negocio ve solo lo suyo, permisos por persona, registro de cambios y copias de seguridad.
+37. **Cifrado de punta a punta:** ni nosotros podemos ver los datos de los usuarios. Clave de recuperación y respaldos cifrados.
+38. **Facturación electrónica ARCA:** prevista, apagada por defecto y sin contacto con ARCA mientras esté apagada. Primera etapa: link a ARCA. Después, intermediario o conexión directa.
+
+### Para más adelante (previsto, no ahora)
+39. Módulo de Stock.
+40. Unión con Rentabilidad Real.
+41. IVA y facturación completa.
+42. Link para que el mensajero marque entregas.

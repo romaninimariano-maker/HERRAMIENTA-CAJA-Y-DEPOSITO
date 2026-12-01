@@ -1,0 +1,27 @@
+# Forma de trabajo en este proyecto
+
+Proyecto de Mariano y Carolina (Argentina). Herramienta de **Caja, Depósito y Logística** para emprendedores
+que facturan entre $3M y $100M por mes. Nombre provisorio; falta definir el nombre de la empresa y de cada producto.
+
+## Reglas de trabajo
+- Hablar en castellano rioplatense, simple, sin tecnicismos. Si se usa un término técnico, explicarlo en una línea.
+- Primero la respuesta corta, después el detalle.
+- **Regla de oro: no empezar ningún trabajo hasta que Mariano diga "arrancá".** Antes de eso: escuchar, preguntar y dar devolución.
+- Si dice "detenete" o "un segundo": frenar en el momento y contar dónde quedó todo.
+- Si algo no se puede o salió mal, decirlo derecho y proponer qué hacer.
+- Documentos para descargar: en **Word**.
+- Cada cambio: verlo funcionando en el teléfono con un link, y que quede guardado en GitHub.
+- Mantener limpia la lista de pendientes y decisiones: `docs/PENDIENTES_Y_DECISIONES.md`.
+- Antes de construir, hacer devolución y propuesta; decide Mariano.
+- Antes de dar algo por hecho, probarlo en un teléfono simulado y contar qué se probó y qué no.
+
+## Límites
+- **No tocar** el repositorio `rentabilidad-real` ni su app publicada. Es otro proyecto.
+- **Privacidad:** este repositorio es público. No subir datos reales de clientas (nombres, direcciones, teléfonos, importes).
+  Para pruebas, usar datos inventados.
+
+## Base técnica acordada (de la experiencia de Rentabilidad Real)
+- App web instalable (teléfono y computadora, un solo desarrollo).
+- Lógica de cálculo separada de las pantallas, con pruebas automáticas en cada cambio.
+- Prototipo con datos ficticios; versión comercial en Vercel + Supabase + Mercado Pago, con cifrado de punta a punta.
+- Configuración inicial con preguntas y botones (sin listas desplegables), de menos a más.
