@@ -8,7 +8,7 @@ al repositorio porque tienen datos reales de clientas.
 **Hojas:** Inicio, Remitos, Pagos, Otros caja, Caja, Resumen, Deudores, Anulaciones, Resumen de compras.
 
 **Cómo funciona:**
-1. Se pegan los remitos exportados de Sologic (fecha, número, clienta, importe).
+1. Se pegan los remitos exportados de Zoologic (fecha, número, clienta, importe).
 2. Cada cobro se carga contra su remito y contra la cuenta que recibió la plata.
 3. Los otros ingresos y egresos se cargan aparte (compras por marca y pagos).
 4. La planilla arma sola la caja, los saldos por cuenta, los deudores (atrasada a los 15 días), los cortes semanales,

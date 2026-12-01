@@ -19,7 +19,7 @@ _Última actualización: 1/12/2026_
 10. **Abogado:** términos y condiciones, política de privacidad, Ley 25.326 de Protección de Datos Personales.
 
 ### Para mandar o completar
-11. **Excel original de Sologic**, sin retocar, para armar la importación automática.
+11. **Excel original de Zoologic**, sin retocar, para armar la importación automática.
 12. **Ideas nuevas de Mariano**, para tenerlas en cuenta antes de diseñar la base.
 13. **Verificar precios** de la competencia y de los servicios en las páginas oficiales antes de publicar.
 14. **Repositorio público:** evaluar pasarlo a privado.
@@ -33,16 +33,18 @@ _Última actualización: 1/12/2026_
 
 ### Producto
 1. La herramienta es de **Caja, Depósito y Logística**, apoyada sobre una **base común**: clientas, remitos, cuentas, configuración y alertas.
-2. **Carga madre única de remitos:** fecha, número, clienta, unidades e importe. Se carga una sola vez y la usan todos los sectores. Puede importarse de Sologic o de otro Excel, o cargarse a mano. Cualquier frecuencia de carga (diaria, por ciclos, semanal).
+2. **Carga madre única de remitos:** fecha, número, clienta, unidades e importe. Se carga una sola vez y la usan todos los sectores. Puede importarse de Zoologic o de otro Excel, o cargarse a mano. Cualquier frecuencia de carga (diaria, por ciclos, semanal).
 3. **Remitos manuales** generados por la app, con la marca (logo y nombre) del negocio.
 4. **Anulación única:** se anula una vez sobre el remito, impacta en todo el sistema y queda registrada en cada sector.
 5. **Cuenta corriente de cada clienta:** concentra deuda, pagos y saldo a favor.
    - Un pago puede cubrir varios remitos: se imputa del más viejo al más nuevo y el último queda con el saldo pendiente.
    - Señas: cobro sin remito, queda como saldo a favor y se aplica sola al remito nuevo.
-6. **Devoluciones configurables:** solo saldo a favor, solo devolución de dinero, o las dos. Plazos (cambios y pedidos guardados) configurables. Si el remito de Sologic ya trae el descuento por devolución, la app solo marca el saldo a favor como usado.
+6. **Devoluciones configurables:** solo saldo a favor, solo devolución de dinero, o las dos. Plazos (cambios y pedidos guardados) configurables. Si el remito de Zoologic ya trae el descuento por devolución, la app solo marca el saldo a favor como usado.
 7. **Continuidad:** el saldo inicial se carga una sola vez; no se "reinicia" cada mes.
 8. **Todo configurable:** cuentas (solo Efectivo tiene nombre fijo), responsables, medios de envío, puntos de retiro, rubros, tarifas y alertas.
 9. **Condición fiscal** del negocio (monotributo, responsable inscripto, sociedad): informativa por ahora.
+9b. **Importación de cualquier Excel:** la app tiene que aceptar remitos en cualquier formato de Excel (columnas en otro orden, con otros nombres, filas de más), no solo el de Zoologic.
+9c. **Pensada primero para la computadora:** el uso principal va a ser desde la compu, sin dejar de funcionar bien en el celular.
 
 ### Caja
 10. **Medios de cobro:** banco, billeteras (Mercado Pago, etc.), efectivo, tarjetas, cheques y eCheq.
@@ -61,7 +63,7 @@ _Última actualización: 1/12/2026_
 ### Depósito y Logística
 22. **Bloqueos de salida** (sin pago, otra clienta, unidades que no coinciden). El "OK pago" sale solo de Caja.
 23. **Envío agrupado** con número propio; pasos de preparación y control con botones.
-24. **Ficha de clientas** con dirección, horarios e indicaciones. Unificación de clientas repetidas (usando el código de cliente de Sologic cuando existe).
+24. **Ficha de clientas** con dirección, horarios e indicaciones. Unificación de clientas repetidas (usando el código de cliente de Zoologic cuando existe).
 25. **Hoja de ruta** en PDF o imagen para WhatsApp, clara en el celular. El link para el mensajero queda como opción futura.
 26. **Varios mensajeros**, cada uno con su tarifario por zona, editable (inflación).
 27. **Liquidación de la moto:** cobró en destino − su pago = lo que tiene que traer. Pasa sola a Caja.
