@@ -42,8 +42,8 @@ _Última actualización: 1/12/2026_
 6. **Devoluciones configurables:** solo saldo a favor, solo devolución de dinero, o las dos. Plazos (cambios y pedidos guardados) configurables. Si el remito de Zoologic ya trae el descuento por devolución, la app solo marca el saldo a favor como usado.
 7. **Continuidad:** el saldo inicial se carga una sola vez; no se "reinicia" cada mes.
 8. **Todo configurable:** cuentas (solo Efectivo tiene nombre fijo), responsables, medios de envío, puntos de retiro, rubros, tarifas y alertas.
-9. **Condición fiscal** del negocio (monotributo, responsable inscripto, sociedad): informativa por ahora.
-9b. **Importación de cualquier Excel:** la app tiene que aceptar remitos en cualquier formato de Excel (columnas en otro orden, con otros nombres, filas de más), no solo el de Zoologic.
+9. **Condición fiscal** del negocio (monotributo, responsable inscripto, sociedad), cargada al inicio. **Define cómo se trata el IVA:** si es monotributista, el IVA no impacta y se usa el total; si es responsable inscripto, se guarda el importe sin IVA y el IVA por separado.
+9b. **"Importar desde Excel", nunca "desde Zoologic":** cada cliente usa su propio sistema. La importación acepta cualquier formato de Excel (.xls viejo o .xlsx, con encabezados, filas vacías, totales y columnas en cualquier orden), reconoce las columnas por nombre y, si no, pregunta con botones.
 9c. **Pensada primero para la computadora:** el uso principal va a ser desde la compu, sin dejar de funcionar bien en el celular.
 9d. **Lenguaje a elección: sencillo o técnico.** Cada usuario elige cómo se le muestran los textos (por ejemplo, "plata que te deben" o "cuentas por cobrar"). Cambia solo las palabras y las explicaciones, nunca los cálculos. Se puede cambiar en cualquier momento.
 
@@ -85,6 +85,7 @@ _Última actualización: 1/12/2026_
 ### Etapas y voz
 38b. **Etapas:** primero la **Demo** (se arma en Claude, con datos ficticios, cuando llegue el Excel de Zoologic); después la **versión en línea**.
 38c. **La Demo no tiene voz.**
+38c2. **La Demo arranca vacía:** se recorren todos los pasos como un negocio nuevo (configuración inicial, importar clientes, importar remitos). Los datos reales los sube el usuario en su navegador; nunca van al código ni a GitHub.
 38d. **Versión en línea: preguntas por voz solo para consultas** ("¿cuánto me debe Gómez?"), no para cargar. Opcional: cada usuario elige con voz o sin voz. La IA solo traduce la pregunta y la app busca en el equipo, sin enviar datos. Sumar su costo por consulta al cálculo de costos.
 38e. **Carga por voz:** se evalúa más adelante.
 
