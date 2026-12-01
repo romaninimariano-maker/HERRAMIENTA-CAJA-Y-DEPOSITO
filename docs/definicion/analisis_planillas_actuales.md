@@ -49,3 +49,42 @@ Resumen mensual, Listas.
 
 **Conclusión:** la app tiene que tener una sola carga de remitos y clientas, y el estado de pago de Depósito tiene que
 salir solo de Caja.
+
+## 4. Exportaciones de Zoologic (sin retocar)
+
+Los archivos originales no se suben (tienen datos reales). Resumen del formato:
+
+**Remitos ("Comprobantes Remito de venta"):**
+- Archivo `.xls` viejo, generado por un informe (Crystal Reports).
+- 12 filas de encabezado (nombre del local, teléfono, período, fecha de emisión, página, ordenamiento).
+- Columnas: Fecha · Remito · Cliente (código) · Descripción cliente (nombre) · Cantidad · Total sin impuestos · Impuestos · Total.
+- Los datos van **una fila sí y una no** (fila vacía entre remitos), con cientos de celdas combinadas y columnas salteadas.
+- Al final: fila de totales, cantidad de registros y pie del sistema.
+- Total = sin impuestos + 21%. El importe que paga la clienta es el **Total**.
+- Ejemplo analizado: un ciclo de 8 días, 91 remitos correlativos sin saltos de numeración.
+
+**Qué usa hoy cada planilla:**
+
+| Dato de Zoologic | Caja | Depósito |
+|---|---|---|
+| Fecha | Sí | Sí |
+| Número de remito | Sí | Sí |
+| Código de cliente | No | No |
+| Nombre de cliente | Sí | Sí |
+| Cantidad | No | Sí |
+| Total sin impuestos / Impuestos | No | No |
+| Total | Sí | Sí |
+
+**Clientes:**
+- Mismo formato de informe. Columnas: Código · Nombre o razón social · Teléfono · Email · Clasificación.
+- No trae dirección. Casi ningún cliente tiene teléfono; alrededor de un tercio tiene email; la clasificación está vacía.
+- El código es único y coincide siempre entre clientes y remitos: es la mejor llave para unir datos.
+- Hay clientas cargadas más de una vez en Zoologic con códigos distintos (mismo nombre escrito en otro orden o con otras mayúsculas).
+  De ahí vienen las diferencias de nombres entre Caja y Depósito.
+
+**Qué tiene que hacer la importación de la app:**
+- Leer `.xls` viejo y `.xlsx`, detectar sola la fila de títulos y saltear encabezados, filas vacías, totales y pie.
+- Reconocer las columnas por su nombre y, si no las reconoce, preguntar con botones.
+- Tomar todo (incluida la cantidad y el código), aunque cada sector use solo una parte.
+- No duplicar remitos ya cargados y **avisar si falta un número** en la secuencia.
+- Unir por código de cliente, y permitir que una clienta tenga varios códigos de Zoologic (para las repetidas).
