@@ -19,7 +19,14 @@ _Última actualización: 1/12/2026_
 
 ## ⏳ Pendientes
 
-### Para decidir (Mariano y Carolina)
+### ⭐ Importantes
+0. **Valores de ARCA actualizados solos** (escala de monotributo, autónomos y demás tablas fiscales), compartidos por Cadelo y Rentabilidad Real:
+   - El sistema revisa las fuentes oficiales y, cuando hay un cambio, carga los montos nuevos **con su fecha de vigencia** (corte): lo anterior a esa fecha sigue calculando con los valores viejos y lo posterior con los nuevos.
+   - Una sola fuente de datos para las dos herramientas, así no hay que actualizarlas por separado.
+   - Aviso a los usuarios cuando cambian los valores, y aviso interno si una tabla vence sin actualizarse (hoy la escala vence el 31/01/2027).
+   - Para la versión en línea: necesita servidor (no se puede hacer desde la demo). Definir si se revisa ARCA automáticamente o si se carga a mano con aviso; ARCA no ofrece estos valores de forma oficial para sistemas, así que habría que leer sus páginas y validar cada cambio antes de aplicarlo.
+   - Anotarlo también en los pendientes de Rentabilidad Real (desde su propia conversación).
+
 1. **Estructura comercial:** ¿dos productos (Rentabilidad Real + Caja, Depósito y Logística) más un combo, o un solo sistema con módulos? Ver `docs/comercial/Estrategia_comercial_y_precios.docx`.
 2. **Rentabilidad Real:** ¿pago único ($59.900 propuesto) o suscripción baja ($9.900 por mes)?
 3. **Precios de los planes:** propuesta de $19.900 / $29.900 / $59.900 / $109.900 por mes.
