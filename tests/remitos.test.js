@@ -83,7 +83,7 @@ test('reimportar con importe cambiado: se actualiza y queda el historial', () =>
 });
 
 test('responsable inscripto: se guarda neto e IVA', () => {
-  let s = base('responsable_inscripto');
+  let s = base('ri');
   const det = R.detectRemitoColumns(SHEET);
   s = R.applyRemitoImport(s, R.planRemitoImport(s, SHEET, det.headerRow, det.columns)).state;
   const r = s.remitos.find(x => x.number.endsWith('2734'));

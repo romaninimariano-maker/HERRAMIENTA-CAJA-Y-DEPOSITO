@@ -1,0 +1,181 @@
+/*
+ * Cadelo — datos fiscales del negocio y de los socios, igual que en Rentabilidad Real
+ * (mismos nombres y misma escala), para que en el combo se carguen una sola vez.
+ *
+ * Cadelo no estima impuestos: registra lo que se paga de verdad. Lo que sí hace es
+ * usar lo que entra a las cuentas para avisar cuándo un socio monotributista se
+ * acerca al tope de su categoría. Es una estimación de gestión, a verificar con el contador.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloFiscal = api;
+})(typeof self !== 'undefined' ? self : this, function (C) {
+  'use strict';
+
+  // Mismas opciones y mismos códigos que Rentabilidad Real.
+  const REGIMENES = {
+    monotributo: { label: 'Monotributo', hint: 'Pago una cuota fija por mes', usesIva: false },
+    ri: { label: 'Responsable Inscripto', hint: 'Facturo con IVA, a mi nombre', usesIva: true },
+    sociedad: { label: 'Sociedad', hint: 'SRL, SA o SAS: facturo con IVA', usesIva: true },
+    nose: { label: 'No sé', hint: 'Lo podés completar más adelante', usesIva: false },
+  };
+
+  const IIBB = {
+    local: 'Porcentaje de lo que vendo',
+    convenio: 'Convenio Multilateral',
+    unificado: 'Unificado con el monotributo',
+    fijo: 'Cuota fija',
+    exento: 'Exento',
+  };
+
+  // Escala de monotributo copiada de Rentabilidad Real (src/motor/escala.ts).
+  // ATENCIÓN: valores del Excel V03 del proyecto ("ARCA categorías vigentes, verificado
+  // el 24/11/2026"). A verificar en https://www.arca.gob.ar/monotributo/categorias.asp
+  const ESCALA_FUENTE = 'Excel V03 del proyecto, a verificar con ARCA';
+  const ESCALA = [
+    ['A', 12009410.45, 49527.18, 49527.18], ['B', 17595182.74, 56379.08, 56379.08], ['C', 24670494.31, 66020.12, 64530.58],
+    ['D', 30628651.43, 84612.93, 82564.81], ['E', 36028231.33, 119811.45, 108267.51], ['F', 45151659.41, 150784.21, 129930.65],
+    ['G', 53995798.87, 230312.94, 158815.05], ['H', 81924660.37, 522706.68, 317895.01], ['I', 91699761.9, 963747.86, 474992.78],
+    ['J', 105012519.2, 1167299.76, 580793.69], ['K', 126610838.75, 1614446.04, 702103.24],
+  ].map(([categoria, tope12m, cuotaServicios, cuotaProductos]) => ({ categoria, vigenteDesde: '2026-08-01', vigenteHasta: '2027-01-31', tope12m, cuotaServicios, cuotaProductos }));
+
+  function regimenDe(state) { return (state.business && state.business.fiscal) || null; }
+  function usesIva(state) { const r = REGIMENES[regimenDe(state)]; return !!(r && r.usesIva); }
+  function isMonotributo(state) { return regimenDe(state) === 'monotributo'; }
+  // Cuentas con socio titular: solo monotributo con socios (cada uno factura con su monotributo).
+  function accountsHaveOwner(state) { return isMonotributo(state) && state.business.socios === 'socios'; }
+
+  // La escala vigente a una fecha; si no hay ninguna vigente, la última conocida (y se avisa).
+  function escalaVigente(fecha) {
+    const v = ESCALA.filter(e => e.vigenteDesde <= fecha && (e.vigenteHasta === null || e.vigenteHasta >= fecha));
+    if (v.length) return { filas: v, vencida: false };
+    const ultima = ESCALA.reduce((m, e) => (e.vigenteHasta > m ? e.vigenteHasta : m), '');
+    return { filas: ESCALA.filter(e => e.vigenteHasta === ultima), vencida: true };
+  }
+  function categoria(cat, fecha) { return escalaVigente(fecha).filas.find(e => e.categoria === cat) || null; }
+  function cuotaMonotributo(socio, fecha) {
+    const c = categoria(socio.categoria, fecha);
+    if (!c) return null;
+    return socio.actividadFiscal === 'servicios' ? c.cuotaServicios : c.cuotaProductos;
+  }
+
+  /* ---------- Socios ---------- */
+  function blankSocio(name) {
+    return { id: C.uid('soc'), name: C.cleanName(name), participacion: null, categoria: null, actividadFiscal: 'productos', regimenIIBB: 'local', alicuotaIIBB: null, cuotaIIBBMensual: null, facturacionPrevia: [] };
+  }
+
+  function normalizeSocio(p) { return { ...blankSocio(p.name), ...p }; }
+
+  function setSocio(state, id, patch) {
+    const s = (state.partners || []).find(x => x.id === id);
+    if (!s) return { ok: false, error: 'No encontré ese socio.' };
+    const n = { ...normalizeSocio(s) };
+    if (patch.name != null) { const nm = C.cleanName(patch.name); if (!nm) return { ok: false, error: 'El nombre no puede quedar vacío.' }; n.name = nm; }
+    if ('categoria' in patch) { if (patch.categoria && !ESCALA.some(e => e.categoria === patch.categoria)) return { ok: false, error: 'Categoría desconocida.' }; n.categoria = patch.categoria || null; }
+    if (patch.actividadFiscal) n.actividadFiscal = patch.actividadFiscal === 'servicios' ? 'servicios' : 'productos';
+    if (patch.regimenIIBB) { if (!IIBB[patch.regimenIIBB]) return { ok: false, error: 'Régimen de Ingresos Brutos desconocido.' }; n.regimenIIBB = patch.regimenIIBB; }
+    if ('alicuotaIIBB' in patch) {
+      if (patch.alicuotaIIBB === '' || patch.alicuotaIIBB == null) n.alicuotaIIBB = null;
+      else { const v = Number(String(patch.alicuotaIIBB).replace('%', '').replace(',', '.')); if (!Number.isFinite(v) || v < 0 || v > 20) return { ok: false, error: 'El porcentaje de Ingresos Brutos tiene que estar entre 0 y 20.' }; n.alicuotaIIBB = v / 100; }
+    }
+    if ('cuotaIIBBMensual' in patch) { const v = patch.cuotaIIBBMensual === '' ? null : C.parseMoney(patch.cuotaIIBBMensual); if (patch.cuotaIIBBMensual !== '' && v == null) return { ok: false, error: 'La cuota de Ingresos Brutos no se entiende.' }; n.cuotaIIBBMensual = v; }
+    if ('participacion' in patch) {
+      if (patch.participacion === '' || patch.participacion == null) n.participacion = null;
+      else { const v = Number(String(patch.participacion).replace('%', '').replace(',', '.')); if (!Number.isFinite(v) || v <= 0 || v > 100) return { ok: false, error: 'La participación tiene que estar entre 1 y 100%.' }; n.participacion = v / 100; }
+    }
+    if ('facturacion12m' in patch) {
+      // Como en Rentabilidad Real: se carga el total de los 12 meses y se reparte en partes iguales.
+      if (patch.facturacion12m === '' || patch.facturacion12m == null) n.facturacionPrevia = [];
+      else { const v = C.parseMoney(patch.facturacion12m); if (v == null || v < 0) return { ok: false, error: 'La facturación de 12 meses no se entiende.' }; n.facturacionPrevia = Array(12).fill(C.round2(v / 12)); }
+    }
+    return { ok: true, state: { ...state, partners: state.partners.map(x => x.id === id ? n : x) } };
+  }
+
+  function participationIssue(state) {
+    const ps = state.partners || [];
+    if (ps.length < 2 || ps.every(p => p.participacion == null)) return null;
+    if (ps.some(p => p.participacion == null)) return 'Completá la participación de todos los socios, o dejala vacía en todos.';
+    const sum = Math.round(ps.reduce((t, p) => t + p.participacion, 0) * 1000) / 10;
+    return sum === 100 ? null : 'Las participaciones suman ' + String(sum).replace('.', ',') + '%: tienen que sumar 100%.';
+  }
+
+  function setAccountOwner(state, accountId, socioId) {
+    if (socioId && !(state.partners || []).some(p => p.id === socioId)) return { ok: false, error: 'No encontré ese socio.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === accountId ? { ...a, titularId: socioId || null } : a) } };
+  }
+
+  /* ---------- Lo que entró a nombre de cada socio ---------- */
+  function monthKey(d) { return d.slice(0, 7); }
+  function addMonths(ym, k) { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + k, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+
+  // Socio al que se le cuenta un cobro: solo -> el único socio; con socios -> titular de la cuenta.
+  function socioOfAccount(state, accountId) {
+    const ps = state.partners || [];
+    if (state.business.socios !== 'socios') return ps[0] ? ps[0].id : null;
+    const a = state.accounts.find(x => x.id === accountId);
+    return a && a.titularId ? a.titularId : null;
+  }
+
+  // Facturación de los últimos 12 meses (incluido el mes de "today") por socio, según lo que entró a sus cuentas.
+  function facturacion12m(state, today = C.isoDate(new Date())) {
+    const ps = state.partners || [];
+    const last = monthKey(today), first = addMonths(last, -11);
+    const opening = monthKey(state.openingDate || today);
+    const byS = new Map(ps.map(p => [p.id, 0]));
+    let unassigned = 0;
+    for (const mv of state.movements || []) {
+      if (mv.type !== 'cobro') continue;
+      const m = monthKey(mv.date);
+      if (m < first || m > last) continue;
+      const sid = socioOfAccount(state, mv.accountId);
+      if (sid && byS.has(sid)) byS.set(sid, byS.get(sid) + mv.amount); else unassigned += mv.amount;
+    }
+    // Meses anteriores al arranque que todavía caen en la ventana de 12 meses: se toman de la facturación previa.
+    let prevMonths = 0;
+    for (let k = 0; k < 12; k++) if (addMonths(first, k) < opening) prevMonths++;
+    return {
+      unassigned: C.round2(unassigned),
+      socios: ps.map(p => {
+        const prev = (p.facturacionPrevia || []).slice(-prevMonths);
+        const prevTotal = prevMonths ? prev.reduce((a, b) => a + b, 0) : 0;
+        const missingPrev = prevMonths > 0 && prev.length < prevMonths;
+        const cat = categoria(p.categoria, today);
+        const total = C.round2(byS.get(p.id) + prevTotal);
+        return { socioId: p.id, nombre: p.name, categoria: p.categoria, total, tope: cat ? cat.tope12m : null, usoTope: cat ? total / cat.tope12m : null, completo: !missingPrev };
+      }),
+    };
+  }
+
+  // Mismos avisos que Rentabilidad Real (sencillo y técnico).
+  function alertasMonotributo(state, today = C.isoDate(new Date())) {
+    if (!isMonotributo(state)) return [];
+    const out = [];
+    const esc = escalaVigente(today);
+    const maximo = Math.max(...esc.filas.map(e => e.tope12m));
+    const f = facturacion12m(state, today);
+    for (const s of f.socios) {
+      if (s.tope == null) continue;
+      if (s.total > maximo) out.push({ nivel: 'atencion', codigo: 'monotributo_exclusion', sencillo: s.nombre + ' facturó en 12 meses más que el máximo permitido por el monotributo. Consultá con tu contador.', tecnico: s.nombre + ': facturación 12m ' + C.formatMoney(s.total) + ' supera el tope máximo de la escala (' + C.formatMoney(maximo) + '). Posible exclusión.' });
+      else if (s.total > s.tope) out.push({ nivel: 'atencion', codigo: 'monotributo_recategorizar', sencillo: s.nombre + ' facturó más de lo que permite su categoría ' + s.categoria + '. Le corresponde recategorizarse.', tecnico: s.nombre + ': facturación 12m ' + C.formatMoney(s.total) + ' supera el tope de la categoría ' + s.categoria + ' (' + C.formatMoney(s.tope) + ').' });
+      else if (s.usoTope >= 0.9) out.push({ nivel: 'observacion', codigo: 'monotributo_cerca_tope', sencillo: s.nombre + ' está cerca del límite de su categoría ' + s.categoria + ' (' + Math.round(s.usoTope * 100) + '%).', tecnico: s.nombre + ': uso del tope de categoría ' + s.categoria + ' al ' + (s.usoTope * 100).toFixed(1).replace('.', ',') + '%.' });
+    }
+    if (accountsHaveOwner(state) && f.unassigned > 0) out.push({ nivel: 'observacion', codigo: 'cuentas_sin_titular', sencillo: 'Entraron ' + C.formatMoney(f.unassigned) + ' en cuentas sin socio titular: no se cuentan para el tope de nadie.', tecnico: 'Cobros por ' + C.formatMoney(f.unassigned) + ' en cuentas sin titular: excluidos del cálculo de facturación 12m por socio.' });
+    if (esc.vencida) out.push({ nivel: 'observacion', codigo: 'escala_vencida', sencillo: 'La escala de monotributo cargada ya no está vigente. Hay que actualizarla.', tecnico: 'Escala de monotributo vencida: se usa la última conocida.' });
+    return out;
+  }
+
+  /* ---------- Detalle de impuestos para cargar pagos ---------- */
+  // Botones de "qué impuesto pagaste", según cómo está inscripto (igual criterio que Rentabilidad Real).
+  function taxOptions(state) {
+    const r = regimenDe(state);
+    if (r === 'monotributo') return ['Monotributo', 'Ingresos Brutos'];
+    if (r === 'ri') return ['IVA', 'Ingresos Brutos', 'Ganancias', 'Autónomos', 'Impuesto al cheque'];
+    if (r === 'sociedad') return ['IVA', 'Ingresos Brutos', 'Ganancias', 'Impuesto al cheque'];
+    return ['Monotributo', 'IVA', 'Ingresos Brutos', 'Ganancias', 'Autónomos', 'Impuesto al cheque'];
+  }
+
+  return { REGIMENES, IIBB, ESCALA, ESCALA_FUENTE, regimenDe, usesIva, isMonotributo, accountsHaveOwner, escalaVigente, categoria, cuotaMonotributo,
+    blankSocio, normalizeSocio, setSocio, participationIssue, setAccountOwner, socioOfAccount, facturacion12m, alertasMonotributo, taxOptions };
+});

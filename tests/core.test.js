@@ -30,9 +30,9 @@ test('formatMoney muestra pesos con punto de miles y coma decimal', () => {
 
 test('IVA: el monotributista no discrimina, el responsable inscripto sí', () => {
   assert.deepEqual(C.splitIva(12100, 'monotributo'), { total: 12100, neto: 12100, iva: 0 });
-  assert.deepEqual(C.splitIva(12100, 'responsable_inscripto'), { total: 12100, neto: 10000, iva: 2100 });
+  assert.deepEqual(C.splitIva(12100, 'ri'), { total: 12100, neto: 10000, iva: 2100 });
   assert.deepEqual(C.splitIva(10000, 'sociedad'), { total: 10000, neto: 8264.46, iva: 1735.54 });
-  assert.equal(C.usesIva('exento'), false);
+  assert.equal(C.usesIva('nose'), false);
 });
 
 test('lenguaje sencillo o técnico', () => {
@@ -106,7 +106,9 @@ test('pasos: si no despacha, se saltea envíos; obligatorios antes de terminar',
   s = { ...s, business: { ...s.business, ships: false } };
   assert.ok(!C.stepsFor(s).some(x => x.id === 'envios'));
   assert.equal(C.canFinishSetup(s), false);
-  s = { ...s, business: { name: 'El Baúl', fiscal: 'monotributo', language: 'sencillo', ships: true, logo: null } };
+  s = { ...s, business: { name: 'El Baúl', fiscal: 'monotributo', socios: 'solo', language: 'sencillo', ships: true, logo: null } };
+  assert.equal(C.canFinishSetup(s), false, 'falta el socio');
+  s = { ...s, partners: [{ id: 'p1', name: 'Yo' }] };
   assert.equal(C.canFinishSetup(s), true);
   assert.equal(C.finishSetup(s).state.setupDone, true);
 });
@@ -123,4 +125,9 @@ test('respaldo: ida y vuelta, y rechaza archivos ajenos', () => {
   assert.equal(C.parseBackup('no es json').ok, false);
   assert.equal(C.parseBackup(JSON.stringify({ app: 'cadelo', schema: 99 })).ok, false);
   assert.match(C.backupFileName(s, new Date('2026-12-01T12:00:00')), /^cadelo-respaldo-el-baul-2026-12-01\.json$/);
+  // Respaldo de una versión anterior: se actualizan los códigos
+  const old = C.parseBackup(JSON.stringify({ ...s, setupDone: true, business: { ...s.business, fiscal: 'responsable_inscripto' }, partners: [] }));
+  assert.equal(old.state.business.fiscal, 'ri');
+  assert.equal(old.state.business.socios, 'solo');
+  assert.equal(old.state.partners.length, 1);
 });

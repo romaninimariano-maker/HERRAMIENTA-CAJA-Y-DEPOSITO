@@ -7,6 +7,7 @@
   const R = window.CadeloRemitos;
   const X = window.CadeloCaja;
   const D = window.CadeloDeposito;
+  const F = window.CadeloFiscal;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -136,16 +137,56 @@
     fiscal() {
       const cur = state.business.fiscal;
       const info = {
-        monotributo: 'No discriminás IVA. Los importes se toman tal cual.',
-        responsable_inscripto: 'Se guarda el importe sin IVA y el IVA por separado.',
-        sociedad: 'Igual que responsable inscripto: neto e IVA por separado.',
-        exento: 'No discriminás IVA.',
+        monotributo: 'Cargás categoría e Ingresos Brutos de cada uno. Cadelo te avisa si te acercás al tope de la categoría.',
+        ri: 'Las cuentas son de la empresa. En cada remito se separa el IVA.',
+        sociedad: 'Las cuentas son de la empresa. En cada remito se separa el IVA.',
+        nose: 'No pasa nada: lo completás después en Configuración.',
       };
       return h('div', { class: 'stack' },
-        h('div', { class: 'choice-grid' }, Object.entries(C.FISCAL).map(([k, v]) =>
-          h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === k), onclick: () => set({ ...state, business: { ...state.business, fiscal: k } }) },
-            h('strong', null, v.label), h('span', null, info[k])))),
-        h('p', { class: 'muted small' }, 'Es informativo y define cómo se trata el IVA. Lo podés cambiar después en Configuración.'));
+        h('div', { class: 'choice-grid' }, Object.entries(F.REGIMENES).map(([k, v]) =>
+          h('button', { type: 'button', class: 'choice', id: 'reg-' + k, 'aria-pressed': String(cur === k), onclick: () => set({ ...state, business: { ...state.business, fiscal: k } }) },
+            h('strong', null, v.label), h('span', null, v.hint)))),
+        cur ? h('div', { class: 'msg info' }, info[cur]) : null,
+        h('p', { class: 'muted small' }, 'Son las mismas opciones que Rentabilidad Real. Cadelo no liquida impuestos: registra lo que pagás y te avisa de los topes. Verificalo siempre con tu contador.'));
+    },
+    socios() {
+      const b = state.business;
+      const mono = b.fiscal === 'monotributo';
+      const choose = mode => {
+        let ps = (state.partners || []).map(F.normalizeSocio);
+        if (mode === 'solo') ps = ps.length ? [ps[0]] : [F.blankSocio(b.name ? 'Yo' : 'Yo')];
+        if (mode === 'socios') while (ps.length < 2) ps.push(F.blankSocio('Socio ' + (ps.length + 1)));
+        set({ ...state, partners: ps, business: { ...b, socios: mode }, accounts: mode === 'solo' ? state.accounts.map(a => ({ ...a, titularId: null })) : state.accounts });
+      };
+      const up = (id, patch) => apply(F.setSocio(state, id, patch));
+      const issue = b.socios === 'socios' ? F.participationIssue(state) : null;
+      const socioCard = (p, i) => {
+        const cuota = mono ? F.cuotaMonotributo(p, C.isoDate(new Date())) : null;
+        return h('div', { class: 'card flat', style: 'background:var(--surface-2)' },
+          h('div', { class: 'grid2' },
+            h('label', { class: 'field', for: 'soc-name-' + i }, b.socios === 'solo' ? 'Tu nombre' : 'Nombre', h('input', { id: 'soc-name-' + i, type: 'text', value: p.name, onchange: e => up(p.id, { name: e.target.value }) })),
+            b.socios === 'socios' ? h('label', { class: 'field', for: 'soc-part-' + i }, 'Participación (%)', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'soc-part-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: p.participacion == null ? '' : String(Math.round(p.participacion * 1000) / 10).replace('.', ','), onchange: e => up(p.id, { participacion: e.target.value }) })) : null),
+          mono ? [
+            h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Categoría de monotributo'),
+              h('div', { class: 'chips' }, F.ESCALA.map(e => h('button', { type: 'button', id: 'soc-cat-' + i + '-' + e.categoria, class: 'chip toggle', 'aria-pressed': String(p.categoria === e.categoria), onclick: () => up(p.id, { categoria: e.categoria }) }, e.categoria)),
+                h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!p.categoria), onclick: () => up(p.id, { categoria: null }) }, 'No sé'))),
+            h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Actividad'),
+              h('div', { class: 'chips' }, [['productos', 'Venta de productos'], ['servicios', 'Servicios']].map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(p.actividadFiscal === k), onclick: () => up(p.id, { actividadFiscal: k }) }, l)))),
+            cuota != null ? h('p', { class: 'small' }, 'Cuota mensual de la categoría ' + p.categoria + ': ', h('strong', null, C.formatMoney(cuota)), h('span', { class: 'muted' }, ' · tope de 12 meses: ' + C.formatMoney(F.categoria(p.categoria, C.isoDate(new Date())).tope12m))) : null,
+            h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Ingresos Brutos'),
+              h('div', { class: 'chips' }, Object.entries(F.IIBB).map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(p.regimenIIBB === k), onclick: () => up(p.id, { regimenIIBB: k }) }, l))),
+              p.regimenIIBB === 'local' || p.regimenIIBB === 'convenio' ? h('label', { class: 'field', for: 'soc-iibb-' + i, style: 'max-width:240px' }, 'Porcentaje (%)', h('span', { class: 'hint' }, 'Ej.: 3 para un 3% de lo que vende'), h('input', { id: 'soc-iibb-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: p.alicuotaIIBB == null ? '' : String(Math.round(p.alicuotaIIBB * 10000) / 100).replace('.', ','), onchange: e => up(p.id, { alicuotaIIBB: e.target.value }) }))
+                : p.regimenIIBB === 'fijo' || p.regimenIIBB === 'unificado' ? h('label', { class: 'field', for: 'soc-iibbc-' + i, style: 'max-width:240px' }, 'Cuota mensual', h('input', { id: 'soc-iibbc-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: p.cuotaIIBBMensual == null ? '' : C.formatMoney(p.cuotaIIBBMensual).replace('$ ', ''), onchange: e => up(p.id, { cuotaIIBBMensual: e.target.value }) })) : null)] : null,
+          b.socios === 'socios' && state.partners.length > 2 ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'icon danger', onclick: () => set({ ...state, partners: state.partners.filter(x => x.id !== p.id), accounts: state.accounts.map(a => a.titularId === p.id ? { ...a, titularId: null } : a) }) }, 'Quitar socio')) : null);
+      };
+      return h('div', { class: 'stack' },
+        h('div', { class: 'choice-grid' },
+          h('button', { type: 'button', class: 'choice', id: 'soc-solo', 'aria-pressed': String(b.socios === 'solo'), onclick: () => choose('solo') }, h('strong', null, 'Solo yo'), h('span', null, 'El negocio es de una sola persona.')),
+          h('button', { type: 'button', class: 'choice', id: 'soc-socios', 'aria-pressed': String(b.socios === 'socios'), onclick: () => choose('socios') }, h('strong', null, 'Con socios'), h('span', null, 'Hasta 4 personas.'))),
+        b.socios ? (state.partners || []).map(socioCard) : null,
+        b.socios === 'socios' && state.partners.length < 4 ? h('div', { class: 'row' }, h('button', { type: 'button', id: 'soc-add', onclick: () => set({ ...state, partners: [...state.partners, F.blankSocio('Socio ' + (state.partners.length + 1))] }) }, '+ Agregar socio')) : null,
+        issue ? h('div', { class: 'msg warn' }, issue) : null,
+        mono ? h('p', { class: 'muted small' }, 'Escala de monotributo: ' + F.ESCALA_FUENTE + '. Igual que en Rentabilidad Real.') : null);
     },
     lenguaje() {
       const cur = state.business.language;
@@ -183,7 +224,8 @@
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', null, 'Tipo'), h('th', { class: 'r' }, ''))),
           h('tbody', null, state.accounts.map(a => h('tr', null,
             h('td', null, h('strong', null, a.name)),
-            h('td', { class: 'muted' }, C.ACCOUNT_TYPES[a.type] ? C.ACCOUNT_TYPES[a.type].label : a.type),
+            h('td', { class: 'muted' }, C.ACCOUNT_TYPES[a.type] ? C.ACCOUNT_TYPES[a.type].label : a.type,
+              F.accountsHaveOwner(state) ? h('div', { class: 'chips', style: 'margin-top:6px' }, h('span', { class: 'small', style: 'align-self:center' }, 'A nombre de:'), state.partners.map(p => h('button', { type: 'button', id: 'own-' + a.id + '-' + p.id, class: 'chip toggle', 'aria-pressed': String(a.titularId === p.id), onclick: () => apply(F.setAccountOwner(state, a.id, a.titularId === p.id ? null : p.id)) }, p.name))) : null),
             h('td', { class: 'r' }, a.fixed ? h('span', { class: 'tag' }, 'Fija') :
               h('button', { type: 'button', class: 'icon danger', 'aria-label': 'Quitar ' + a.name, onclick: () => apply(C.removeAccount(state, a.id)) }, 'Quitar'))))))),
         h('div', { class: 'stack' },
@@ -193,7 +235,8 @@
             h('input', { id: 'acc-name', type: 'text', placeholder: C.ACCOUNT_TYPES[pendingAcctType].hint.startsWith('Mercado') ? 'Por ejemplo: Mercado Pago' : 'Por ejemplo: Banco Galicia, Cuenta de Dami…', 'aria-label': 'Nombre de la cuenta',
               onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); add(); } } }),
             h('button', { type: 'button', class: 'primary', onclick: add }, 'Agregar'))),
-        h('p', { class: 'muted small' }, 'Ponele el nombre que quieras: el del banco, el de la persona, el que te sirva. Efectivo viene siempre.'));
+        F.accountsHaveOwner(state) ? h('div', { class: 'msg info' }, 'Como cada socio factura con su monotributo, elegí a nombre de quién está cada cuenta. Lo que entra ahí se suma a lo facturado por ese socio, para controlar el tope de su categoría.') : (state.business.fiscal === 'ri' || state.business.fiscal === 'sociedad') ? h('p', { class: 'muted small' }, 'Son las cuentas de la empresa: no hace falta decir a nombre de quién están.') : null,
+        h('p', { class: 'muted small' }, 'Ponele el nombre que quieras: el del banco, el de la billetera, el que te sirva. Efectivo viene siempre.'));
     },
     saldos() {
       const rows = state.accounts.map(a => h('tr', null,
@@ -209,12 +252,16 @@
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, t('openingBalance')))),
           h('tbody', null, rows),
           h('tfoot', null, h('tr', null, h('td', null, 'Total'), h('td', { class: 'r' }, h('span', { class: 'amount' }, C.formatMoney(C.totalOpening(state)))))))),
-        h('p', { class: 'muted small' }, 'Se carga una sola vez. Después cada mes arranca con lo que quedó del anterior. Podés escribir 150.000, 150000 o 150 mil.'));
+        h('p', { class: 'muted small' }, 'Se carga una sola vez. Después cada mes arranca con lo que quedó del anterior. Podés escribir 150.000, 150000 o 150 mil.'),
+        state.business.fiscal === 'monotributo' ? h('div', { class: 'stack' }, h('strong', null, 'Lo facturado en los últimos 12 meses (opcional)'),
+          h('p', { class: 'muted small' }, 'Sirve para que el aviso de tope de monotributo funcione desde el primer día. Si no lo sabés, dejalo vacío: el aviso te va a decir que todavía está incompleto.'),
+          h('div', { class: 'grid2' }, state.partners.map((p, i) => h('label', { class: 'field', for: 'fac-' + i }, p.name + ': facturó en 12 meses',
+            h('input', { id: 'fac-' + i, type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: (p.facturacionPrevia || []).length ? C.formatMoney(p.facturacionPrevia.reduce((a, x) => a + x, 0)).replace('$ ', '') : '', onchange: e => apply(F.setSocio(state, p.id, { facturacion12m: e.target.value })) }))))) : null);
     },
     equipo() {
       return h('div', { class: 'stack' },
         listEditor('people', 'Personas que trabajan', 'Por ejemplo: Damián, Lalo', 'Preparan pedidos, controlan, cobran.'),
-        listEditor('partners', 'Socios', 'Por ejemplo: Mariano, Carolina', 'Para registrar retiros y aportes de cada socio.'));
+        h('p', { class: 'muted small' }, 'Los socios se cargan en el paso «Solo o con socios».'));
     },
     envios() {
       return h('div', { class: 'stack' },
@@ -280,7 +327,8 @@
 
   const LEADS = {
     negocio: 'Empecemos por lo básico. Con el nombre alcanza; el logo lo podés subir ahora o después.',
-    fiscal: '¿Cómo está inscripto tu negocio en ARCA? Define si se separa el IVA.',
+    fiscal: '¿Cómo está inscripto tu negocio?',
+    socios: '¿Trabajás solo o con socios?',
     lenguaje: '¿Cómo preferís que te hable Cadelo?',
     despacho: '¿Preparás pedidos para entregar después, o vendés y entregás en el momento?',
     cuentas: 'Cargá todas las cuentas donde entra o sale plata. Efectivo ya está.',
@@ -450,6 +498,7 @@
       state.business.ships !== false && D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
       state.business.ships !== false && (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
+      ...F.alertasMonotributo(state, td).map(a => [a.nivel === 'atencion' ? 'warn' : 'info', state.business.language === 'tecnico' ? a.tecnico : a.sencillo, '#caja', () => { cajaUI = { tab: 'impuestos' }; }]),
     ].filter(Boolean);
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' },
@@ -882,7 +931,7 @@
     let x = pad;
     if (b.logo) { try { const im = await loadImage(b.logo); const s = 110 / Math.max(im.width, im.height); g.drawImage(im, x, y, im.width * s, im.height * s); x += im.width * s + 28; } catch (e) { /* sin logo */ } }
     g.fillStyle = '#142624'; g.font = F('700', 44); g.fillText(b.name || 'Mi negocio', x, y + 50);
-    g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText(C.FISCAL[b.fiscal] ? C.FISCAL[b.fiscal].label : '', x, y + 88);
+    g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText(C.FISCAL[b.fiscal] && b.fiscal !== 'nose' ? C.FISCAL[b.fiscal].label : '', x, y + 88);
     g.textAlign = 'right'; g.fillStyle = '#0d7468'; g.font = F('800', 30); g.fillText('REMITO', W - pad, y + 30);
     g.fillStyle = '#142624'; g.font = M('600', 28); g.fillText(r.number, W - pad, y + 70);
     g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText('Fecha: ' + fmtDate(r.date), W - pad, y + 106);
@@ -1034,13 +1083,13 @@
   }
 
   function cajaTabs() {
-    const tabs = [['resumen', 'Resumen'], ['cobrar', 'Cobrar'], ['movimiento', 'Gasto u otro movimiento'], ['movimientos', 'Movimientos'], ['deudores', t('receivables')], ['arqueo', 'Arqueo y cierre']];
+    const tabs = [['resumen', 'Resumen'], ['cobrar', 'Cobrar'], ['movimiento', 'Gasto u otro movimiento'], ['movimientos', 'Movimientos'], ['deudores', t('receivables')], ['impuestos', 'Impuestos'], ['arqueo', 'Arqueo y cierre']];
     return h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) =>
       h('button', { type: 'button', role: 'tab', id: 'tab-' + k, 'aria-selected': String(cajaUI.tab === k), onclick: () => { cajaUI = { tab: k }; flash = null; confirming = null; if (k === 'cobrar' && !cobroForm) cobroForm = newCobro(); if (k === 'movimiento' && !movForm) movForm = newMov(); render(); } }, l)));
   }
 
   function viewCaja() {
-    const body = { resumen: cajaResumen, cobrar: cajaCobrar, movimiento: cajaMovimiento, movimientos: cajaMovimientos, deudores: cajaDeudores, arqueo: cajaArqueo }[cajaUI.tab] || cajaResumen;
+    const body = { resumen: cajaResumen, cobrar: cajaCobrar, movimiento: cajaMovimiento, movimientos: cajaMovimientos, deudores: cajaDeudores, impuestos: cajaImpuestos, arqueo: cajaArqueo }[cajaUI.tab] || cajaResumen;
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Caja'), h('h1', null, t('cashflow'))),
         state.closedUntil ? h('span', { class: 'pill pill-warn' }, 'Cerrado hasta el ' + fmtDate(state.closedUntil)) : null),
@@ -1180,6 +1229,8 @@
         h('div', { class: 'chips' }, Object.entries(X.FAMILIES).filter(([k]) => k !== 'compra').map(([k, v]) => h('button', { type: 'button', id: 'fam-' + k, class: 'chip toggle', 'aria-pressed': String(f.family === k), onclick: () => { f.family = k; render(); } }, v.label))),
         f.family === 'sueldos' ? pick(state.people, f.personId, x => { f.personId = x.id; f.detail = (f.detail || 'Sueldo') ; f.detail = 'Sueldo ' + x.name; render(); }, 'Cargá las personas que trabajan en Configuración.') : null,
         f.family === 'envios' && state.shipping.length ? pick(state.shipping, null, x => { f.detail = x.name; render(); }, '') : null,
+        f.family === 'impuestos' ? h('div', { class: 'chips' }, [...F.taxOptions(state), 'SIRCREB (retención del banco)'].map(x => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(f.detail === x), onclick: () => { f.detail = x; render(); } }, x))) : null,
+        f.family === 'impuestos' && f.detail && f.detail.startsWith('SIRCREB') ? h('p', { class: 'small muted' }, 'El SIRCREB no es un gasto: es un pago a cuenta del Ingresos Brutos del titular de la cuenta.') : null,
         h('label', { class: 'field', for: 'mov-detail' }, 'Detalle', h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: { fijos: 'Alquiler, luz, internet…', variables: 'Taxi, papelería, comida…', sueldos: 'Sueldo, adelanto…', envios: 'Moto, correo…', impuestos: 'Monotributo, IIBB…' }[f.family], oninput: e => { f.detail = e.target.value; } }))) : null,
       (f.kind === 'retiro' || f.kind === 'aporte') ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Socio'), pick(state.partners, f.partnerId, x => { f.partnerId = x.id; render(); }, 'Cargá los socios en Configuración → Quiénes trabajan.')) : null,
       h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, f.kind === 'transferencia' ? 'Sale de' : f.kind === 'aporte' ? '¿A qué cuenta entra?' : '¿De qué cuenta sale?'), accountChips(f.accountId, id => { f.accountId = id; render(); }, 'mov-acc')),
@@ -1250,6 +1301,34 @@
         cr.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
           h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'A favor'))),
           h('tbody', null, cr.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId) }, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.credit))); })))) : h('p', { class: 'muted' }, 'Ninguna clienta tiene saldo a favor.')));
+  }
+
+  /* ----- Impuestos ----- */
+  function cajaImpuestos() {
+    const td = today();
+    const reg = state.business.fiscal;
+    const [f, to] = periodRange(period);
+    const paid = {};
+    for (const m of state.movements || []) if (m.type === 'egreso' && m.family === 'impuestos' && m.date >= f && m.date <= to) paid[m.detail] = C.round2((paid[m.detail] || 0) + m.amount);
+    const ivaVentas = C.round2(state.remitos.filter(r => r.status === 'vigente' && r.date >= f && r.date <= to).reduce((t2, r) => t2 + (r.iva || 0), 0));
+    const fac = reg === 'monotributo' ? F.facturacion12m(state, td) : null;
+    const al = F.alertasMonotributo(state, td);
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('div', { class: 'msg info' }, 'Cadelo no liquida impuestos: registra lo que pagaste y te avisa de los topes. Los cálculos de impuestos a pagar están en Rentabilidad Real. Verificá siempre con tu contador.'),
+      al.map(a => h('div', { class: 'msg ' + (a.nivel === 'atencion' ? 'warn' : 'info') }, state.business.language === 'tecnico' ? a.tecnico : a.sencillo)),
+      fac ? h('section', { class: 'card' }, h('h3', null, 'Tope de monotributo: últimos 12 meses'),
+        h('p', { class: 'muted small' }, state.business.socios === 'socios' ? 'Lo que entró a las cuentas de cada socio, más lo que facturó antes de empezar a usar Cadelo.' : 'Todo lo que entró a tus cuentas, más lo que facturaste antes de empezar a usar Cadelo.'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Socio'), h('th', null, 'Categoría'), h('th', { class: 'r' }, 'Cuota'), h('th', { class: 'r' }, 'Facturado 12 meses'), h('th', { class: 'r' }, 'Tope'), h('th', { class: 'r' }, 'Uso'))),
+          h('tbody', null, fac.socios.map(x => { const p = state.partners.find(y => y.id === x.socioId); const cuota = p ? F.cuotaMonotributo(p, td) : null;
+            return h('tr', null, h('td', null, x.nombre, x.completo ? null : h('div', { class: 'small muted' }, 'Falta lo facturado antes de empezar')), h('td', null, x.categoria || h('span', { class: 'muted' }, 'Sin cargar')),
+              h('td', { class: 'r' }, cuota == null ? '—' : money(cuota)), h('td', { class: 'r' }, money(x.total)), h('td', { class: 'r' }, x.tope == null ? '—' : money(x.tope)),
+              h('td', { class: 'r' }, x.usoTope == null ? '—' : h('span', { class: 'pill ' + (x.usoTope > 1 ? 'pill-bad' : x.usoTope >= 0.9 ? 'pill-warn' : 'pill-ok') }, Math.round(x.usoTope * 100) + '%'))); })))),
+        fac.unassigned ? h('p', { class: 'small muted' }, C.formatMoney(fac.unassigned) + ' entraron a cuentas sin socio titular y no se cuentan. Asignalas en Configuración → Dónde tenés la plata.') : null,
+        h('p', { class: 'small muted' }, 'Escala: ' + F.ESCALA_FUENTE + '.')) : null,
+      h('section', { class: 'card' }, h('h3', null, 'Impuestos pagados en el período'), periodPicker(render),
+        Object.keys(paid).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(paid).map(([k, v]) => h('tr', null, h('td', null, k), h('td', { class: 'r' }, money(v)))))) : h('p', { class: 'muted small' }, 'No cargaste pagos de impuestos en el período. Se cargan en «Gasto u otro movimiento» → Pago de gastos → Impuestos.'),
+        F.usesIva(state) ? h('p', { class: 'small' }, 'IVA incluido en las ventas del período (remitos): ', h('strong', null, money(ivaVentas)), h('span', { class: 'muted' }, '. Es de referencia: el saldo de IVA lo calcula Rentabilidad Real o tu contador.')) : null));
   }
 
   /* ----- Arqueo y cierre ----- */

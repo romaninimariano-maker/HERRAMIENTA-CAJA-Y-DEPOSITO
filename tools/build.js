@@ -5,6 +5,7 @@ const r = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const html = r('src/index.html')
   .replace('/*STYLES*/', () => r('src/ui/styles.css'))
   .replace('/*CORE*/', () => r('src/logic/core.js'))
+  .replace('/*FISCAL*/', () => r('src/logic/fiscal.js'))
   .replace('/*TABULAR*/', () => r('src/logic/tabular.js'))
   .replace('/*CLIENTS*/', () => r('src/logic/clients.js'))
   .replace('/*REMITOS*/', () => r('src/logic/remitos.js'))

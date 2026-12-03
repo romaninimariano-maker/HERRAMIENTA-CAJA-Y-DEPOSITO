@@ -65,10 +65,11 @@
   /* ---------- IVA según condición fiscal ---------- */
 
   const FISCAL = {
+    // Mismos códigos que Rentabilidad Real.
     monotributo: { label: 'Monotributo', usesIva: false },
-    responsable_inscripto: { label: 'Responsable inscripto', usesIva: true },
+    ri: { label: 'Responsable Inscripto', usesIva: true },
     sociedad: { label: 'Sociedad (SRL, SA, SAS)', usesIva: true },
-    exento: { label: 'Exento de IVA', usesIva: false },
+    nose: { label: 'No sé', usesIva: false },
   };
 
   function usesIva(fiscal) { return !!(FISCAL[fiscal] && FISCAL[fiscal].usesIva); }
@@ -139,7 +140,7 @@
       createdAt: today,
       setupDone: false,
       setupStep: 0,
-      business: { name: '', logo: null, fiscal: null, language: null, ships: null },
+      business: { name: '', logo: null, fiscal: null, socios: null, language: null, ships: null },
       accounts: [{ id: 'acc_efectivo', type: 'efectivo', name: 'Efectivo', fixed: true, opening: null }],
       people: [],
       partners: [],
@@ -264,7 +265,8 @@
   // De menos a más: lo imprescindible primero; lo opcional se puede saltear.
   const STEPS = [
     { id: 'negocio', title: 'Tu negocio', required: true },
-    { id: 'fiscal', title: 'Condición fiscal', required: true },
+    { id: 'fiscal', title: 'Cómo está inscripto', required: true },
+    { id: 'socios', title: 'Solo o con socios', required: true },
     { id: 'lenguaje', title: 'Cómo te hablamos', required: true },
     { id: 'despacho', title: 'Cómo entregás', required: true },
     { id: 'cuentas', title: 'Dónde tenés la plata', required: true },
@@ -287,6 +289,7 @@
       case 'fiscal': return !!FISCAL[b.fiscal];
       case 'lenguaje': return b.language === 'sencillo' || b.language === 'tecnico';
       case 'despacho': return b.ships === true || b.ships === false;
+      case 'socios': return b.socios === 'solo' ? (state.partners || []).length >= 1 : b.socios === 'socios' ? (state.partners || []).length >= 2 : false;
       case 'cuentas': return state.accounts.length >= 1;
       default: return true;
     }
@@ -314,6 +317,13 @@
     if (typeof data.schema !== 'number' || data.schema > SCHEMA_VERSION) return { ok: false, error: 'El respaldo es de una versión más nueva de Cadelo.' };
     const base = emptyState(data.createdAt);
     const merged = { ...base, ...data, business: { ...base.business, ...data.business }, alerts: { ...base.alerts, ...data.alerts }, remitoNumbering: { ...base.remitoNumbering, ...data.remitoNumbering }, ui: { ...base.ui, ...data.ui }, policy: { ...base.policy, ...data.policy } };
+    // Versiones anteriores: códigos de condición fiscal y socios.
+    const oldFiscal = { responsable_inscripto: 'ri', exento: 'nose' };
+    if (oldFiscal[merged.business.fiscal]) merged.business.fiscal = oldFiscal[merged.business.fiscal];
+    if (!merged.business.socios && merged.setupDone) {
+      merged.business.socios = (merged.partners || []).length >= 2 ? 'socios' : 'solo';
+      if (!(merged.partners || []).length) merged.partners = [{ id: uid('soc'), name: 'Yo' }];
+    }
     if (!Array.isArray(merged.accounts) || !merged.accounts.some(a => a.type === 'efectivo')) {
       merged.accounts = [base.accounts[0], ...(Array.isArray(merged.accounts) ? merged.accounts : [])];
     }
