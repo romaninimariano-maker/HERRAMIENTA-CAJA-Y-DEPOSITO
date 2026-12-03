@@ -93,3 +93,26 @@ test('sin alertas de monotributo para Responsable Inscripto o Sociedad; botones 
   assert.ok(F.taxOptions(base('ri', 'solo')).includes('Autónomos'));
   assert.ok(!F.taxOptions(base('sociedad', 'socios')).includes('Autónomos'));
 });
+
+test('tablas fiscales: una actualización con fecha de corte no cambia el pasado', () => {
+  let s = base('monotributo', 'solo');
+  s = F.setSocio(s, s.partners[0].id, { categoria: 'A' }).state;
+  const p = () => s.partners[0];
+  assert.equal(F.cuotaMonotributo(p(), '2026-12-01', s), 49527.18);
+  const nueva = F.ESCALA.map(r => ({ categoria: r.categoria, tope12m: r.tope12m * 1.2, cuotaServicios: r.cuotaServicios * 1.2, cuotaProductos: r.cuotaProductos * 1.2 }));
+  assert.match(F.validateUpdate({ vigenteDesde: '2027-02-01', fuente: 'ARCA' }), /no trae valores/);
+  assert.match(F.validateUpdate({ vigenteDesde: '2027-02-01', fuente: 'ARCA', monotributo: nueva.slice(1) }), /A a K/);
+  const r = F.applyTablesUpdate(s, { version: '2027-02', vigenteDesde: '2027-02-01', fuente: 'ARCA, consultado el 25/01/2027', monotributo: nueva });
+  assert.ok(r.ok, r.error);
+  s = r.state;
+  assert.equal(F.cuotaMonotributo(p(), '2026-12-01', s), 49527.18, 'diciembre sigue con la escala vieja');
+  assert.equal(F.cuotaMonotributo(p(), '2027-01-31', s), 49527.18);
+  assert.equal(Math.round(F.cuotaMonotributo(p(), '2027-02-15', s)), Math.round(49527.18 * 1.2), 'desde febrero, la nueva');
+  assert.equal(F.tablesStatus(s, '2027-03-01').vigenteHasta, null);
+  assert.equal(F.tablesStatus(s, '2027-03-01').vencida, false);
+  // Sin actualizar: la escala por defecto vence el 31/01/2027
+  const st = F.tablesStatus(base('monotributo', 'solo'), '2027-02-10');
+  assert.equal(st.vencida, true);
+  assert.equal(F.tablesStatus(base('monotributo', 'solo'), '2027-01-10').porVencer, true);
+  assert.ok(s.log.some(x => x.what.includes('rigen desde 2027-02-01')));
+});

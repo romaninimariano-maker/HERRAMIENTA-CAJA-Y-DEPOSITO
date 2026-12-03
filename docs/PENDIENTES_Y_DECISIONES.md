@@ -25,7 +25,8 @@ _Última actualización: 1/12/2026_
    - Una sola fuente de datos para las dos herramientas, así no hay que actualizarlas por separado.
    - Aviso a los usuarios cuando cambian los valores, y aviso interno si una tabla vence sin actualizarse (hoy la escala vence el 31/01/2027).
    - Para la versión en línea: necesita servidor (no se puede hacer desde la demo). Definir si se revisa ARCA automáticamente o si se carga a mano con aviso; ARCA no ofrece estos valores de forma oficial para sistemas, así que habría que leer sus páginas y validar cada cambio antes de aplicarlo.
-   - Anotarlo también en los pendientes de Rentabilidad Real (desde su propia conversación).
+   - **Ya anotado en los pendientes de Rentabilidad Real** (03/12/2026).
+   - **Preparado en Cadelo:** las tablas (monotributo y autónomos) tienen fecha de vigencia y aceptan un "paquete de actualización" que se valida y se agrega con su fecha de corte, sin cambiar los cálculos de fechas anteriores (`src/logic/fiscal.js`: `applyTablesUpdate`, `tablesStatus`). Falta el servidor que revise ARCA y mande ese paquete.
 
 1. **Estructura comercial:** ¿dos productos (Rentabilidad Real + Caja, Depósito y Logística) más un combo, o un solo sistema con módulos? Ver `docs/comercial/Estrategia_comercial_y_precios.docx`.
 2. **Rentabilidad Real:** ¿pago único ($59.900 propuesto) o suscripción baja ($9.900 por mes)?

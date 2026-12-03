@@ -161,7 +161,7 @@
       const up = (id, patch) => apply(F.setSocio(state, id, patch));
       const issue = b.socios === 'socios' ? F.participationIssue(state) : null;
       const socioCard = (p, i) => {
-        const cuota = mono ? F.cuotaMonotributo(p, C.isoDate(new Date())) : null;
+        const cuota = mono ? F.cuotaMonotributo(p, C.isoDate(new Date()), state) : null;
         return h('div', { class: 'card flat', style: 'background:var(--surface-2)' },
           h('div', { class: 'grid2' },
             h('label', { class: 'field', for: 'soc-name-' + i }, b.socios === 'solo' ? 'Tu nombre' : 'Nombre', h('input', { id: 'soc-name-' + i, type: 'text', value: p.name, onchange: e => up(p.id, { name: e.target.value }) })),
@@ -172,7 +172,7 @@
                 h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!p.categoria), onclick: () => up(p.id, { categoria: null }) }, 'No sé'))),
             h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Actividad'),
               h('div', { class: 'chips' }, [['productos', 'Venta de productos'], ['servicios', 'Servicios']].map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(p.actividadFiscal === k), onclick: () => up(p.id, { actividadFiscal: k }) }, l)))),
-            cuota != null ? h('p', { class: 'small' }, 'Cuota mensual de la categoría ' + p.categoria + ': ', h('strong', null, C.formatMoney(cuota)), h('span', { class: 'muted' }, ' · tope de 12 meses: ' + C.formatMoney(F.categoria(p.categoria, C.isoDate(new Date())).tope12m))) : null,
+            cuota != null ? h('p', { class: 'small' }, 'Cuota mensual de la categoría ' + p.categoria + ': ', h('strong', null, C.formatMoney(cuota)), h('span', { class: 'muted' }, ' · tope de 12 meses: ' + C.formatMoney(F.categoria(p.categoria, C.isoDate(new Date()), state).tope12m))) : null,
             h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Ingresos Brutos'),
               h('div', { class: 'chips' }, Object.entries(F.IIBB).map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(p.regimenIIBB === k), onclick: () => up(p.id, { regimenIIBB: k }) }, l))),
               p.regimenIIBB === 'local' || p.regimenIIBB === 'convenio' ? h('label', { class: 'field', for: 'soc-iibb-' + i, style: 'max-width:240px' }, 'Porcentaje (%)', h('span', { class: 'hint' }, 'Ej.: 3 para un 3% de lo que vende'), h('input', { id: 'soc-iibb-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: p.alicuotaIIBB == null ? '' : String(Math.round(p.alicuotaIIBB * 10000) / 100).replace('.', ','), onchange: e => up(p.id, { alicuotaIIBB: e.target.value }) }))
@@ -186,7 +186,7 @@
         b.socios ? (state.partners || []).map(socioCard) : null,
         b.socios === 'socios' && state.partners.length < 4 ? h('div', { class: 'row' }, h('button', { type: 'button', id: 'soc-add', onclick: () => set({ ...state, partners: [...state.partners, F.blankSocio('Socio ' + (state.partners.length + 1))] }) }, '+ Agregar socio')) : null,
         issue ? h('div', { class: 'msg warn' }, issue) : null,
-        mono ? h('p', { class: 'muted small' }, 'Escala de monotributo: ' + F.ESCALA_FUENTE + '. Igual que en Rentabilidad Real.') : null);
+        mono ? h('p', { class: 'muted small' }, 'Escala de monotributo: ' + F.tablesOf(state).fuente + '. Igual que en Rentabilidad Real. En la versión en línea se actualiza sola.') : null);
     },
     lenguaje() {
       const cur = state.business.language;
@@ -1320,12 +1320,12 @@
         h('p', { class: 'muted small' }, state.business.socios === 'socios' ? 'Lo que entró a las cuentas de cada socio, más lo que facturó antes de empezar a usar Cadelo.' : 'Todo lo que entró a tus cuentas, más lo que facturaste antes de empezar a usar Cadelo.'),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Socio'), h('th', null, 'Categoría'), h('th', { class: 'r' }, 'Cuota'), h('th', { class: 'r' }, 'Facturado 12 meses'), h('th', { class: 'r' }, 'Tope'), h('th', { class: 'r' }, 'Uso'))),
-          h('tbody', null, fac.socios.map(x => { const p = state.partners.find(y => y.id === x.socioId); const cuota = p ? F.cuotaMonotributo(p, td) : null;
+          h('tbody', null, fac.socios.map(x => { const p = state.partners.find(y => y.id === x.socioId); const cuota = p ? F.cuotaMonotributo(p, td, state) : null;
             return h('tr', null, h('td', null, x.nombre, x.completo ? null : h('div', { class: 'small muted' }, 'Falta lo facturado antes de empezar')), h('td', null, x.categoria || h('span', { class: 'muted' }, 'Sin cargar')),
               h('td', { class: 'r' }, cuota == null ? '—' : money(cuota)), h('td', { class: 'r' }, money(x.total)), h('td', { class: 'r' }, x.tope == null ? '—' : money(x.tope)),
               h('td', { class: 'r' }, x.usoTope == null ? '—' : h('span', { class: 'pill ' + (x.usoTope > 1 ? 'pill-bad' : x.usoTope >= 0.9 ? 'pill-warn' : 'pill-ok') }, Math.round(x.usoTope * 100) + '%'))); })))),
         fac.unassigned ? h('p', { class: 'small muted' }, C.formatMoney(fac.unassigned) + ' entraron a cuentas sin socio titular y no se cuentan. Asignalas en Configuración → Dónde tenés la plata.') : null,
-        h('p', { class: 'small muted' }, 'Escala: ' + F.ESCALA_FUENTE + '.')) : null,
+        (() => { const ts = F.tablesStatus(state, td); return h('p', { class: 'small muted' }, 'Valores de ARCA: versión ' + ts.version + ' · ' + ts.fuente + (ts.vigenteHasta ? ' · vigentes hasta el ' + fmtDate(ts.vigenteHasta) : '') + '. En la versión en línea se actualizan solos, con su fecha de corte.'); })()) : null,
       h('section', { class: 'card' }, h('h3', null, 'Impuestos pagados en el período'), periodPicker(render),
         Object.keys(paid).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(paid).map(([k, v]) => h('tr', null, h('td', null, k), h('td', { class: 'r' }, money(v)))))) : h('p', { class: 'muted small' }, 'No cargaste pagos de impuestos en el período. Se cargan en «Gasto u otro movimiento» → Pago de gastos → Impuestos.'),
         F.usesIva(state) ? h('p', { class: 'small' }, 'IVA incluido en las ventas del período (remitos): ', h('strong', null, money(ivaVentas)), h('span', { class: 'muted' }, '. Es de referencia: el saldo de IVA lo calcula Rentabilidad Real o tu contador.')) : null));

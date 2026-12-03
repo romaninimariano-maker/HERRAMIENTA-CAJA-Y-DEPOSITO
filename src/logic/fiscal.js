@@ -41,6 +41,63 @@
     ['J', 105012519.2, 1167299.76, 580793.69], ['K', 126610838.75, 1614446.04, 702103.24],
   ].map(([categoria, tope12m, cuotaServicios, cuotaProductos]) => ({ categoria, vigenteDesde: '2026-08-01', vigenteHasta: '2027-01-31', tope12m, cuotaServicios, cuotaProductos }));
 
+  // Autónomos por categoría (copiado de Rentabilidad Real, src/motor/general.ts). A verificar con ARCA.
+  const AUTONOMOS = [['I', 79782.2], ['II', 111693.38], ['III', 159563.0], ['IV', 255300.69], ['V', 351037.07]]
+    .map(([categoria, mensual]) => ({ categoria, mensual, vigenteDesde: '2026-11-15', vigenteHasta: null }));
+
+  /* ---------- Tablas fiscales con vigencia, listas para actualizarse solas ----------
+   * En la versión en línea, el servidor revisa ARCA y manda un "paquete de actualización".
+   * Cadelo lo valida y lo agrega con su fecha de corte: lo anterior sigue calculando con
+   * los valores viejos y lo posterior con los nuevos. Misma estructura que Rentabilidad Real.
+   */
+  const DEFAULT_TABLES = { version: '2026-11-24', fuente: ESCALA_FUENTE, monotributo: ESCALA, autonomos: AUTONOMOS };
+  function tablesOf(state) { return (state && state.fiscalTables) || DEFAULT_TABLES; }
+
+  const isIso = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  function dayBefore(iso) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return C.isoDate(d); }
+
+  // Valida un paquete: { version, fuente, vigenteDesde, monotributo?: [{categoria, tope12m, cuotaServicios, cuotaProductos}], autonomos?: [{categoria, mensual}] }
+  function validateUpdate(u) {
+    if (!u || typeof u !== 'object') return 'El paquete está vacío.';
+    if (!isIso(u.vigenteDesde)) return 'Falta la fecha desde la que rige.';
+    if (!u.fuente) return 'Falta la fuente de los valores.';
+    if (!u.monotributo && !u.autonomos) return 'El paquete no trae valores.';
+    if (u.monotributo) {
+      const cats = u.monotributo.map(r => r.categoria);
+      if (cats.join('') !== 'ABCDEFGHIJK') return 'La escala de monotributo tiene que traer las categorías A a K en orden.';
+      for (const r of u.monotributo) for (const k of ['tope12m', 'cuotaServicios', 'cuotaProductos']) if (!(typeof r[k] === 'number' && r[k] > 0)) return 'Valor inválido en la categoría ' + r.categoria + '.';
+      for (let i = 1; i < u.monotributo.length; i++) if (u.monotributo[i].tope12m <= u.monotributo[i - 1].tope12m) return 'Los topes tienen que ir de menor a mayor.';
+    }
+    if (u.autonomos) for (const r of u.autonomos) if (!r.categoria || !(typeof r.mensual === 'number' && r.mensual > 0)) return 'Valor inválido en autónomos.';
+    return null;
+  }
+
+  function mergeRows(rows, nuevos, desde) {
+    // Cierra lo que seguía vigente en la fecha de corte y agrega lo nuevo; lo que ya existía desde esa misma fecha se reemplaza.
+    const kept = rows.filter(r => r.vigenteDesde < desde).map(r => (r.vigenteHasta === null || r.vigenteHasta >= desde) ? { ...r, vigenteHasta: dayBefore(desde) } : r);
+    return [...kept, ...nuevos.map(r => ({ ...r, vigenteDesde: desde, vigenteHasta: null }))];
+  }
+
+  function applyTablesUpdate(state, u, { now = new Date().toISOString() } = {}) {
+    const err = validateUpdate(u);
+    if (err) return { ok: false, error: err };
+    const cur = tablesOf(state);
+    const next = {
+      version: u.version || u.vigenteDesde, fuente: u.fuente,
+      monotributo: u.monotributo ? mergeRows(cur.monotributo, u.monotributo, u.vigenteDesde) : cur.monotributo,
+      autonomos: u.autonomos ? mergeRows(cur.autonomos, u.autonomos, u.vigenteDesde) : cur.autonomos,
+    };
+    return { ok: true, state: { ...state, fiscalTables: next, log: [...(state.log || []), { at: now, what: 'Valores fiscales actualizados: rigen desde ' + u.vigenteDesde + ' (' + u.fuente + ')' }] } };
+  }
+
+  // Estado de las tablas para mostrar y avisar: versión, fuente y hasta cuándo valen.
+  function tablesStatus(state, today = C.isoDate(new Date())) {
+    const t = tablesOf(state);
+    const ends = t.monotributo.filter(r => r.vigenteDesde <= today).map(r => r.vigenteHasta);
+    const until = ends.includes(null) ? null : ends.sort().pop() || null;
+    return { version: t.version, fuente: t.fuente, vigenteHasta: until, vencida: !!until && until < today, porVencer: !!until && until >= today && (new Date(until + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000 <= 30 };
+  }
+
   function regimenDe(state) { return (state.business && state.business.fiscal) || null; }
   function usesIva(state) { const r = REGIMENES[regimenDe(state)]; return !!(r && r.usesIva); }
   function isMonotributo(state) { return regimenDe(state) === 'monotributo'; }
@@ -48,15 +105,16 @@
   function accountsHaveOwner(state) { return isMonotributo(state) && state.business.socios === 'socios'; }
 
   // La escala vigente a una fecha; si no hay ninguna vigente, la última conocida (y se avisa).
-  function escalaVigente(fecha) {
-    const v = ESCALA.filter(e => e.vigenteDesde <= fecha && (e.vigenteHasta === null || e.vigenteHasta >= fecha));
+  function escalaVigente(fecha, state) {
+    const rows = tablesOf(state).monotributo;
+    const v = rows.filter(e => e.vigenteDesde <= fecha && (e.vigenteHasta === null || e.vigenteHasta >= fecha));
     if (v.length) return { filas: v, vencida: false };
-    const ultima = ESCALA.reduce((m, e) => (e.vigenteHasta > m ? e.vigenteHasta : m), '');
-    return { filas: ESCALA.filter(e => e.vigenteHasta === ultima), vencida: true };
+    const ultima = rows.reduce((m, e) => (e.vigenteHasta > m ? e.vigenteHasta : m), '');
+    return { filas: rows.filter(e => e.vigenteHasta === ultima), vencida: true };
   }
-  function categoria(cat, fecha) { return escalaVigente(fecha).filas.find(e => e.categoria === cat) || null; }
-  function cuotaMonotributo(socio, fecha) {
-    const c = categoria(socio.categoria, fecha);
+  function categoria(cat, fecha, state) { return escalaVigente(fecha, state).filas.find(e => e.categoria === cat) || null; }
+  function cuotaMonotributo(socio, fecha, state) {
+    const c = categoria(socio.categoria, fecha, state);
     if (!c) return null;
     return socio.actividadFiscal === 'servicios' ? c.cuotaServicios : c.cuotaProductos;
   }
@@ -141,7 +199,7 @@
         const prev = (p.facturacionPrevia || []).slice(-prevMonths);
         const prevTotal = prevMonths ? prev.reduce((a, b) => a + b, 0) : 0;
         const missingPrev = prevMonths > 0 && prev.length < prevMonths;
-        const cat = categoria(p.categoria, today);
+        const cat = categoria(p.categoria, today, state);
         const total = C.round2(byS.get(p.id) + prevTotal);
         return { socioId: p.id, nombre: p.name, categoria: p.categoria, total, tope: cat ? cat.tope12m : null, usoTope: cat ? total / cat.tope12m : null, completo: !missingPrev };
       }),
@@ -152,7 +210,7 @@
   function alertasMonotributo(state, today = C.isoDate(new Date())) {
     if (!isMonotributo(state)) return [];
     const out = [];
-    const esc = escalaVigente(today);
+    const esc = escalaVigente(today, state);
     const maximo = Math.max(...esc.filas.map(e => e.tope12m));
     const f = facturacion12m(state, today);
     for (const s of f.socios) {
@@ -176,6 +234,6 @@
     return ['Monotributo', 'IVA', 'Ingresos Brutos', 'Ganancias', 'Autónomos', 'Impuesto al cheque'];
   }
 
-  return { REGIMENES, IIBB, ESCALA, ESCALA_FUENTE, regimenDe, usesIva, isMonotributo, accountsHaveOwner, escalaVigente, categoria, cuotaMonotributo,
+  return { REGIMENES, IIBB, ESCALA, ESCALA_FUENTE, AUTONOMOS, DEFAULT_TABLES, tablesOf, validateUpdate, applyTablesUpdate, tablesStatus, regimenDe, usesIva, isMonotributo, accountsHaveOwner, escalaVigente, categoria, cuotaMonotributo,
     blankSocio, normalizeSocio, setSocio, participationIssue, setAccountOwner, socioOfAccount, facturacion12m, alertasMonotributo, taxOptions };
 });
