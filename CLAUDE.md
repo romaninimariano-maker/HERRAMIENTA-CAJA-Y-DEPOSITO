@@ -6,6 +6,7 @@ que facturan entre $3M y $100M por mes. Nombre provisorio; falta definir el nomb
 ## Reglas de trabajo
 - Hablar en castellano rioplatense, simple, sin tecnicismos. Si se usa un término técnico, explicarlo en una línea.
 - Primero la respuesta corta, después el detalle.
+- **Desde el 03/12/2026:** al terminar un trabajo, responder solo "OK, listo". Sin detalle, salvo que algo salga mal, haya algo para sugerir o algo para decidir: ahí frenar y conversar.
 - **Regla de oro: no empezar ningún trabajo hasta que Mariano diga "arrancá".** Antes de eso: escuchar, preguntar y dar devolución.
 - Si dice "detenete" o "un segundo": frenar en el momento y contar dónde quedó todo.
 - Si algo no se puede o salió mal, decirlo derecho y proponer qué hacer.

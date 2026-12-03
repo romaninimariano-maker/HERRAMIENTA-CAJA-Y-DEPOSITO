@@ -93,9 +93,24 @@
   // Estado de las tablas para mostrar y avisar: versión, fuente y hasta cuándo valen.
   function tablesStatus(state, today = C.isoDate(new Date())) {
     const t = tablesOf(state);
-    const ends = t.monotributo.filter(r => r.vigenteDesde <= today).map(r => r.vigenteHasta);
-    const until = ends.includes(null) ? null : ends.sort().pop() || null;
-    return { version: t.version, fuente: t.fuente, vigenteHasta: until, vencida: !!until && until < today, porVencer: !!until && until >= today && (new Date(until + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000 <= 30 };
+    const rows = t.monotributo;
+    const dayAfter = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 1); return C.isoDate(d); };
+    const vig = rows.filter(r => r.vigenteDesde <= today && (r.vigenteHasta === null || r.vigenteHasta >= today));
+    let until;
+    if (vig.length) {
+      // Sigue la cadena de vigencias: si ya llegó una actualización que empieza al día siguiente, la vigencia continúa.
+      until = vig.some(r => r.vigenteHasta === null) ? null : vig.map(r => r.vigenteHasta).sort().pop();
+      while (until) {
+        const next = rows.filter(r => r.vigenteDesde === dayAfter(until));
+        if (!next.length) break;
+        until = next.some(r => r.vigenteHasta === null) ? null : next.map(r => r.vigenteHasta).sort().pop();
+      }
+    } else {
+      const primera = rows.reduce((m, e) => (!m || e.vigenteDesde < m ? e.vigenteDesde : m), '');
+      until = today < primera ? null : rows.reduce((m, e) => (e.vigenteHasta > m ? e.vigenteHasta : m), '') || null;
+    }
+    const days = until ? (new Date(until + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000 : null;
+    return { version: t.version, fuente: t.fuente, vigenteHasta: until, vencida: !!until && until < today, porVencer: !!until && days >= 0 && days <= 30 };
   }
 
   function regimenDe(state) { return (state.business && state.business.fiscal) || null; }
@@ -109,6 +124,10 @@
     const rows = tablesOf(state).monotributo;
     const v = rows.filter(e => e.vigenteDesde <= fecha && (e.vigenteHasta === null || e.vigenteHasta >= fecha));
     if (v.length) return { filas: v, vencida: false };
+    // Antes de la primera tabla conocida: la más vieja, sin marcarla vencida.
+    const primera = rows.reduce((m, e) => (!m || e.vigenteDesde < m ? e.vigenteDesde : m), '');
+    if (fecha < primera) return { filas: rows.filter(e => e.vigenteDesde === primera), vencida: false };
+    // Después de todo lo conocido: la última, marcada vencida (nunca da cero).
     const ultima = rows.reduce((m, e) => (e.vigenteHasta > m ? e.vigenteHasta : m), '');
     return { filas: rows.filter(e => e.vigenteHasta === ultima), vencida: true };
   }

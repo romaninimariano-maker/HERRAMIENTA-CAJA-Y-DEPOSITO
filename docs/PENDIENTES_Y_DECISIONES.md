@@ -20,6 +20,7 @@ _Última actualización: 1/12/2026_
 ## ⏳ Pendientes
 
 ### ⭐ Importantes
+00. **Sueldo de los socios** (03/12/2026): decidir si Cadelo maneja el sueldo de cada socio como Rentabilidad Real (sueldo que corresponde contra lo que se lleva de verdad, y cambio de sueldo "desde qué mes" sin tocar los meses anteriores: `sueldosAnteriores: [{ hasta: "AAAA-MM", sueldo }]`). Hoy Cadelo solo registra los retiros y aportes de cada socio. Referencia: Rentabilidad Real, `src/motor/semana.ts` (`sueldoVigente`, `cambiarSueldo`).
 0. **Valores de ARCA actualizados solos** (escala de monotributo, autónomos y demás tablas fiscales), compartidos por Cadelo y Rentabilidad Real:
    - El sistema revisa las fuentes oficiales y, cuando hay un cambio, carga los montos nuevos **con su fecha de vigencia** (corte): lo anterior a esa fecha sigue calculando con los valores viejos y lo posterior con los nuevos.
    - Una sola fuente de datos para las dos herramientas, así no hay que actualizarlas por separado.

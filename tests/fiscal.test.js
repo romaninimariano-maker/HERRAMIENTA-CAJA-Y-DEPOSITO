@@ -116,3 +116,16 @@ test('tablas fiscales: una actualización con fecha de corte no cambia el pasado
   assert.equal(F.tablesStatus(base('monotributo', 'solo'), '2027-01-10').porVencer, true);
   assert.ok(s.log.some(x => x.what.includes('rigen desde 2027-02-01')));
 });
+
+test('estado de las tablas: sigue la cadena si ya llegó la actualización; fechas anteriores usan la tabla más vieja', () => {
+  let s = base('monotributo', 'solo');
+  const nueva = F.ESCALA.map(r => ({ categoria: r.categoria, tope12m: r.tope12m * 1.2, cuotaServicios: r.cuotaServicios * 1.2, cuotaProductos: r.cuotaProductos * 1.2 }));
+  s = F.applyTablesUpdate(s, { vigenteDesde: '2027-02-01', fuente: 'ARCA', monotributo: nueva }).state;
+  const st = F.tablesStatus(s, '2027-01-10');
+  assert.equal(st.porVencer, false);
+  assert.equal(st.vigenteHasta, null);
+  const viejo = F.escalaVigente('2026-01-15', s);
+  assert.equal(viejo.vencida, false);
+  assert.equal(viejo.filas[0].vigenteDesde, '2026-08-01');
+  assert.equal(F.escalaVigente('2027-03-01', base('monotributo', 'solo')).vencida, true);
+});
