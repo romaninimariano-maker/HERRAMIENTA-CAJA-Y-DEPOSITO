@@ -102,9 +102,9 @@
   }
 
   // Cobro: entra plata a una cuenta y se reparte entre remitos; puede incluir envío y dejar saldo a favor.
-  function registerCobro(state, { date, clientId, accountId, amount, shipping, shippingInside, pending, settleDate, fee, notes, allocations }) {
+  function registerCobro(state, { date, clientId, accountId, amount, shipping, shippingInside, pending, settleDate, fee, notes, allocations, asSale }) {
     const cli = state.clients.find(c => c.id === clientId);
-    if (!cli) return { ok: false, error: 'Elegí el cliente.' };
+    if (!cli && !(asSale && !clientId)) return { ok: false, error: 'Elegí el cliente.' };
     if (!acc(state, accountId)) return { ok: false, error: 'Elegí la cuenta donde entró la plata.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
     const total = money(amount);
@@ -118,13 +118,15 @@
     if (pending && (!settleDate || settleDate < date)) return { ok: false, error: 'Poné la fecha en que se acredita (igual o posterior al cobro).' };
     const forGoods = shippingInside ? total : r2(total - ship);
     let alloc;
-    if (allocations) {
+    // Venta directa (Cadelo Caja sola, sin remitos): no se reparte ni queda saldo a favor.
+    if (asSale) alloc = { allocations: [], leftover: 0 };
+    else if (allocations) {
       const sum = r2(allocations.reduce((s, a) => s + a.amount, 0));
       if (sum > forGoods) return { ok: false, error: 'Lo repartido entre remitos supera lo que pagó.' };
       alloc = { allocations: allocations.filter(a => a.amount > 0), leftover: r2(forGoods - sum) };
     } else alloc = autoAllocate(state, clientId, forGoods);
     return addMovement(state, {
-      type: 'cobro', date, clientId, accountId, amount: total, shipping: ship, shippingInside: !!shippingInside, fee: f,
+      type: 'cobro', sale: !!asSale, date, clientId: clientId || null, accountId, amount: total, shipping: ship, shippingInside: !!shippingInside, fee: f,
       settled: !pending, settleDate: pending ? settleDate : date,
       allocations: alloc.allocations, toCredit: alloc.leftover, notes: C.cleanName(notes),
     });

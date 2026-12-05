@@ -398,12 +398,14 @@
       h('div', { class: 'welcome-logo', 'aria-label': 'Cadelo' }, 'Ca', h('span', null, 'de'), 'lo'),
       h('div', { class: 'spell' }, h('span', null, h('b', null, 'Ca'), 'ja'), h('span', null, h('b', null, 'De'), 'pósito'), h('span', null, h('b', null, 'Lo'), 'gística')),
       h('h1', null, 'Tu negocio ordenado, de la venta a la entrega.'),
-      h('p', { class: 'muted' }, 'Vamos a configurar tu negocio en unos minutos, con preguntas cortas. Lo obligatorio son 5 pasos; el resto lo podés completar después.'),
+      h('p', { class: 'muted' }, 'Vamos a configurar tu negocio en unos minutos, con preguntas cortas. Lo obligatorio son ' + C.stepsFor(state).filter(x => x.required).length + ' pasos; el resto lo podés completar después.'),
       flash ? h('div', { class: 'msg ' + flash.kind }, flash.text) : null,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'primary', id: 'start', onclick: () => set({ ...state, setupStep: 1 }) }, 'Empezar'),
         h('span', { class: 'btn file-btn' }, 'Restaurar un respaldo', restoreInput())),
-      h('p', { class: 'muted small' }, 'Versión demo. Tus datos se guardan solo en este navegador: no viajan a ningún servidor. Descargá un respaldo de vez en cuando.')));
+      h('p', { class: 'muted small' }, 'Versión demo. Tus datos se guardan solo en este navegador: no viajan a ningún servidor. Descargá un respaldo de vez en cuando.'),
+      h('p', { class: 'muted small' }, C.PLANS[C.planOf(state)].label + ' · ', h('button', { type: 'button', class: 'ghost', id: 'welcome-plan', style: 'min-height:auto;padding:0 4px', onclick: () => { welcomePlans = !welcomePlans; render(); } }, 'Habilitación (solo Cadelo)')),
+      welcomePlans ? planChooser() : null));
   }
 
   function viewSetup() {
@@ -452,12 +454,15 @@
     { id: 'reportes', label: 'Reportes' },
     { id: 'tablero', label: 'Tablero', hidden: true },
     { id: 'clientes', label: 'Clientes' },
-    { id: 'remitos', label: 'Remitos' },
+    { id: 'remitos', label: 'Remitos', needs: 'deposito' },
     { id: 'caja', label: 'Caja' },
-    { id: 'deposito', label: 'Depósito', ships: true },
-    { id: 'logistica', label: 'Logística', ships: true },
+    { id: 'deposito', label: 'Depósito', needs: 'deposito' },
+    { id: 'logistica', label: 'Logística', needs: 'deposito' },
     { id: 'configuracion', label: 'Configuración' },
+    { id: 'sumar', label: '+ Sumar módulos', upsell: true },
+    { id: 'habilitacion', label: 'Habilitación', hidden: true },
   ];
+  const lockedFeatures = () => Object.keys(C.FEATURE_LABEL).filter(f => !C.has(state, f));
   const SOON = {
     clientes: ['Importar clientes desde cualquier Excel', 'Detectar clientes repetidos y unirlas', 'Ficha con dirección, teléfono y horarios', 'Buscador automático: escribís unas letras y aparece'],
     remitos: ['Importar remitos desde cualquier Excel, sin duplicar', 'Aviso si falta un número', 'Generar remitos propios con tu logo, numeración automática', 'Anular un remito y que impacte en todo'],
@@ -475,11 +480,12 @@
 
   function viewShell() {
     const route = currentRoute();
-    const nav = MODULES.filter(m => !m.hidden).map(m =>
+    const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.upsell || lockedFeatures().length)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
-    const body = views[route] ? views[route]() : viewSoon(MODULES.find(m => m.id === route));
+    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const mod = MODULES.find(m => m.id === route);
+    const body = mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
         h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, 'Cadelo · demo'))),
@@ -515,6 +521,34 @@
       h('button', { type: 'button', class: 'primary', id: 'pf-go', onclick: () => { depUI = { tab: 'envios', shipId: sh.id }; location.hash = '#deposito'; render(); } }, 'Terminar la gestión'));
   }
 
+  /* ---------- Escalones: sumar módulos y habilitación ---------- */
+  const UPSELL = {
+    deposito: ['Remitos propios con tu logo o importados de tu sistema', 'Preparación y control de cada pedido', 'Envíos, mensajeros, tarifas y hoja de ruta', 'Rendición de la moto, que pasa sola a Caja'],
+    stock: ['Artículos por rubro y proveedor, con lector de código de barras', 'Precio de costo y precio de venta armado ahí mismo', 'Rentabilidad bruta por artículo, cliente y período', 'Compras que suman y ventas que restan, con conteo de stock'],
+  };
+  function viewUpsell(feature) {
+    const list = feature ? [feature] : lockedFeatures();
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Sumar módulos'), h('h1', null, feature ? '¿Querés sumar ' + C.FEATURE_LABEL[feature] + '?' : 'Lo que le podés sumar a Cadelo'))),
+      list.length ? list.map(f => h('section', { class: 'card', id: 'up-' + f }, h('h2', null, C.FEATURE_LABEL[f]),
+        h('ul', { class: 'muted', style: 'margin:0;padding-left:20px' }, UPSELL[f].map(x => h('li', null, x))),
+        h('div', { class: 'msg info' }, 'Para sumarlo, contactate con Cadelo y lo habilitamos en tu cuenta. No se pierde nada de lo que ya cargaste.'))) :
+        h('section', { class: 'card' }, h('p', null, 'Ya tenés todos los módulos.')));
+  }
+  function planChooser() {
+    const cur = C.planOf(state);
+    return h('section', { class: 'card', style: 'text-align:left' }, h('h3', null, 'Habilitación según contrato (solo Cadelo)'),
+      h('p', { class: 'muted small' }, 'En la demo se elige acá para ver cómo le aparece Cadelo a cada cliente. En la versión en línea sale del contrato y el usuario no lo puede cambiar.'),
+      h('div', { class: 'choice-grid' }, Object.entries(C.PLANS).map(([k, v]) =>
+        h('button', { type: 'button', class: 'choice', id: 'plan-' + k, 'aria-pressed': String(cur === k), onclick: () => { if (apply(C.setPlan(state, k))) toast('Habilitado: ' + v.label); } }, h('strong', null, v.label), h('span', null, v.desc)))));
+  }
+  function viewHabilitacion() {
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Solo para Cadelo'), h('h1', null, 'Habilitación'))),
+      planChooser());
+  }
+  let welcomePlans = false;
+
   /* ---------- Clave para ver los números ---------- */
   let unlocked = false;
   async function pinHash(pin) {
@@ -547,7 +581,7 @@
         card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
         card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
         card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
-        card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
+        !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
   }
 
   function reportVentas(back) {
@@ -557,11 +591,11 @@
     return h('div', { class: 'page' }, back,
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Ventas'))),
       h('section', { class: 'card' }, periodPicker(render),
-        h('div', { class: 'stats' }, statMoney('Vendido', v.total), stat('Remitos', v.count), stat('Unidades', v.units), stat('Clientes que compraron', v.clients), statMoney('Ticket promedio', v.ticket),
+        h('div', { class: 'stats' }, statMoney('Vendido', v.total), stat(C.has(state, 'deposito') ? 'Remitos' : 'Ventas', v.count), C.has(state, 'deposito') ? stat('Unidades', v.units) : null, stat('Clientes que compraron', v.clients), statMoney('Ticket promedio', v.ticket),
           h('div', { class: 'stat' }, h('span', { class: 'stat-v num ' + (v.change == null ? '' : v.change >= 0 ? 'pos' : 'neg') }, v.change == null ? '—' : (v.change > 0 ? '+' : '') + v.change + '%'), h('span', { class: 'stat-l' }, 'Contra el período anterior (' + C.formatMoney(v.prev) + ')')))),
       h('section', { class: 'card' }, h('h3', null, 'Por semana'), h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-        h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Unidades'))),
-        h('tbody', null, weeks.map(w => h('tr', null, h('td', { class: 'num small' }, fmtDate(w.from) + ' – ' + fmtDate(w.to)), h('td', { class: 'r' }, money(w.v.total)), h('td', { class: 'r num' }, String(w.v.count)), h('td', { class: 'r num' }, String(w.v.units)))))))));
+        h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, C.has(state, 'deposito') ? 'Remitos' : 'Ventas'), C.has(state, 'deposito') ? h('th', { class: 'r' }, 'Unidades') : null)),
+        h('tbody', null, weeks.map(w => h('tr', null, h('td', { class: 'num small' }, fmtDate(w.from) + ' – ' + fmtDate(w.to)), h('td', { class: 'r' }, money(w.v.total)), h('td', { class: 'r num' }, String(w.v.count)), C.has(state, 'deposito') ? h('td', { class: 'r num' }, String(w.v.units)) : null)))))));
   }
 
   function reportClientes(back) {
@@ -595,12 +629,14 @@
 
   function viewHome() {
     const b = state.business;
+    const dep = C.has(state, 'deposito');
     const actions = [
       ['Buscar un cliente', state.clients.length + ' clientes cargados', () => { clientUI = { mode: 'list' }; focusPickerSoon = true; location.hash = '#clientes'; }],
-      ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
-      ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
+      !dep ? null : ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
+      dep ? null : ['Registrar una venta', 'Lo que cobraste, con cliente o sin', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
+      !dep ? null : ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
       ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
-      ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { tab: 'pendientes' }; location.hash = '#deposito'; render(); }],
+      !dep ? null : ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { tab: 'pendientes' }; location.hash = '#deposito'; render(); }],
     ];
     return h('div', { class: 'page' },
       h('div', { class: 'hello' }, logoBox('logo'),
@@ -608,13 +644,14 @@
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#reportes', onclick: () => { repUI = { view: null }; }, style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver reportes →')),
       !state.clients.length && !state.remitos.length ? h('section', { class: 'card' }, h('h2', null, 'Traé tus datos'),
-        h('p', { class: 'muted' }, 'Si ya venías trabajando con otro sistema o con planillas, empezá por acá. Si no, saltealo: los clientes y remitos se van creando a medida que cargás.'),
+        h('p', { class: 'muted' }, 'Si ya venías trabajando con otro sistema o con planillas, empezá por acá. Si no, saltealo: ' + (dep ? 'los clientes y remitos se van creando' : 'los clientes se van creando') + ' a medida que cargás.'),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'primary', id: 'home-imp-cli', onclick: () => { clientUI = { mode: 'importar', step: 'archivo' }; location.hash = '#clientes'; render(); } }, '1. Importar clientes'),
-          h('button', { type: 'button', id: 'home-imp-rem', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; location.hash = '#remitos'; render(); } }, '2. Importar remitos'))) : null,
+          !dep ? null : h('button', { type: 'button', id: 'home-imp-rem', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; location.hash = '#remitos'; render(); } }, '2. Importar remitos'))) : null,
       h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
         h('div', { class: 'quick' }, actions.filter(Boolean).map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
-      h('div', { class: 'msg info' }, 'Versión demo: los datos se guardan en este navegador. Descargá un respaldo cada tanto desde Configuración.'));
+      h('div', { class: 'msg info' }, 'Versión demo: los datos se guardan en este navegador. Descargá un respaldo cada tanto desde Configuración.'),
+      h('p', { class: 'small muted' }, 'Tenés ' + C.PLANS[C.planOf(state)].label + '. ', h('a', { href: '#habilitacion', id: 'go-habilitacion', style: 'color:inherit' }, 'Habilitación (solo Cadelo)')));
   }
 
   function viewBoard() {
@@ -1300,7 +1337,8 @@
   }
 
   function cajaTabs() {
-    const tabs = [['resumen', 'Resumen'], ['cobrar', 'Cobrar'], ['movimiento', 'Gasto u otro movimiento'], ['movimientos', 'Movimientos'], ['deudores', t('receivables')], ['impuestos', 'Impuestos'], ['arqueo', 'Arqueo y cierre']];
+    const dep = C.has(state, 'deposito');
+    const tabs = [['resumen', 'Resumen'], ['cobrar', dep ? 'Cobrar' : 'Registrar venta'], ['movimiento', 'Gasto u otro movimiento'], ['movimientos', 'Movimientos'], dep ? ['deudores', t('receivables')] : null, ['impuestos', 'Impuestos'], ['arqueo', 'Arqueo y cierre']].filter(Boolean);
     return h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) =>
       h('button', { type: 'button', role: 'tab', id: 'tab-' + k, 'aria-selected': String(cajaUI.tab === k), onclick: () => { cajaUI = { tab: k }; flash = null; confirming = null; if (k === 'cobrar' && !cobroForm) cobroForm = newCobro(); if (k === 'movimiento' && !movForm) movForm = newMov(); render(); } }, l)));
   }
@@ -1332,7 +1370,7 @@
             h('td', null, h('strong', null, x.account.name)), h('td', { class: 'r' }, money(x.opening)), h('td', { class: 'r pos' }, x.in ? money(x.in) : '—'), h('td', { class: 'r neg' }, x.out ? money(x.out) : '—'), h('td', { class: 'r' }, h('strong', null, money(x.balance))), h('td', { class: 'r' }, x.pending ? money(x.pending) : h('span', { class: 'muted' }, '—'))))))),
         h('p', { class: 'small muted' }, 'Tocá una cuenta para ver sus movimientos.')),
       h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, 'Período'), h('button', { type: 'button', id: 'export-xlsx', onclick: exportExcel }, 'Exportar a Excel para el contador')), periodPicker(render),
-        h('div', { class: 'stats' }, statMoney('Ventas (remitos)', s.ventas), statMoney('Cobrado', s.cobrado), h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, s.porcentajeCobrado == null ? '—' : s.porcentajeCobrado + '%'), h('span', { class: 'stat-l' }, 'Cobrado sobre ventas')), statMoney('Egresos', s.egresos), statMoney(t('ownerDraw') === 'Retiro de socio' ? 'Retiros de socios' : 'Lo que se llevaron los socios', s.retiros), statMoney('Neto de caja', s.neto)),
+        h('div', { class: 'stats' }, C.has(state, 'deposito') ? [statMoney('Ventas (remitos)', s.ventas), statMoney('Cobrado', s.cobrado), h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, s.porcentajeCobrado == null ? '—' : s.porcentajeCobrado + '%'), h('span', { class: 'stat-l' }, 'Cobrado sobre ventas'))] : statMoney('Ventas cobradas', s.cobrado), statMoney('Egresos', s.egresos), statMoney(t('ownerDraw') === 'Retiro de socio' ? 'Retiros de socios' : 'Lo que se llevaron los socios', s.retiros), statMoney('Neto de caja', s.neto)),
         h('div', { class: 'grid2' },
           h('div', { class: 'stack' }, h('strong', null, 'En qué se fue la plata'), h('table', { class: 'list' }, h('tbody', null,
             Object.entries(X.FAMILIES).map(([k, v]) => row(v.label, s.byFamily[k])),
@@ -1341,7 +1379,7 @@
             s.comisiones ? row('Comisiones de cobro', s.comisiones) : null))),
           h('div', { class: 'stack' }, h('strong', null, 'Compras por proveedor'),
             Object.keys(s.bySupplier).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(s.bySupplier).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v)))) : h('p', { class: 'muted small' }, 'Sin compras en el período.'),
-            true ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientes', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
+            C.has(state, 'deposito') ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientes', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
               h('tr', null, h('td', null, h('strong', null, 'Resultado')), h('td', { class: 'r' }, h('strong', { class: s.envios.resultado < 0 ? 'neg' : '' }, money(s.envios.resultado))))))] : null))),
       h('section', { class: 'card' }, h('h3', null, 'Cortes semanales (lunes a domingo)'),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
@@ -1379,7 +1417,36 @@
   /* ----- Cobrar ----- */
   function newCobro(clientId) { return { clientId: clientId || null, date: today(), accountId: null, amount: '', hasShipping: false, shipping: '', pending: false, settleDate: '', fee: '', notes: '' }; }
 
+  // Cadelo Caja sola: no hay remitos; cada cobro es una venta, con cliente opcional.
+  function cajaVenta() {
+    const f = cobroForm || (cobroForm = newCobro());
+    const cli = f.clientId ? clientById(f.clientId) : null;
+    const submit = () => {
+      const r = X.registerCobro(state, { asSale: true, date: f.date, clientId: f.clientId, accountId: f.accountId, amount: f.amount, pending: f.pending, settleDate: f.settleDate, fee: f.fee, notes: f.notes });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; cobroForm = newCobro(); state = r.movement.clientId ? K.touchRecent(r.state, r.movement.clientId) : r.state; save(); render(); scrollTop();
+      toast('Venta registrada: ' + C.formatMoney(r.movement.amount));
+    };
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' }, h('h3', null, 'Venta'),
+        h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Cliente ', h('span', { class: 'hint' }, '(opcional)')),
+          cli ? h('div', { class: 'row' }, h('strong', null, cli.name), h('button', { type: 'button', onclick: () => { f.clientId = null; render(); } }, 'Quitar'))
+            : clientPicker({ id: 'cob-client', placeholder: 'Escribí el nombre, o dejalo vacío', allowCreate: false, onPick: c => { f.clientId = c.id; render(); focusLater('cob-amount'); } })),
+        h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'cob-amount' }, 'Importe que cobraste', h('input', { id: 'cob-amount', type: 'text', inputmode: 'decimal', class: 'money', value: f.amount, placeholder: '$ 0', oninput: e => { f.amount = e.target.value; } })),
+          h('label', { class: 'field', for: 'cob-date' }, 'Fecha', h('input', { id: 'cob-date', type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } }))),
+        h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿A qué cuenta entró?'), accountChips(f.accountId, id => { f.accountId = id; render(); }, 'cob-acc')),
+        h('div', { class: 'stack', style: 'gap:6px' },
+          h('button', { type: 'button', class: 'chip toggle', id: 'cob-pending', 'aria-pressed': String(f.pending), onclick: () => { f.pending = !f.pending; render(); } }, 'Se acredita después (tarjeta, Mercado Pago a plazo)'),
+          f.pending ? h('div', { class: 'grid2' },
+            h('label', { class: 'field', for: 'cob-settle' }, 'Fecha en que se acredita', h('input', { id: 'cob-settle', type: 'date', value: f.settleDate, onchange: e => { f.settleDate = e.target.value; } })),
+            h('label', { class: 'field', for: 'cob-fee' }, 'Comisión o retención', h('span', { class: 'hint' }, 'Lo que te descuentan'), h('input', { id: 'cob-fee', type: 'text', inputmode: 'decimal', class: 'money', value: f.fee, oninput: e => { f.fee = e.target.value; } }))) : null),
+        h('label', { class: 'field', for: 'cob-notes' }, 'Qué vendiste', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cob-notes', type: 'text', value: f.notes, oninput: e => { f.notes = e.target.value; } })),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cob-save', onclick: submit }, 'Registrar venta'))));
+  }
+
   function cajaCobrar() {
+    if (!C.has(state, 'deposito')) return cajaVenta();
     const f = cobroForm || (cobroForm = newCobro());
     const cli = f.clientId ? clientById(f.clientId) : null;
     const ca = cli ? X.clientAccount(state, cli.id) : null;

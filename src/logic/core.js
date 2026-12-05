@@ -139,6 +139,7 @@
       schema: SCHEMA_VERSION,
       createdAt: today,
       setupDone: false,
+      plan: 'completo',
       setupStep: 0,
       business: { name: '', logo: null, fiscal: null, socios: null, language: null, ships: null },
       accounts: [{ id: 'acc_efectivo', type: 'efectivo', name: 'Efectivo', fixed: true, opening: null }],
@@ -298,6 +299,21 @@
     return { ok: true, state: { ...state, alerts: { ...state.alerts, [key]: n } } };
   }
 
+  /* ---------- Escalones contratados ---------- */
+  // Cadelo se arma en escalones que se suman. Lo habilitamos nosotros según el contrato.
+  const PLANS = {
+    caja: { label: 'Cadelo Caja', desc: 'Solo la caja: cobros, pagos, gastos, sueldos, socios, proveedores y clientes.', features: [] },
+    deposito: { label: 'Cadelo Caja + Depósito y Logística', desc: 'Suma remitos, preparación, control, envíos y mensajeros.', features: ['deposito'] },
+    completo: { label: 'Cadelo completo (con Stock)', desc: 'Suma artículos, stock, compras por artículo y rentabilidad bruta.', features: ['deposito', 'stock'] },
+  };
+  const FEATURE_LABEL = { deposito: 'Depósito y Logística', stock: 'Stock' };
+  const planOf = state => (PLANS[state.plan] ? state.plan : 'completo');
+  const has = (state, feature) => PLANS[planOf(state)].features.includes(feature);
+  function setPlan(state, plan) {
+    if (!PLANS[plan]) return { ok: false, error: 'Ese escalón no existe.' };
+    return { ok: true, state: { ...state, plan } };
+  }
+
   /* ---------- Pasos de la configuración inicial ---------- */
 
   // De menos a más: lo imprescindible primero; lo opcional se puede saltear.
@@ -306,19 +322,19 @@
     { id: 'fiscal', title: 'Cómo está inscripto', required: true },
     { id: 'socios', title: 'Solo o con socios', required: true },
     { id: 'lenguaje', title: 'Cómo te hablamos', required: true },
-    { id: 'despacho', title: 'Cómo entregás', required: true },
+    { id: 'despacho', title: 'Cómo entregás', required: true, needs: 'deposito' },
     { id: 'cuentas', title: 'Dónde tenés la plata', required: true },
     { id: 'saldos', title: 'Con cuánto arrancás', required: false },
     { id: 'gastos', title: 'Gastos fijos', required: false },
     { id: 'equipo', title: 'Quiénes trabajan', required: false },
-    { id: 'envios', title: 'Envíos y retiros', required: false },
+    { id: 'envios', title: 'Envíos y retiros', required: false, needs: 'deposito' },
     { id: 'proveedores', title: 'Proveedores y marcas', required: false },
-    { id: 'remitos', title: 'Numeración de remitos', required: false },
+    { id: 'remitos', title: 'Numeración de remitos', required: false, needs: 'deposito' },
     { id: 'alertas', title: 'Avisos', required: false },
   ];
 
   function stepsFor(state) {
-    return STEPS.filter(s => !s.onlyIfShips || state.business.ships !== false);
+    return STEPS.filter(s => !s.needs || has(state, s.needs));
   }
 
   function stepComplete(state, stepId) {
@@ -376,6 +392,7 @@
   }
 
   return {
+    PLANS, FEATURE_LABEL, planOf, has, setPlan,
     SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
     parseMoney, formatMoney, round2, usesIva, splitIva, term,
     emptyState, isoDate, uid, normalizeText, cleanName,

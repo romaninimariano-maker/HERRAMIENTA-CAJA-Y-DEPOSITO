@@ -10,7 +10,10 @@
 })(typeof self !== 'undefined' ? self : this, function (C) {
   'use strict';
   const r2 = C.round2;
-  const vig = (state, from, to) => state.remitos.filter(r => r.status === 'vigente' && r.date >= from && r.date <= to);
+  // Ventas: los remitos vigentes; en Cadelo Caja sola (sin remitos), las ventas cobradas.
+  const salesList = state => C.has(state, 'deposito') ? state.remitos.filter(r => r.status === 'vigente')
+    : (state.movements || []).filter(m => m.type === 'cobro' && m.sale).map(m => ({ date: m.date, total: m.amount, units: 0, clientId: m.clientId }));
+  const vig = (state, from, to) => salesList(state).filter(r => r.date >= from && r.date <= to);
   const addDays = (iso, k) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + k); return C.isoDate(d); };
   const days = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000) + 1;
 
@@ -23,7 +26,7 @@
     const units = list.reduce((t, r) => t + (r.units || 0), 0);
     const [pf, pt] = previousRange(from, to);
     const prev = r2(vig(state, pf, pt).reduce((t, r) => t + r.total, 0));
-    const clients = new Set(list.map(r => r.clientId)).size;
+    const clients = new Set(list.map(r => r.clientId).filter(Boolean)).size;
     return { total, count: list.length, units, clients, ticket: list.length ? r2(total / list.length) : 0, prev, change: prev ? Math.round((total - prev) / prev * 100) : null };
   }
 
@@ -37,7 +40,7 @@
     return [...cur.entries()].map(([clientId, x]) => {
       const c = state.clients.find(k => k.id === clientId);
       const p = prev.get(clientId) || 0;
-      return { clientId, name: c ? c.name : '—', ...x, share: sum ? x.total / sum : 0, prev: p, change: p ? Math.round((x.total - p) / p * 100) : null };
+      return { clientId, name: c ? c.name : 'Sin cliente', ...x, share: sum ? x.total / sum : 0, prev: p, change: p ? Math.round((x.total - p) / p * 100) : null };
     }).sort((a, b) => b.total - a.total);
   }
 
