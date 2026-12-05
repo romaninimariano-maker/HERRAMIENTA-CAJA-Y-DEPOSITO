@@ -11,6 +11,7 @@
   const P = window.CadeloReportes;
   const PV = window.CadeloProveedores;
   const S = window.CadeloStock;
+  const CP = window.CadeloCompras;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -825,8 +826,8 @@
       detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => S.planImport(state, rows, hr, cols), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
       cols: [['Código', 'code'], ['Descripción', 'name'], ['Rubro', 'rubro'], ['Proveedor', 'supplier'], ['Stock', 'qty'], ['Costo', 'cost'], ['Venta', 'price']],
       onBack: () => { stockUI = { tab: 'articulos', mode: 'list' }; flash = null; render(); }, onDone: () => { stockUI = { tab: 'articulos', mode: 'list' }; render(); } });
-    const tabs = [['articulos', 'Artículos'], ['rubros', 'Rubros'], ['conteo', 'Conteo de stock']];
-    const body = { articulos: stockArticles, rubros: stockRubros, conteo: stockCount }[stockUI.tab] || stockArticles;
+    const tabs = [['articulos', 'Artículos'], ['compras', 'Compras'], ['rubros', 'Rubros'], ['conteo', 'Conteo de stock']];
+    const body = { articulos: stockArticles, compras: stockCompras, rubros: stockRubros, conteo: stockCount }[stockUI.tab] || stockArticles;
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Stock'), h('h1', null, (state.articles || []).length ? plural(state.articles.length, 'artículo', 'artículos') : 'Tu stock')),
         h('div', { class: 'row' },
@@ -1003,6 +1004,131 @@
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cnt-apply', onclick: () => { const r = S.applyCount(state, { date: cu.date, counts: cu.counts, reason: cu.reason }); if (apply(r)) { stockUI = { tab: 'conteo', mode: 'list' }; render(); toast('Stock ajustado en ' + plural(r.adjusted, 'artículo', 'artículos')); } } }, 'Ajustar el stock'),
             h('button', { type: 'button', onclick: () => { stockUI = { tab: 'conteo', mode: 'list' }; render(); } }, 'Empezar de nuevo'))]
           : rows.length ? h('div', { class: 'msg info' }, 'Todo coincide con el sistema.') : null) : null);
+  }
+
+  /* ---------- Compras por artículo ---------- */
+  function newPurchaseDraft() { return { date: today(), supplierId: null, docNumber: '', lines: [], iva: '', pay: 'contado', accountId: null, dueDate: '', newArt: null }; }
+  const purchaseById = id => (state.purchases || []).find(p => p.id === id);
+
+  function stockCompras() {
+    if (stockUI.sub === 'nueva') return purchaseNew();
+    if (stockUI.sub === 'recibir') return purchaseReceive();
+    const list = (state.purchases || []).slice().sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+    const pend = CP.pending(state);
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cp-new', onclick: () => { stockUI = { tab: 'compras', mode: 'list', sub: 'nueva', cp: newPurchaseDraft() }; flash = null; render(); focusLater('cp-scan'); } }, 'Nueva compra')),
+      pend.length ? h('div', { class: 'msg warn' }, h('strong', null, plural(pend.length, 'compra por recibir', 'compras por recibir') + '. '), 'El stock suma cuando se recibe en el depósito.') : null,
+      h('section', { class: 'card' }, list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Compra'), h('th', null, 'Fecha'), h('th', null, 'Proveedor'), h('th', { class: 'r' }, 'Unidades'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Pago'), h('th', null, 'Estado'), h('th', null, ''))),
+        h('tbody', null, list.map(p => h('tr', null, h('td', { class: 'num small' }, p.number, p.docNumber ? h('div', { class: 'muted' }, p.docNumber) : null), h('td', { class: 'num small' }, fmtDate(p.date)),
+          h('td', null, p.supplierId ? (supplierById(p.supplierId) || {}).name : h('span', { class: 'muted' }, 'Sin proveedor')),
+          h('td', { class: 'r num' }, qtyTxt(p.lines.reduce((t, l) => t + l.qty, 0))), h('td', { class: 'r' }, money(p.total)),
+          h('td', { class: 'small' }, p.pay === 'cuenta' ? 'A cuenta' : 'Pagada'),
+          h('td', null, h('span', { class: 'pill ' + ({ por_recibir: 'pill-warn', recibida: 'pill-ok', con_diferencia: 'pill-info', anulada: 'pill-bad' })[p.status] }, CP.STATUS[p.status])),
+          h('td', { class: 'r' }, p.status === 'por_recibir' ? h('span', { class: 'row', style: 'justify-content:flex-end' },
+            h('button', { type: 'button', class: 'icon', id: 'cp-rec-' + p.id, onclick: () => { stockUI = { tab: 'compras', mode: 'list', sub: 'recibir', id: p.id, rec: {} }; flash = null; render(); } }, 'Recibir'),
+            confirming === 'cpa-' + p.id ? [h('button', { type: 'button', class: 'danger solid icon', onclick: () => { confirming = null; if (apply(CP.annulPurchase(state, p.id))) toast('Compra anulada'); } }, 'Sí, anular'), h('button', { type: 'button', class: 'icon', onclick: () => { confirming = null; render(); } }, 'No')]
+              : h('button', { type: 'button', class: 'icon', onclick: () => { confirming = 'cpa-' + p.id; render(); } }, 'Anular')) : null))))))
+        : h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste compras'), h('p', null, 'Cargá lo que le compraste a un proveedor, artículo por artículo (con la pistola o buscando). Cuando la mercadería llega, se recibe y suma al stock.'))));
+  }
+
+  function purchaseNew() {
+    const f = stockUI.cp || (stockUI.cp = newPurchaseDraft());
+    const sp = f.supplierId ? supplierById(f.supplierId) : null;
+    const addLine = (a, n) => { const l = f.lines.find(x => x.articleId === a.id); if (l) l.qty = String((Number(String(l.qty).replace(',', '.')) || 0) + (n || 1)); else f.lines.push({ articleId: a.id, qty: String(n || 1), cost: a.cost == null ? '' : C.formatMoney(a.cost).replace('$ ', '') }); render(); focusLater('cp-scan'); };
+    const neto = f.lines.reduce((t, l) => t + (Number(String(l.qty).replace(',', '.')) || 0) * (C.parseMoney(l.cost) || 0), 0);
+    const total = neto + (C.parseMoney(f.iva) || 0);
+    const submit = () => {
+      const r = CP.createPurchase(state, { ...f, lines: f.lines });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; stockUI = { tab: 'compras', mode: 'list' }; set(r.state); scrollTop();
+      toast('Compra ' + r.purchase.number + ' cargada: ' + (r.purchase.pay === 'cuenta' ? 'queda a pagar al proveedor' : 'pagada') + '. Falta recibirla.');
+    };
+    const na = f.newArt;
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { stockUI = { tab: 'compras', mode: 'list' }; flash = null; render(); } }, '← Volver a compras')),
+      h('section', { class: 'card' }, h('h3', null, 'Proveedor ', h('span', { class: 'muted small', style: 'font-weight:450' }, '(opcional si la pagás en el momento)')),
+        sp ? h('div', { class: 'row between' }, h('div', null, h('strong', null, sp.name), h('div', { class: 'small muted' }, supplierMeta(sp))), h('button', { type: 'button', onclick: () => { f.supplierId = null; render(); } }, 'Cambiar'))
+          : supplierPicker('cp-supplier', p => { f.supplierId = p.id; if (p.ctaCte) f.pay = 'cuenta'; render(); focusLater('cp-scan'); }),
+        h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'cp-doc' }, 'Número de factura o remito del proveedor', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cp-doc', type: 'text', value: f.docNumber, oninput: e => { f.docNumber = e.target.value; } })),
+          h('label', { class: 'field', for: 'cp-date' }, 'Fecha', h('input', { id: 'cp-date', type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } })))),
+      h('section', { class: 'card' }, h('h3', null, 'Artículos'),
+        scanBox({ id: 'cp-scan', placeholder: 'Escaneá o buscá el artículo (cada pasada suma 1)', onArticle: a => addLine(a, 1), onUnknown: txt => { f.newArt = looksLikeCode(txt) ? { barcode: txt, name: '', cost: '' } : { barcode: '', name: txt, cost: '' }; render(); focusLater(f.newArt.name ? 'cp-na-cost' : 'cp-na-name'); } }),
+        na ? h('div', { class: 'card', style: 'background:var(--surface-2, transparent)' }, h('strong', null, 'Artículo nuevo' + (na.barcode ? ' · código ' + na.barcode : '')),
+          h('div', { class: 'grid2' },
+            h('label', { class: 'field', for: 'cp-na-name' }, 'Descripción', h('input', { id: 'cp-na-name', type: 'text', value: na.name, oninput: e => { na.name = e.target.value; } })),
+            h('label', { class: 'field', for: 'cp-na-cost' }, 'Costo' + ivaNote(), h('input', { id: 'cp-na-cost', type: 'text', inputmode: 'decimal', class: 'money', value: na.cost, oninput: e => { na.cost = e.target.value; } }))),
+          h('p', { class: 'small muted' }, 'Después completás el rubro y el precio de venta en su ficha.'),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cp-na-add', onclick: () => { const r = S.addArticle(state, { name: na.name, barcode: na.barcode, cost: na.cost, supplierId: f.supplierId }, today()); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; state = r.state; save(); f.newArt = null; addLine(r.article, 1); } }, 'Crear y agregar'),
+            h('button', { type: 'button', onclick: () => { f.newArt = null; render(); } }, 'Cancelar'))) : null,
+        f.lines.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cantidad'), h('th', { class: 'r' }, 'Costo' + ivaNote()), h('th', { class: 'r' }, 'Subtotal'), h('th', null, ''))),
+          h('tbody', null, f.lines.map((l, i) => { const a = articleById(l.articleId); const sub = (Number(String(l.qty).replace(',', '.')) || 0) * (C.parseMoney(l.cost) || 0);
+            return h('tr', null, h('td', null, a ? a.name : '—', a && a.cost != null && C.parseMoney(l.cost) !== a.cost ? h('div', { class: 'small', style: 'color:var(--warn, inherit)' }, 'Antes costaba ' + C.formatMoney(a.cost)) : null),
+              h('td', { class: 'r' }, h('input', { id: 'cp-q-' + i, type: 'text', inputmode: 'decimal', value: l.qty, style: 'max-width:80px;text-align:right', 'aria-label': 'Cantidad', oninput: e => { l.qty = e.target.value; }, onchange: () => render() })),
+              h('td', { class: 'r' }, h('input', { id: 'cp-c-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.cost, style: 'max-width:120px', 'aria-label': 'Costo', oninput: e => { l.cost = e.target.value; }, onchange: () => render() })),
+              h('td', { class: 'r' }, money(sub)), h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar', onclick: () => { f.lines.splice(i, 1); render(); } }, '×'))); })))) : h('p', { class: 'muted small' }, 'Escaneá o buscá los artículos que compraste.'),
+        C.usesIva(state.business.fiscal) ? h('label', { class: 'field', for: 'cp-iva', style: 'max-width:260px' }, 'IVA de la factura', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cp-iva', type: 'text', inputmode: 'decimal', class: 'money', value: f.iva, oninput: e => { f.iva = e.target.value; }, onchange: () => render() })) : null,
+        h('div', { class: 'big-total' }, money(total))),
+      h('section', { class: 'card' }, h('h3', null, '¿La pagaste?'),
+        h('div', { class: 'chips' },
+          h('button', { type: 'button', id: 'cp-pay-contado', class: 'chip toggle', 'aria-pressed': String(f.pay === 'contado'), onclick: () => { f.pay = 'contado'; render(); } }, 'Sí, la pagué ahora'),
+          h('button', { type: 'button', id: 'cp-pay-cuenta', class: 'chip toggle', 'aria-pressed': String(f.pay === 'cuenta'), onclick: () => { f.pay = 'cuenta'; render(); } }, 'No, quedo debiendo')),
+        f.pay === 'contado' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿De qué cuenta salió?'), accountChips(f.accountId, id => { f.accountId = id; render(); }, 'cp-acc'))
+          : h('div', { class: 'stack', style: 'gap:6px' }, !sp ? h('p', { class: 'small' }, 'Elegí el proveedor arriba: la compra queda como factura a pagarle.') : h('p', { class: 'small muted' }, 'Queda en la cuenta corriente de ' + sp.name + '.'),
+            h('label', { class: 'field', for: 'cp-due', style: 'max-width:240px' }, 'Vence', h('span', { class: 'hint' }, 'Si lo dejás vacío: fecha + ' + (sp && sp.termDays != null ? sp.termDays : 30) + ' días'), h('input', { id: 'cp-due', type: 'date', value: f.dueDate, onchange: e => { f.dueDate = e.target.value; } }))),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cp-save', onclick: submit }, 'Guardar compra'))));
+  }
+
+  function purchaseReceive() {
+    const p = purchaseById(stockUI.id);
+    if (!p) { stockUI = { tab: 'compras', mode: 'list' }; return stockCompras(); }
+    const rec = stockUI.rec || (stockUI.rec = {});
+    if (stockUI.changes) {
+      const ch = stockUI.changes;
+      const done = () => { stockUI = { tab: 'compras', mode: 'list' }; render(); };
+      return h('section', { class: 'card' }, h('span', { class: 'eyebrow' }, 'Compra ' + p.number + ' recibida'), h('h3', null, 'Cambió el costo de ' + plural(ch.length, 'artículo', 'artículos')),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Costo antes'), h('th', { class: 'r' }, 'Costo ahora'), h('th', { class: 'r' }, 'Venta hoy'), h('th', { class: 'r' }, 'Venta con el mismo recargo'), h('th', null, ''))),
+          h('tbody', null, ch.map((x, i) => h('tr', null, h('td', null, x.article.name), h('td', { class: 'r' }, x.oldCost == null ? '—' : money(x.oldCost)), h('td', { class: 'r' }, money(x.newCost)),
+            h('td', { class: 'r' }, x.oldPrice == null ? '—' : money(x.oldPrice)), h('td', { class: 'r' }, x.newPrice == null ? '—' : h('strong', null, money(x.newPrice))),
+            h('td', { class: 'r' }, x.done ? h('span', { class: 'pill pill-ok' }, x.done) : h('span', { class: 'row', style: 'justify-content:flex-end' },
+              x.newPrice != null ? h('button', { type: 'button', class: 'icon primary', id: 'cc-both-' + i, onclick: () => { const r = CP.applyCostUpdate(state, x.article.id, x.newCost, { keepMarkup: true }); if (r.ok) { state = r.state; save(); x.done = 'Costo y precio actualizados'; render(); } } }, 'Actualizar costo y precio') : null,
+              h('button', { type: 'button', class: 'icon', id: 'cc-cost-' + i, onclick: () => { const r = CP.applyCostUpdate(state, x.article.id, x.newCost, { keepMarkup: false }); if (r.ok) { state = r.state; save(); x.done = 'Solo el costo'; render(); } } }, 'Solo el costo'),
+              h('button', { type: 'button', class: 'icon', onclick: () => { x.done = 'Sin cambios'; render(); } }, 'Dejar como está')))))))),
+        h('p', { class: 'small muted' }, '«Actualizar costo y precio» mantiene la misma ganancia en porcentaje. «Solo el costo» deja el precio de venta como está (ganás menos).'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cc-done', onclick: done }, 'Listo')));
+    }
+    const go = () => {
+      const r = CP.receivePurchase(state, p.id, { date: today(), received: rec });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; state = r.state; save();
+      toast(r.purchase.status === 'recibida' ? 'Recibida completa: el stock ya sumó' : 'Recibida con diferencia: sumó lo que llegó');
+      if (r.costChanges.length) { stockUI = { ...stockUI, changes: r.costChanges.map(x => ({ ...x })) }; render(); } else { stockUI = { tab: 'compras', mode: 'list' }; render(); }
+    };
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { stockUI = { tab: 'compras', mode: 'list' }; flash = null; render(); } }, '← Volver a compras')),
+      h('section', { class: 'card' }, h('span', { class: 'eyebrow' }, 'Recibir compra ' + p.number), h('h3', null, (p.supplierId ? (supplierById(p.supplierId) || {}).name : 'Sin proveedor') + ' · ' + fmtDate(p.date)),
+        h('p', { class: 'small muted' }, 'Contá lo que llegó. Si llegó todo, tocá «Llegó completo». Si falta o sobra algo, corregí la cantidad.'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Pedido'), h('th', { class: 'r' }, 'Llegó'))),
+          h('tbody', null, p.lines.map(l => { const a = articleById(l.articleId);
+            return h('tr', null, h('td', null, a ? a.name : '—'), h('td', { class: 'r num' }, qtyTxt(l.qty)),
+              h('td', { class: 'r' }, h('input', { id: 'rec-' + l.articleId, type: 'text', inputmode: 'decimal', value: rec[l.articleId] == null ? qtyTxt(l.qty) : rec[l.articleId], style: 'max-width:90px;text-align:right', 'aria-label': 'Llegó de ' + (a ? a.name : ''), oninput: e => { rec[l.articleId] = e.target.value; } }))); })))),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rec-go', onclick: go }, 'Confirmar lo que llegó'))));
+  }
+
+  // En Depósito: compras que tienen que llegar.
+  function depRecibir() {
+    const pend = CP.pending(state);
+    return h('section', { class: 'card' }, h('h3', null, 'Compras por recibir'),
+      pend.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Compra'), h('th', null, 'Fecha'), h('th', null, 'Proveedor'), h('th', { class: 'r' }, 'Unidades'), h('th', null, ''))),
+        h('tbody', null, pend.map(p => h('tr', null, h('td', { class: 'num small' }, p.number), h('td', { class: 'num small' }, fmtDate(p.date)), h('td', null, p.supplierId ? (supplierById(p.supplierId) || {}).name : '—'),
+          h('td', { class: 'r num' }, qtyTxt(p.lines.reduce((t, l) => t + l.qty, 0))),
+          h('td', { class: 'r' }, h('button', { type: 'button', class: 'primary icon', id: 'dep-rec-' + p.id, onclick: () => { stockUI = { tab: 'compras', mode: 'list', sub: 'recibir', id: p.id, rec: {} }; location.hash = '#stock'; render(); } }, 'Recibir')))))))
+        : h('p', { class: 'muted' }, 'No hay compras esperando.'));
   }
 
   /* ---------- Clave para ver los números ---------- */
@@ -2025,6 +2151,7 @@
             h('button', { type: 'button', onclick: () => { f.supplierId = null; render(); focusLater('mov-supplier'); } }, 'Cambiar')),
           un.length ? h('div', { class: 'chips' }, un.slice(0, 6).map(u => h('button', { type: 'button', class: 'chip', onclick: () => { f.amount = C.formatMoney(u.due).replace('$ ', ''); render(); focusLater('mov-amount'); } }, (u.bill.number || 'Factura') + ' · vence ' + fmtDate(u.bill.dueDate) + ' · ' + C.formatMoney(u.due)))) : null,
           un.length ? h('p', { class: 'small muted' }, 'Tocá una factura para cargar su importe. El pago se aplica solo a la que vence primero.') : null); })() : null,
+      f.kind === 'compra' && C.has(state, 'stock') ? h('div', { class: 'msg info row between' }, h('span', null, 'Para que la compra sume al stock, cargala artículo por artículo en Stock → Compras.'), h('button', { type: 'button', id: 'go-compras', onclick: () => { stockUI = { tab: 'compras', mode: 'list', sub: 'nueva', cp: newPurchaseDraft() }; location.hash = '#stock'; render(); } }, 'Ir a Compras')) : null,
       f.kind === 'compra' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor o marca'),
         pick(state.suppliers, f.supplierId, x => { f.detail = x.name; f.supplierId = x.id; render(); }, 'Todavía no cargaste proveedores. Escribilo abajo.'),
         h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: 'Proveedor', 'aria-label': 'Proveedor', oninput: e => { f.detail = e.target.value; } })) : null,
@@ -2235,7 +2362,7 @@
   const personName = id => { const p = (state.people || []).find(x => x.id === id); return p ? p.name : '—'; };
 
   function depTabs() {
-    return h('div', { class: 'tabs', role: 'tablist' }, [['pendientes', 'Pendientes de entrega'], ['envios', 'Envíos']].map(([k, l]) =>
+    return h('div', { class: 'tabs', role: 'tablist' }, [['pendientes', 'Pendientes de entrega'], ['envios', 'Envíos'], C.has(state, 'stock') ? ['recibir', 'Recibir compras' + (CP.pending(state).length ? ' (' + CP.pending(state).length + ')' : '')] : null].filter(Boolean).map(([k, l]) =>
       h('button', { type: 'button', role: 'tab', id: 'dtab-' + k, 'aria-selected': String(depUI.tab === k && !depUI.shipId), onclick: () => { depUI = { tab: k }; flash = null; render(); } }, l)));
   }
 
@@ -2244,7 +2371,7 @@
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Depósito'), h('h1', null, depUI.shipId ? 'Envío ' + (shipById(depUI.shipId) || {}).number : 'Pedidos y envíos'))),
       depTabs(),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      depUI.shipId ? depShipment() : depUI.tab === 'envios' ? depShipments() : depPending());
+      depUI.shipId ? depShipment() : depUI.tab === 'envios' ? depShipments() : depUI.tab === 'recibir' ? depRecibir() : depPending());
   }
 
   function startShipment(clientId) {
