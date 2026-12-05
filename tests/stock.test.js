@@ -1,0 +1,81 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const C = require('../src/logic/core.js');
+const S = require('../src/logic/stock.js');
+const PV = require('../src/logic/proveedores.js');
+
+const base = () => C.emptyState('2026-12-01');
+
+test('precio de venta armado con recargo y rentabilidad bruta', () => {
+  assert.strictEqual(S.priceFromMarkup(10000, 80), 18000);
+  assert.deepStrictEqual(S.margin(10000, 18000), { gain: 8000, markup: 80, margin: 44.4 });
+  assert.deepStrictEqual(S.margin(null, 18000), { gain: null, markup: null, margin: null });
+});
+
+test('artículo: código automático, rubro y proveedor opcionales, stock inicial', () => {
+  let s = base();
+  const rb = S.addRubro(s, 'Remeras'); s = rb.state;
+  assert.strictEqual(S.addRubro(s, 'remeras').existed, true);
+  let r = S.addArticle(s, { name: 'Remera lisa negra M', rubroId: rb.rubro.id, cost: '10.000', markup: 80, barcode: '7790000000017', initialQty: 12 }, '2026-12-01');
+  assert.ok(r.ok, r.error);
+  assert.strictEqual(r.article.code, 'A-0001');
+  assert.strictEqual(r.article.price, 18000);
+  assert.strictEqual(r.article.supplierId, null);
+  s = r.state;
+  assert.strictEqual(S.stockOf(s, r.article.id), 12);
+  assert.strictEqual(S.findByCode(s, '7790000000017').id, r.article.id);
+  assert.strictEqual(S.findByCode(s, 'a-0001').id, r.article.id);
+  assert.strictEqual(S.addArticle(s, { name: 'Otra', barcode: '7790000000017' }).ok, false);
+  assert.strictEqual(S.addArticle(s, { name: '' }).ok, false);
+  // Precio puesto a mano
+  r = S.updateArticle(s, r.article.id, { priceMode: 'precio', price: '20.000' });
+  assert.strictEqual(r.state.articles[0].price, 20000);
+  // Con proveedor
+  const p = PV.addSupplier(s, { name: 'Textil Inventada' }); s = p.state;
+  r = S.addArticle(s, { name: 'Buzo', supplierId: p.supplier.id, cost: 20000, priceMode: 'precio', price: 35000 });
+  assert.ok(r.ok); assert.strictEqual(r.article.code, 'A-0002');
+  assert.strictEqual(S.removeRubro(s, rb.rubro.id).ok, false);
+});
+
+test('conteo de stock: diferencia y ajuste con motivo; resumen y stock bajo', () => {
+  let s = base();
+  let a = S.addArticle(s, { name: 'Remera', cost: 10000, priceMode: 'precio', price: 18000, initialQty: 10, minStock: 3 }); s = a.state;
+  let b = S.addArticle(s, { name: 'Pantalón', cost: 20000, priceMode: 'precio', price: 30000, initialQty: 2, minStock: 3 }); s = b.state;
+  s = S.addMove(s, { articleId: a.article.id, qty: -4, kind: 'venta' }).state;
+  assert.strictEqual(S.stockOf(s, a.article.id), 6);
+  const counts = { [a.article.id]: 5, [b.article.id]: 2 };
+  assert.deepStrictEqual(S.countDiff(s, counts).map(x => x.diff), [-1, 0]);
+  assert.strictEqual(S.applyCount(s, { date: '2026-12-05', counts }).ok, false);
+  const r = S.applyCount(s, { date: '2026-12-05', counts, reason: 'Pérdida o robo' });
+  assert.ok(r.ok); assert.strictEqual(r.adjusted, 1);
+  s = r.state;
+  assert.strictEqual(S.stockOf(s, a.article.id), 5);
+  const sm = S.summary(s);
+  assert.deepStrictEqual([sm.units, sm.atCost, sm.atPrice, sm.potentialGain], [7, 90000, 150000, 60000]);
+  assert.strictEqual(sm.low.length, 1);
+  assert.strictEqual(S.removeArticle(s, a.article.id).ok, false);
+  assert.strictEqual(S.search(s, 'rem')[0].name, 'Remera');
+});
+
+test('importar artículos: crea rubros y proveedores, actualiza por código', () => {
+  const rows = [['Lista de precios'], ['Código', 'Descripción', 'Rubro', 'Proveedor', 'Stock', 'Costo', 'Precio venta', 'EAN'],
+    ['R1', 'Remera lisa', 'Remeras', 'Textil Inventada', 10, 10000, 18000, '7790000000017'],
+    ['B1', 'Buzo frisa', 'Buzos', '', 4, '20.000', '35.000', ''],
+    ['R1', 'Remera repetida', 'Remeras', '', 1, 1, 1, '']];
+  const d = S.detectColumns(rows);
+  assert.ok(d.ok);
+  let plan = S.planImport(base(), rows, d.headerRow, d.columns);
+  assert.deepStrictEqual([plan.summary.added, plan.summary.ignored], [2, 1]);
+  let s = S.applyImport(base(), plan, { date: '2026-12-01' }).state;
+  assert.strictEqual(s.articles.length, 2);
+  assert.strictEqual(s.rubros.length, 2);
+  assert.strictEqual(s.suppliers.length, 1);
+  assert.strictEqual(s.articles[1].cost, 20000);
+  assert.strictEqual(S.stockOf(s, s.articles[0].id), 10);
+  // Reimportar con precio nuevo actualiza sin duplicar
+  rows[2][6] = 19000;
+  plan = S.planImport(s, rows, d.headerRow, d.columns);
+  s = S.applyImport(s, plan).state;
+  assert.strictEqual(s.articles.length, 2);
+  assert.strictEqual(s.articles[0].price, 19000);
+});

@@ -1,0 +1,237 @@
+/*
+ * Cadelo — Stock: rubros, artículos (productos para vender y materiales para servicios),
+ * precio de costo y de venta, rentabilidad bruta, código de barras, movimientos de stock
+ * y conteo. El stock de cada artículo es la suma de sus movimientos. Funciones puras.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'), root.CadeloTabular || req('./tabular.js'), root.CadeloProveedores || req('./proveedores.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloStock = api;
+})(typeof self !== 'undefined' ? self : this, function (C, T, PV) {
+  'use strict';
+  const r2 = C.round2;
+  const TYPES = { producto: 'Para vender', material: 'Material para servicios' };
+  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', orden: 'Usado en un trabajo', anulacion: 'Anulación' };
+  const REASONS = ['Rotura', 'Pérdida o robo', 'Error de carga', 'Vencimiento', 'Uso interno', 'Sobrante'];
+  const arts = s => s.articles || [];
+  const moves = s => s.stockMoves || [];
+  const rubros = s => s.rubros || [];
+  const num = v => { if (v === '' || v == null) return null; const n = typeof v === 'number' ? v : C.parseMoney(v); return n == null ? null : n; };
+  const qtyOf = v => { if (v === '' || v == null) return null; const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  const sameName = (a, b) => C.normalizeText(a) === C.normalizeText(b);
+
+  /* ---------- Rubros ---------- */
+  function addRubro(state, name) {
+    const n = C.cleanName(name);
+    if (!n) return { ok: false, error: 'Escribí el nombre del rubro.' };
+    const found = rubros(state).find(r => sameName(r.name, n));
+    if (found) return { ok: true, rubro: found, state, existed: true };
+    const r = { id: C.uid('rub'), name: n };
+    return { ok: true, rubro: r, state: { ...state, rubros: [...rubros(state), r] } };
+  }
+  function renameRubro(state, id, name) {
+    const n = C.cleanName(name);
+    if (!n) return { ok: false, error: 'El nombre no puede quedar vacío.' };
+    if (rubros(state).some(r => r.id !== id && sameName(r.name, n))) return { ok: false, error: 'Ya hay un rubro con ese nombre.' };
+    return { ok: true, state: { ...state, rubros: rubros(state).map(r => r.id === id ? { ...r, name: n } : r) } };
+  }
+  function removeRubro(state, id) {
+    if (arts(state).some(a => a.rubroId === id)) return { ok: false, error: 'El rubro tiene artículos: pasalos a otro rubro antes de borrarlo.' };
+    return { ok: true, state: { ...state, rubros: rubros(state).filter(r => r.id !== id) } };
+  }
+
+  /* ---------- Precio y rentabilidad bruta ---------- */
+  // Recargo sobre el costo → precio de venta; o precio de venta → cuánto se gana.
+  function priceFromMarkup(cost, markup) { return cost == null || markup == null ? null : Math.round(cost * (1 + markup / 100)); }
+  function margin(cost, price) {
+    if (cost == null || price == null || price <= 0) return { gain: null, markup: null, margin: null };
+    const gain = r2(price - cost);
+    return { gain, markup: cost > 0 ? Math.round(gain / cost * 1000) / 10 : null, margin: Math.round(gain / price * 1000) / 10 };
+  }
+
+  /* ---------- Artículos ---------- */
+  function formatCode(n) { return 'A-' + String(n).padStart(4, '0'); }
+  function validate(state, a, id) {
+    if (!a.name) return 'Escribí la descripción del artículo.';
+    if (a.code && arts(state).some(x => x.id !== id && x.code === a.code)) return 'Ya hay un artículo con el código ' + a.code + '.';
+    if (a.barcode && arts(state).some(x => x.id !== id && x.barcode === a.barcode)) return 'Ese código de barras ya es de otro artículo.';
+    if (a.cost != null && a.cost < 0) return 'El costo no puede ser negativo.';
+    if (a.price != null && a.price < 0) return 'El precio no puede ser negativo.';
+    if (a.rubroId && !rubros(state).some(r => r.id === a.rubroId)) return 'Ese rubro no existe.';
+    if (a.supplierId && !(state.suppliers || []).some(p => p.id === a.supplierId)) return 'Ese proveedor no existe.';
+    return null;
+  }
+  function normalize(data) {
+    const a = {
+      name: C.cleanName(data.name || ''), code: C.cleanName(data.code || ''), barcode: String(data.barcode || '').trim(),
+      type: TYPES[data.type] ? data.type : 'producto', rubroId: data.rubroId || null, supplierId: data.supplierId || null,
+      cost: num(data.cost), priceMode: data.priceMode === 'precio' ? 'precio' : 'recargo', markup: data.markup === '' || data.markup == null ? null : qtyOf(data.markup),
+      price: num(data.price), minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
+    };
+    if (a.priceMode === 'recargo' && a.markup != null && a.cost != null) a.price = priceFromMarkup(a.cost, a.markup);
+    return a;
+  }
+  function addArticle(state, data, today = C.isoDate(new Date())) {
+    const a = normalize(data);
+    const seq = (state.articleSeq || 0) + 1;
+    if (!a.code) a.code = formatCode(seq);
+    const err = validate(state, a, null); if (err) return { ok: false, error: err };
+    const art = { id: C.uid('art'), ...a, createdAt: today };
+    let s = { ...state, articles: [...arts(state), art], articleSeq: seq };
+    const q = qtyOf(data.initialQty);
+    if (q) s = addMove(s, { articleId: art.id, date: data.date || today, qty: q, kind: 'inicial', cost: art.cost }).state;
+    return { ok: true, article: art, state: s };
+  }
+  function updateArticle(state, id, patch) {
+    const cur = arts(state).find(a => a.id === id);
+    if (!cur) return { ok: false, error: 'No encontré ese artículo.' };
+    const a = { ...cur, ...normalize({ ...cur, ...patch }) };
+    if (!a.code) a.code = cur.code;
+    const err = validate(state, a, id); if (err) return { ok: false, error: err };
+    return { ok: true, state: { ...state, articles: arts(state).map(x => x.id === id ? a : x) } };
+  }
+  function removeArticle(state, id) {
+    if (moves(state).some(m => m.articleId === id && m.kind !== 'inicial')) return { ok: false, error: 'Tiene movimientos: no se puede borrar. Podés darlo de baja para que no aparezca.' };
+    return { ok: true, state: { ...state, articles: arts(state).filter(a => a.id !== id), stockMoves: moves(state).filter(m => m.articleId !== id) } };
+  }
+
+  // Búsqueda: código de barras o código exacto primero; después por palabras.
+  function findByCode(state, code) {
+    const k = String(code || '').trim();
+    if (!k) return null;
+    return arts(state).find(a => a.barcode === k) || arts(state).find(a => a.code.toLowerCase() === k.toLowerCase()) || null;
+  }
+  function search(state, q, { limit = 10, type = null, rubroId = null, supplierId = null, includeInactive = false } = {}) {
+    let list = arts(state).filter(a => (includeInactive || a.active) && (!type || a.type === type) && (!rubroId || a.rubroId === rubroId) && (!supplierId || a.supplierId === supplierId));
+    const n = C.normalizeText(q);
+    if (!n) return list.slice().sort((a, b) => a.name.localeCompare(b.name, 'es')).slice(0, limit);
+    const exact = findByCode({ articles: list }, q);
+    const toks = n.split(' ');
+    const res = list.map(a => {
+      const hay = C.normalizeText(a.name) + ' ' + C.normalizeText(a.code) + ' ' + a.barcode;
+      if (!toks.every(t => hay.includes(t))) return null;
+      return { a, score: a === exact ? 9 : C.normalizeText(a.name).startsWith(n) ? 3 : 1 };
+    }).filter(Boolean).sort((x, y) => y.score - x.score || x.a.name.localeCompare(y.a.name, 'es'));
+    return res.slice(0, limit).map(x => x.a);
+  }
+
+  /* ---------- Movimientos de stock ---------- */
+  function addMove(state, { articleId, date, qty, kind, refId, note, cost }) {
+    if (!arts(state).some(a => a.id === articleId)) return { ok: false, error: 'No encontré ese artículo.' };
+    const q = qtyOf(qty);
+    if (q == null || q === 0) return { ok: false, error: 'Poné la cantidad.' };
+    if (!MOVE_KINDS[kind]) return { ok: false, error: 'Tipo de movimiento inválido.' };
+    const m = { id: C.uid('stk'), articleId, date: date || C.isoDate(new Date()), qty: q, kind, refId: refId || null, note: C.cleanName(note || ''), cost: cost == null ? null : cost };
+    return { ok: true, move: m, state: { ...state, stockMoves: [...moves(state), m] } };
+  }
+  function stockOf(state, articleId, upTo = null) {
+    return r2(moves(state).filter(m => m.articleId === articleId && (!upTo || m.date <= upTo)).reduce((t, m) => t + m.qty, 0));
+  }
+  function stockMap(state) {
+    const m = new Map();
+    for (const x of moves(state)) m.set(x.articleId, r2((m.get(x.articleId) || 0) + x.qty));
+    return m;
+  }
+  function articleMoves(state, articleId) { return moves(state).filter(m => m.articleId === articleId).sort((a, b) => b.date.localeCompare(a.date)); }
+
+  /* ---------- Conteo de stock ---------- */
+  // Se cuenta lo que hay; la diferencia se ajusta con un motivo.
+  function countDiff(state, counts) {
+    const st = stockMap(state);
+    return Object.entries(counts).map(([articleId, counted]) => {
+      const c = qtyOf(counted);
+      if (c == null) return null;
+      const sys = st.get(articleId) || 0;
+      return { articleId, system: sys, counted: c, diff: r2(c - sys) };
+    }).filter(Boolean);
+  }
+  function applyCount(state, { date, counts, reason }) {
+    const rows = countDiff(state, counts).filter(x => x.diff !== 0);
+    if (!rows.length) return { ok: false, error: 'No hay diferencias para ajustar.' };
+    if (!C.cleanName(reason || '')) return { ok: false, error: 'Elegí o escribí el motivo de la diferencia.' };
+    let s = state;
+    for (const x of rows) s = addMove(s, { articleId: x.articleId, date, qty: x.diff, kind: 'ajuste', note: reason }).state;
+    return { ok: true, adjusted: rows.length, state: { ...s, stockCounts: [...(state.stockCounts || []), { id: C.uid('cnt'), date, reason: C.cleanName(reason), rows }] } };
+  }
+
+  /* ---------- Resúmenes ---------- */
+  function summary(state, { type = null } = {}) {
+    const st = stockMap(state);
+    let units = 0, atCost = 0, atPrice = 0, low = [], negative = [], noCost = 0;
+    for (const a of arts(state)) {
+      if (!a.active || (type && a.type !== type)) continue;
+      const q = st.get(a.id) || 0;
+      if (q > 0) { units += q; atCost += q * (a.cost || 0); atPrice += q * (a.price || 0); }
+      if (q > 0 && a.cost == null) noCost++;
+      if (q < 0) negative.push({ article: a, qty: q });
+      else if (a.minStock != null && q <= a.minStock) low.push({ article: a, qty: q });
+    }
+    return { units: r2(units), atCost: r2(atCost), atPrice: r2(atPrice), potentialGain: r2(atPrice - atCost), low, negative, noCost };
+  }
+
+  /* ---------- Importar artículos desde Excel ---------- */
+  const IMPORT_FIELDS = {
+    name: { label: 'Descripción', required: true, exact: ['descripcion', 'articulo', 'producto', 'nombre', 'detalle'], contains: ['descripcion', 'articulo', 'producto', 'nombre'] },
+    code: { label: 'Código', exact: ['codigo', 'cod', 'sku', 'id', 'cod articulo', 'codigo articulo'], contains: ['codigo', 'sku'], exclude: ['barra', 'ean', 'proveedor', 'postal'] },
+    barcode: { label: 'Código de barras', exact: ['ean', 'barras', 'codigo de barras', 'cod barras', 'upc'], contains: ['barra', 'ean', 'upc'] },
+    rubro: { label: 'Rubro', exact: ['rubro', 'categoria', 'familia', 'linea', 'seccion'], contains: ['rubro', 'categoria', 'familia'] },
+    supplier: { label: 'Proveedor', exact: ['proveedor', 'marca'], contains: ['proveedor', 'marca'] },
+    qty: { label: 'Cantidad en stock', exact: ['stock', 'cantidad', 'existencia', 'cant', 'unidades'], contains: ['stock', 'existencia', 'cantidad'] },
+    cost: { label: 'Precio de costo', exact: ['costo', 'precio costo', 'precio de costo', 'p costo'], contains: ['costo'] },
+    price: { label: 'Precio de venta', exact: ['precio', 'venta', 'precio venta', 'precio de venta', 'pvp', 'p venta', 'lista'], contains: ['venta', 'pvp', 'precio'] },
+  };
+  function detectColumns(rows) { return T.detectHeader(rows, IMPORT_FIELDS); }
+  function planImport(state, rows, headerRow, columns) {
+    if (columns.name == null) return { ok: false, error: 'Elegí cuál columna tiene la descripción.' };
+    const items = [], ignored = [];
+    const seen = new Set();
+    for (const r of T.dataRows(rows, headerRow, columns.name)) {
+      const raw = f => (columns[f] == null ? null : r.cells[columns[f]]);
+      const txt = f => (columns[f] == null ? '' : T.cellText(raw(f)));
+      const name = C.cleanName(txt('name'));
+      if (!name) { ignored.push({ row: r.rowNumber, reason: 'Sin descripción' }); continue; }
+      const code = txt('code'), barcode = txt('barcode');
+      const key = code || barcode || C.normalizeText(name);
+      if (seen.has(key)) { ignored.push({ row: r.rowNumber, reason: 'Repetido en la planilla' }); continue; }
+      seen.add(key);
+      const n = f => { const v = raw(f); if (v == null || v === '') return null; const x = T.cellNumber(v); return x == null ? null : x; };
+      items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), qty: n('qty'), cost: n('cost'), price: n('price') });
+    }
+    let added = 0, updated = 0;
+    for (const it of items) (it.code && arts(state).some(a => a.code === it.code)) || (it.barcode && arts(state).some(a => a.barcode === it.barcode)) ? updated++ : added++;
+    return { ok: true, items, ignored, summary: { total: items.length, added, updated, ignored: ignored.length } };
+  }
+  function applyImport(state, plan, { date = C.isoDate(new Date()), type = 'producto' } = {}) {
+    let s = state;
+    for (const it of plan.items) {
+      let rubroId = null, supplierId = null;
+      if (it.rubro) { const r = addRubro(s, it.rubro); s = r.state; rubroId = r.rubro.id; }
+      if (it.supplier) {
+        const found = (s.suppliers || []).find(p => sameName(p.name, it.supplier));
+        if (found) supplierId = found.id; else { const r = PV.addSupplier(s, { name: it.supplier }); if (r.ok) { s = r.state; supplierId = r.supplier.id; } }
+      }
+      const cur = (it.code && arts(s).find(a => a.code === it.code)) || (it.barcode && arts(s).find(a => a.barcode === it.barcode));
+      if (cur) {
+        const patch = {};
+        if (it.cost != null) patch.cost = it.cost;
+        if (it.price != null) { patch.price = it.price; patch.priceMode = 'precio'; }
+        if (rubroId && !cur.rubroId) patch.rubroId = rubroId;
+        if (supplierId && !cur.supplierId) patch.supplierId = supplierId;
+        if (it.barcode && !cur.barcode) patch.barcode = it.barcode;
+        const r = updateArticle(s, cur.id, patch); if (r.ok) s = r.state;
+      } else {
+        const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, date }, date);
+        if (r.ok) s = r.state;
+      }
+    }
+    return { ok: true, state: s };
+  }
+
+  return {
+    TYPES, MOVE_KINDS, REASONS, addRubro, renameRubro, removeRubro,
+    priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search,
+    addMove, stockOf, stockMap, articleMoves, countDiff, applyCount, summary,
+    IMPORT_FIELDS, detectColumns, planImport, applyImport,
+  };
+});

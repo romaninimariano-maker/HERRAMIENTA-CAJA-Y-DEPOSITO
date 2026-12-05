@@ -10,6 +10,7 @@
   const F = window.CadeloFiscal;
   const P = window.CadeloReportes;
   const PV = window.CadeloProveedores;
+  const S = window.CadeloStock;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -463,6 +464,7 @@
     { id: 'tablero', label: 'Tablero', hidden: true },
     { id: 'clientes', label: 'Clientes' },
     { id: 'proveedores', label: 'Proveedores' },
+    { id: 'stock', label: 'Stock', needs: 'stock' },
     { id: 'remitos', label: 'Remitos', needs: 'deposito' },
     { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', needs: 'deposito' },
@@ -492,7 +494,7 @@
     const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.upsell || lockedFeatures().length)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const mod = MODULES.find(m => m.id === route);
     const body = mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
     return h('div', { class: 'shell' },
@@ -515,6 +517,7 @@
     if (id === 'logistica') logUI = { tab: 'hoja' };
     if (id === 'reportes') repUI = { view: null };
     if (id === 'proveedores') provUI = { mode: 'list' };
+    if (id === 'stock') stockUI = { tab: 'articulos', mode: 'list' };
     flash = null; confirming = null;
     if (currentRoute() === id) render();
   }
@@ -793,6 +796,213 @@
           h('thead', null, h('tr', null, h('th', null, 'Proveedor'), h('th', { class: 'r' }, 'Facturó'), h('th', { class: 'r' }, 'Le pagaste'), h('th', { class: 'r' }, 'Pagos'))),
           h('tbody', null, rows.map(x => h('tr', null, h('td', null, x.name), h('td', { class: 'r' }, x.billed ? money(x.billed) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, money(x.paid)), h('td', { class: 'r num' }, String(x.count)))))))
           : h('p', { class: 'muted' }, 'No hubo compras ni pagos a proveedores en el período.')));
+  }
+
+  /* ---------- Stock ---------- */
+  let stockUI = { tab: 'articulos', mode: 'list' };
+  const articleById = id => (state.articles || []).find(a => a.id === id);
+  const rubroName = id => { const r = (state.rubros || []).find(x => x.id === id); return r ? r.name : ''; };
+  const looksLikeCode = s => /^[0-9A-Za-z-]{6,}$/.test(s) && /\d/.test(s) && !/\s/.test(s);
+  const pct = v => v == null ? '—' : String(v).replace('.', ',') + '%';
+  const qtyTxt = v => (Math.round(v * 100) / 100).toString().replace('.', ',');
+  const ivaNote = () => C.usesIva(state.business.fiscal) ? ' (sin IVA)' : '';
+
+  function blankArticleDraft(patch) { return { type: 'producto', name: '', code: '', barcode: '', unit: 'unidad', rubroId: stockUI.rubro || null, supplierId: null, cost: '', priceMode: 'recargo', markup: '', price: '', minStock: '', initialQty: '', ...(patch || {}) }; }
+  function openArticle(a) { stockUI = { tab: 'articulos', mode: 'ficha', id: a.id }; flash = null; confirming = null; render(); scrollTop(); }
+  function newArticle(patch) { stockUI = { tab: 'articulos', mode: 'nuevo', draft: blankArticleDraft(patch) }; flash = null; render(); scrollTop(); focusLater(patch && patch.barcode ? 'art-name' : 'art-name'); }
+
+  // Caja de "Escaneá o buscá": la pistola escribe el código y aprieta Enter.
+  function scanBox({ id, placeholder, onArticle, onUnknown, type }) {
+    return picker({ id, placeholder: placeholder || 'Escaneá el código o escribí la descripción', label: 'Escaneá o buscá un artículo',
+      search: q => { const ex = S.findByCode(state, q); const res = S.search(state, q, { type }); return ex && !res.includes(ex) ? [ex, ...res] : res; },
+      name: a => a.name, meta: a => [a.code, a.barcode, 'Stock ' + qtyTxt(S.stockOf(state, a.id))].filter(Boolean).join(' · '),
+      onPick: onArticle, onCreate: onUnknown ? txt => onUnknown(txt) : null, createText: '＋ No está cargado: crear «{n}»' });
+  }
+
+  function viewStock() {
+    if (stockUI.mode === 'ficha' || stockUI.mode === 'nuevo') return viewArticleCard();
+    if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', fields: S.IMPORT_FIELDS,
+      detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => S.planImport(state, rows, hr, cols), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
+      cols: [['Código', 'code'], ['Descripción', 'name'], ['Rubro', 'rubro'], ['Proveedor', 'supplier'], ['Stock', 'qty'], ['Costo', 'cost'], ['Venta', 'price']],
+      onBack: () => { stockUI = { tab: 'articulos', mode: 'list' }; flash = null; render(); }, onDone: () => { stockUI = { tab: 'articulos', mode: 'list' }; render(); } });
+    const tabs = [['articulos', 'Artículos'], ['rubros', 'Rubros'], ['conteo', 'Conteo de stock']];
+    const body = { articulos: stockArticles, rubros: stockRubros, conteo: stockCount }[stockUI.tab] || stockArticles;
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Stock'), h('h1', null, (state.articles || []).length ? plural(state.articles.length, 'artículo', 'artículos') : 'Tu stock')),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', id: 'art-import', onclick: () => { stockUI = { tab: 'articulos', mode: 'importar', step: 'archivo' }; flash = null; render(); } }, 'Importar desde Excel'),
+          h('button', { type: 'button', class: 'primary', id: 'art-new', onclick: () => newArticle() }, 'Nuevo artículo'))),
+      h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { type: 'button', role: 'tab', id: 'stab-' + k, 'aria-selected': String(stockUI.tab === k), onclick: () => { stockUI = { tab: k, mode: 'list' }; flash = null; confirming = null; render(); } }, l))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      body());
+  }
+
+  function stockArticles() {
+    const st = S.stockMap(state);
+    const sm = S.summary(state);
+    const all = (state.articles || []).filter(a => a.active || stockUI.showInactive);
+    const types = new Set(all.map(a => a.type));
+    const byType = stockUI.type ? all.filter(a => a.type === stockUI.type) : all;
+    const rubs = (state.rubros || []).filter(r => byType.some(a => a.rubroId === r.id));
+    const inRubro = stockUI.rubro ? byType.filter(a => a.rubroId === stockUI.rubro) : byType;
+    const provIds = [...new Set(inRubro.map(a => a.supplierId).filter(Boolean))];
+    const list = (stockUI.prov ? inRubro.filter(a => a.supplierId === stockUI.prov) : inRubro).slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const chip = (id, label, on, fn) => h('button', { type: 'button', id, class: 'chip toggle', 'aria-pressed': String(on), onclick: fn }, label);
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' },
+        h('div', { class: 'stats' }, stat('Unidades en stock', qtyTxt(sm.units)), statMoney('Valor a costo' + ivaNote(), sm.atCost), statMoney('Valor a precio de venta', sm.atPrice), statMoney('Ganancia bruta si se vende todo', sm.potentialGain)),
+        sm.low.length ? h('div', { class: 'msg warn' }, h('strong', null, 'Stock bajo: '), sm.low.slice(0, 6).map(x => x.article.name + ' (' + qtyTxt(x.qty) + ')').join(', ') + (sm.low.length > 6 ? '…' : '') + '.') : null,
+        sm.negative.length ? h('div', { class: 'msg error' }, h('strong', null, 'Stock en negativo: '), sm.negative.slice(0, 6).map(x => x.article.name + ' (' + qtyTxt(x.qty) + ')').join(', ') + '. Revisá con un conteo.') : null),
+      h('div', { class: 'card' },
+        h('label', { class: 'field', for: 'art-scan' }, 'Escaneá o buscá', h('span', { class: 'hint' }, 'Con la pistola: poné el cursor acá y pasá el código. También busca por descripción o código.')),
+        scanBox({ id: 'art-scan', onArticle: openArticle, onUnknown: txt => newArticle(looksLikeCode(txt) ? { barcode: txt } : { name: txt }) })),
+      h('section', { class: 'card' },
+        types.size > 1 ? h('div', { class: 'chips' }, chip('ty-all', 'Todo', !stockUI.type, () => { stockUI = { ...stockUI, type: null, rubro: null, prov: null }; render(); }),
+          Object.entries(S.TYPES).map(([k, l]) => chip('ty-' + k, l, stockUI.type === k, () => { stockUI = { ...stockUI, type: k, rubro: null, prov: null }; render(); }))) : null,
+        rubs.length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Rubro'),
+          h('div', { class: 'chips' }, chip('rb-all', 'Todos', !stockUI.rubro, () => { stockUI = { ...stockUI, rubro: null, prov: null }; render(); }),
+            rubs.map(r => chip('rb-' + r.id, r.name, stockUI.rubro === r.id, () => { stockUI = { ...stockUI, rubro: r.id, prov: null }; render(); })))) : null,
+        stockUI.rubro && provIds.length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor'),
+          h('div', { class: 'chips' }, chip('pv-all', 'Todos', !stockUI.prov, () => { stockUI = { ...stockUI, prov: null }; render(); }),
+            provIds.map(id => chip('pv-' + id, (supplierById(id) || {}).name || '—', stockUI.prov === id, () => { stockUI = { ...stockUI, prov: id }; render(); })))) : null,
+        !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste artículos'), h('p', null, 'Importalos desde el Excel de tu lista de precios o de tu sistema, o cargalos uno por uno con «Nuevo artículo». Con la pistola, escaneá un código que no esté cargado y Cadelo te ofrece crearlo.'))
+          : h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+            h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Descripción'), h('th', null, 'Rubro'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r' }, 'Costo'), h('th', { class: 'r' }, 'Venta'), h('th', { class: 'r' }, 'Ganancia'))),
+            h('tbody', null, list.slice(0, listLimit).map(a => { const q = st.get(a.id) || 0; const mg = S.margin(a.cost, a.price);
+              return h('tr', { tabindex: '0', onclick: () => openArticle(a), onkeydown: e => { if (e.key === 'Enter') openArticle(a); } },
+                h('td', { class: 'num small muted' }, a.code), h('td', null, h('strong', null, a.name), !a.active ? h('span', { class: 'tag' }, 'De baja') : null, a.type === 'material' && types.size > 1 ? h('span', { class: 'tag' }, 'Material') : null),
+                h('td', { class: 'small' }, rubroName(a.rubroId) || h('span', { class: 'muted' }, '—')),
+                h('td', { class: 'r num' }, h('span', { class: q < 0 ? 'neg' : a.minStock != null && q <= a.minStock ? 'pill pill-warn' : '' }, qtyTxt(q))),
+                h('td', { class: 'r' }, a.cost != null ? money(a.cost) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, a.price != null ? money(a.price) : h('span', { class: 'muted' }, '—')),
+                h('td', { class: 'r num small' }, pct(mg.markup))); })))),
+        list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
+        all.length ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null));
+  }
+
+  function viewArticleCard() {
+    const isNew = stockUI.mode === 'nuevo';
+    const a = isNew ? null : articleById(stockUI.id);
+    if (!isNew && !a) { stockUI = { tab: 'articulos', mode: 'list' }; return viewStock(); }
+    if (!isNew && (!stockUI.draft || stockUI.draftFor !== a.id)) {
+      stockUI = { ...stockUI, draftFor: a.id, dirty: false, draft: { ...a, cost: a.cost == null ? '' : C.formatMoney(a.cost).replace('$ ', ''), price: a.price == null ? '' : C.formatMoney(a.price).replace('$ ', ''), markup: a.markup == null ? '' : String(a.markup).replace('.', ','), minStock: a.minStock == null ? '' : String(a.minStock) } };
+    }
+    const d = stockUI.draft;
+    const touch = () => { if (!stockUI.dirty) { stockUI.dirty = true; render(); } };
+    const field = (f, label, hint, attrs, rerender) => h('label', { class: 'field', for: 'art-' + f }, label, hint ? h('span', { class: 'hint' }, hint) : null,
+      h('input', { id: 'art-' + f, type: 'text', value: d[f] == null ? '' : d[f], ...(attrs || {}), oninput: e => { d[f] = e.target.value; touch(); }, onchange: rerender ? () => render() : null }));
+    const cost = C.parseMoney(d.cost);
+    const markup = d.markup === '' ? null : Number(String(d.markup).replace(',', '.'));
+    const price = d.priceMode === 'recargo' ? S.priceFromMarkup(cost, Number.isFinite(markup) ? markup : null) : C.parseMoney(d.price);
+    const mg = S.margin(cost, price);
+    const back = () => { if (stockUI.dirty && !isNew) { stockUI = { ...stockUI, leaving: true }; render(); return; } stockUI = { tab: 'articulos', mode: 'list', rubro: stockUI.rubro }; flash = null; confirming = null; render(); };
+    const save = again => {
+      const data = { ...d, markup: d.markup === '' ? null : d.markup };
+      const r = isNew ? S.addArticle(state, data, today()) : S.updateArticle(state, a.id, data);
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return false; }
+      flash = null; set(r.state);
+      if (isNew && again) { stockUI = { tab: 'articulos', mode: 'nuevo', draft: blankArticleDraft({ rubroId: d.rubroId, supplierId: d.supplierId, type: d.type, priceMode: d.priceMode, markup: d.markup }) }; render(); focusLater('art-name'); toast('Artículo guardado: ' + r.article.code); }
+      else if (isNew) { openArticle(r.article); toast('Artículo guardado: ' + r.article.code); }
+      else { stockUI = { ...stockUI, dirty: false, draft: null, leaving: false }; render(); toast('Cambios guardados'); }
+      return true;
+    };
+    const discard = () => { stockUI = { ...stockUI, dirty: false, draft: null, leaving: false }; flash = null; render(); };
+    const saveBar = !isNew && stockUI.dirty ? h('div', { class: 'savebar' }, h('span', null, stockUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : 'Tenés cambios sin guardar.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-save', onclick: () => { const lv = stockUI.leaving; if (save() && lv) { stockUI = { tab: 'articulos', mode: 'list' }; render(); } } }, 'Guardar cambios'),
+        h('button', { type: 'button', id: 'art-cancel', onclick: () => { const lv = stockUI.leaving; discard(); if (lv) { stockUI = { tab: 'articulos', mode: 'list' }; render(); } } }, stockUI.leaving ? 'Salir sin guardar' : 'Cancelar'))) : null;
+    const sp = d.supplierId ? supplierById(d.supplierId) : null;
+    const q = a ? S.stockOf(state, a.id) : 0;
+    const mv = a ? S.articleMoves(state, a.id) : [];
+    const addRub = () => { const inp = document.getElementById('art-newrubro'); const r = S.addRubro(state, inp.value); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } d.rubroId = r.rubro.id; stockUI.dirty = true; flash = null; set(r.state); };
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: back }, '← Volver al stock')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, isNew ? 'Nuevo artículo' : 'Ficha del artículo · ' + a.code), h('h1', null, isNew ? (d.name || 'Nuevo artículo') : a.name))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      saveBar,
+      h('section', { class: 'card' }, h('h3', null, '¿Para qué es?'),
+        h('div', { class: 'chips' }, Object.entries(S.TYPES).map(([k, l]) => h('button', { type: 'button', id: 'art-type-' + k, class: 'chip toggle', 'aria-pressed': String(d.type === k), onclick: () => { d.type = k; stockUI.dirty = true; render(); } }, l))),
+        h('p', { class: 'small muted' }, d.type === 'material' ? 'Repuestos e insumos que usás en tus trabajos (por ejemplo, un mecánico o un gasista). Salen del stock en la orden de trabajo.' : 'Lo que vendés tal cual. Sale del stock en el remito.')),
+      h('section', { class: 'card' }, h('h3', null, 'Datos'),
+        field('name', 'Descripción', 'Por ejemplo: Remera lisa negra talle M'),
+        h('div', { class: 'grid2' },
+          field('barcode', 'Código de barras', 'Poné el cursor acá y pasá la pistola', { inputmode: 'numeric', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); focusLater('art-cost'); } } }),
+          field('code', 'Código interno', isNew ? 'Si lo dejás vacío, Cadelo pone uno (A-0001…)' : null),
+          field('unit', 'Unidad', 'Unidad, metro, kilo, litro…'))),
+      h('section', { class: 'card' }, h('h3', null, 'Rubro'),
+        h('div', { class: 'chips' }, h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!d.rubroId), onclick: () => { d.rubroId = null; stockUI.dirty = true; render(); } }, 'Sin rubro'),
+          (state.rubros || []).map(r => h('button', { type: 'button', id: 'art-rb-' + r.id, class: 'chip toggle', 'aria-pressed': String(d.rubroId === r.id), onclick: () => { d.rubroId = r.id; stockUI.dirty = true; render(); } }, r.name))),
+        h('div', { class: 'inline-add' }, h('input', { id: 'art-newrubro', type: 'text', placeholder: 'Rubro nuevo: remeras, buzos, repuestos…', 'aria-label': 'Rubro nuevo', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addRub(); } } }), h('button', { type: 'button', id: 'art-addrubro', onclick: addRub }, 'Agregar rubro'))),
+      h('section', { class: 'card' }, h('h3', null, 'Proveedor ', h('span', { class: 'muted small', style: 'font-weight:450' }, '(opcional)')),
+        sp ? h('div', { class: 'row between' }, h('div', null, h('strong', null, sp.name), h('div', { class: 'small muted' }, supplierMeta(sp))), h('button', { type: 'button', onclick: () => { d.supplierId = null; stockUI.dirty = true; render(); } }, 'Quitar'))
+          : supplierPicker('art-supplier', p => { d.supplierId = p.id; stockUI.dirty = true; render(); }, 'Buscá o creá el proveedor (si no lo cargás, no pasa nada)')),
+      h('section', { class: 'card' }, h('h3', null, 'Precio'),
+        h('div', { class: 'grid2' }, field('cost', 'Precio de costo' + ivaNote(), 'Lo que te cuesta a vos', { inputmode: 'decimal', class: 'money', placeholder: '$ 0' }, true)),
+        h('div', { class: 'chips' },
+          h('button', { type: 'button', id: 'art-pm-recargo', class: 'chip toggle', 'aria-pressed': String(d.priceMode === 'recargo'), onclick: () => { d.priceMode = 'recargo'; stockUI.dirty = true; render(); } }, 'Le sumo un % al costo'),
+          h('button', { type: 'button', id: 'art-pm-precio', class: 'chip toggle', 'aria-pressed': String(d.priceMode === 'precio'), onclick: () => { if (d.priceMode === 'recargo' && price != null) d.price = C.formatMoney(price).replace('$ ', ''); d.priceMode = 'precio'; stockUI.dirty = true; render(); } }, 'Pongo el precio de venta')),
+        d.priceMode === 'recargo' ? h('div', { class: 'grid2' }, field('markup', 'Recargo sobre el costo (%)', 'Por ejemplo: 80', { inputmode: 'decimal' }, true))
+          : h('div', { class: 'grid2' }, field('price', 'Precio de venta' + ivaNote(), null, { inputmode: 'decimal', class: 'money', placeholder: '$ 0' }, true)),
+        h('div', { class: 'stats' }, statMoney('Precio de venta', price || 0), mg.gain == null ? stat('Ganancia por unidad', '—') : statMoney('Ganancia por unidad', mg.gain),
+          stat('Recargo sobre el costo', pct(mg.markup)), stat('Margen sobre la venta', pct(mg.margin))),
+        h('p', { class: 'small muted' }, 'Es la rentabilidad bruta: lo que ganás con este artículo antes de gastos fijos, sueldos e impuestos.')),
+      h('section', { class: 'card' }, h('h3', null, 'Stock'),
+        isNew ? h('div', { class: 'grid2' }, field('initialQty', 'Cantidad que tenés hoy', 'Stock inicial', { inputmode: 'decimal' }), field('minStock', 'Avisarme cuando queden', 'Stock mínimo (opcional)', { inputmode: 'decimal' }))
+          : [h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null),
+            h('div', { class: 'grid2' }, field('minStock', 'Avisarme cuando queden', 'Stock mínimo (opcional)', { inputmode: 'decimal' })),
+            mv.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+              h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Detalle'), h('th', { class: 'r' }, 'Cantidad'))),
+              h('tbody', null, mv.slice(0, 40).map(m => h('tr', null, h('td', { class: 'num small' }, fmtDate(m.date)), h('td', { class: 'small' }, S.MOVE_KINDS[m.kind]), h('td', { class: 'small muted' }, m.note || '—'),
+                h('td', { class: 'r num' }, h('span', { class: m.qty < 0 ? 'neg' : 'pos' }, (m.qty > 0 ? '+' : '') + qtyTxt(m.qty)))))))) : h('p', { class: 'muted small' }, 'Sin movimientos.'),
+            h('p', { class: 'small muted' }, 'El stock se mueve solo con las compras, las ventas y las devoluciones. Para corregirlo, usá «Conteo de stock».')]),
+      isNew ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-create', onclick: () => save(false) }, 'Guardar artículo'), h('button', { type: 'button', id: 'art-create-more', onclick: () => save(true) }, 'Guardar y cargar otro'))
+        : saveBar ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => save() }, 'Guardar cambios'), h('button', { type: 'button', onclick: discard }, 'Cancelar')) : null,
+      !isNew ? h('section', { class: 'card' }, h('div', { class: 'row' },
+        h('button', { type: 'button', id: 'art-toggle', onclick: () => { if (apply(S.updateArticle(state, a.id, { active: !a.active }))) toast(a.active ? 'Artículo dado de baja' : 'Artículo activo otra vez'); } }, a.active ? 'Dar de baja' : 'Volver a activar'),
+        confirming === 'dela-' + a.id
+          ? h('span', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(S.removeArticle(state, a.id))) { stockUI = { tab: 'articulos', mode: 'list' }; render(); toast('Artículo borrado'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar'))
+          : h('button', { type: 'button', class: 'danger', id: 'art-del', onclick: () => { confirming = 'dela-' + a.id; render(); } }, 'Borrar artículo')),
+        h('p', { class: 'small muted' }, 'Dado de baja no aparece para vender ni comprar, pero queda su historia.')) : null);
+  }
+
+  function stockRubros() {
+    const add = () => { const inp = document.getElementById('rub-new'); const r = S.addRubro(state, inp.value); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } if (r.existed) { flash = { kind: 'error', text: 'Ya existe ese rubro.' }; render(); return; } flash = null; set(r.state); focusLater('rub-new'); };
+    const count = id => (state.articles || []).filter(a => a.rubroId === id).length;
+    return h('section', { class: 'card' }, h('h3', null, 'Rubros'),
+      h('p', { class: 'small muted' }, 'Agrupan los artículos (por ejemplo: remeras, buzos, accesorios). En cada rubro, los artículos se pueden filtrar por proveedor.'),
+      h('div', { class: 'inline-add' }, h('input', { id: 'rub-new', type: 'text', placeholder: 'Rubro nuevo', 'aria-label': 'Rubro nuevo', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); add(); } } }), h('button', { type: 'button', id: 'rub-add', onclick: add }, 'Agregar')),
+      (state.rubros || []).length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Rubro'), h('th', { class: 'r' }, 'Artículos'), h('th', null, ''))),
+        h('tbody', null, state.rubros.slice().sort((a, b) => a.name.localeCompare(b.name, 'es')).map(r => h('tr', null,
+          h('td', null, h('input', { type: 'text', value: r.name, 'aria-label': 'Nombre del rubro', onchange: e => apply(S.renameRubro(state, r.id, e.target.value)) })),
+          h('td', { class: 'r num' }, String(count(r.id))),
+          h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', onclick: () => apply(S.removeRubro(state, r.id)) }, 'Borrar'))))))) : h('p', { class: 'muted small' }, 'Todavía no hay rubros.'));
+  }
+
+  function stockCount() {
+    const cu = stockUI.count || (stockUI.count = { counts: {}, order: [], reason: '', date: today() });
+    const add = (a, n) => { cu.counts[a.id] = String((Number(String(cu.counts[a.id] || 0).replace(',', '.')) || 0) + (n || 1)); if (!cu.order.includes(a.id)) cu.order.unshift(a.id); render(); focusLater('cnt-scan'); };
+    const rows = S.countDiff(state, cu.counts);
+    const diffs = rows.filter(x => x.diff !== 0);
+    const loadRubro = id => { for (const a of (state.articles || []).filter(x => x.active && (!id || x.rubroId === id))) { if (cu.counts[a.id] == null) cu.counts[a.id] = ''; if (!cu.order.includes(a.id)) cu.order.push(a.id); } render(); };
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card' }, h('h3', null, 'Contá lo que hay'),
+        h('p', { class: 'small muted' }, 'Escaneá cada unidad con la pistola (cada pasada suma 1), o cargá un rubro entero y escribí las cantidades. Cadelo te muestra la diferencia con lo que dice el sistema.'),
+        scanBox({ id: 'cnt-scan', placeholder: 'Escaneá o buscá el artículo', onArticle: a => add(a, 1), onUnknown: null }),
+        (state.rubros || []).length ? h('div', { class: 'chips' }, h('span', { class: 'small muted' }, 'Cargar para contar: '), h('button', { type: 'button', class: 'chip', id: 'cnt-all', onclick: () => loadRubro(null) }, 'Todo'),
+          state.rubros.map(r => h('button', { type: 'button', class: 'chip', onclick: () => loadRubro(r.id) }, r.name))) : h('button', { type: 'button', class: 'chip', id: 'cnt-all', onclick: () => loadRubro(null) }, 'Cargar todos los artículos')),
+      cu.order.length ? h('section', { class: 'card' }, h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Dice el sistema'), h('th', { class: 'r' }, 'Contaste'), h('th', { class: 'r' }, 'Diferencia'))),
+        h('tbody', null, cu.order.map(id => { const a = articleById(id); if (!a) return null; const sys = S.stockOf(state, id); const c = cu.counts[id]; const dv = c === '' || c == null ? null : (Number(String(c).replace(',', '.')) - sys);
+          return h('tr', null, h('td', null, a.name, h('div', { class: 'small muted' }, a.code)), h('td', { class: 'r num' }, qtyTxt(sys)),
+            h('td', { class: 'r' }, h('input', { id: 'cnt-' + id, type: 'text', inputmode: 'decimal', value: c == null ? '' : c, style: 'max-width:90px;text-align:right', 'aria-label': 'Contaste de ' + a.name, oninput: e => { cu.counts[id] = e.target.value; }, onchange: () => render() })),
+            h('td', { class: 'r num' }, dv == null || !Number.isFinite(dv) ? h('span', { class: 'muted' }, '—') : h('span', { class: dv < 0 ? 'neg' : dv > 0 ? 'pos' : '' }, (dv > 0 ? '+' : '') + qtyTxt(dv)))); })))),
+        diffs.length ? [
+          h('div', { class: 'msg warn' }, plural(diffs.length, 'artículo tiene', 'artículos tienen') + ' diferencia.'),
+          h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿Por qué hay diferencia?'),
+            h('div', { class: 'chips' }, S.REASONS.map(x => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(cu.reason === x), onclick: () => { cu.reason = x; render(); } }, x))),
+            h('input', { id: 'cnt-reason', type: 'text', value: cu.reason, placeholder: 'U otro motivo', 'aria-label': 'Motivo', oninput: e => { cu.reason = e.target.value; } })),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cnt-apply', onclick: () => { const r = S.applyCount(state, { date: cu.date, counts: cu.counts, reason: cu.reason }); if (apply(r)) { stockUI = { tab: 'conteo', mode: 'list' }; render(); toast('Stock ajustado en ' + plural(r.adjusted, 'artículo', 'artículos')); } } }, 'Ajustar el stock'),
+            h('button', { type: 'button', onclick: () => { stockUI = { tab: 'conteo', mode: 'list' }; render(); } }, 'Empezar de nuevo'))]
+          : rows.length ? h('div', { class: 'msg info' }, 'Todo coincide con el sistema.') : null) : null);
   }
 
   /* ---------- Clave para ver los números ---------- */
