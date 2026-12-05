@@ -8,6 +8,7 @@
   const X = window.CadeloCaja;
   const D = window.CadeloDeposito;
   const F = window.CadeloFiscal;
+  const P = window.CadeloReportes;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -448,7 +449,8 @@
 
   const MODULES = [
     { id: 'inicio', label: 'Inicio' },
-    { id: 'tablero', label: 'Tablero' },
+    { id: 'reportes', label: 'Reportes' },
+    { id: 'tablero', label: 'Tablero', hidden: true },
     { id: 'clientes', label: 'Clientes' },
     { id: 'remitos', label: 'Remitos' },
     { id: 'caja', label: 'Caja' },
@@ -473,10 +475,10 @@
 
   function viewShell() {
     const route = currentRoute();
-    const nav = MODULES.map(m =>
-      h('a', { href: '#' + m.id, 'aria-current': route === m.id ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
+    const nav = MODULES.filter(m => !m.hidden).map(m =>
+      h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const body = views[route] ? views[route]() : viewSoon(MODULES.find(m => m.id === route));
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
@@ -496,6 +498,7 @@
     if (id === 'caja') cajaUI = { tab: 'resumen' };
     if (id === 'deposito') depUI = { tab: 'pendientes' };
     if (id === 'logistica') logUI = { tab: 'hoja' };
+    if (id === 'reportes') repUI = { view: null };
     flash = null; confirming = null;
     if (currentRoute() === id) render();
   }
@@ -510,6 +513,74 @@
     const c = clientById(sh.clientId);
     return h('div', { class: 'savebar', style: 'margin-bottom:16px;max-width:980px;margin-inline:auto' }, h('span', null, h('strong', null, 'Gestión sin terminar: '), 'envío ' + sh.number + (c ? ' de ' + c.name : '') + '. Falta la preparación y el control.'),
       h('button', { type: 'button', class: 'primary', id: 'pf-go', onclick: () => { depUI = { tab: 'envios', shipId: sh.id }; location.hash = '#deposito'; render(); } }, 'Terminar la gestión'));
+  }
+
+  /* ---------- Clave para ver los números ---------- */
+  let unlocked = false;
+  async function pinHash(pin) {
+    try { const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('cadelo:' + pin)); return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+    catch (e) { let x = 0; for (const ch of 'cadelo:' + pin) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return 'h' + x; }
+  }
+  const locked = () => !!(state.security && state.security.pinHash) && !unlocked;
+  function viewLock(what, inline) {
+    const go = async () => { const v = document.getElementById('lock-pin').value.trim(); if (await pinHash(v) === state.security.pinHash) { unlocked = true; flash = null; render(); } else { flash = { kind: 'error', text: 'La clave no es correcta.' }; render(); focusLater('lock-pin'); } };
+    const box = h('div', { class: 'card', style: 'max-width:420px' }, h('h2', null, 'Pedí la clave'), h('p', { class: 'muted' }, 'Para ver ' + what + ' hace falta la clave.'),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('div', { class: 'inline-add' }, h('input', { id: 'lock-pin', type: 'password', inputmode: 'numeric', autocomplete: 'current-password', placeholder: 'Clave', 'aria-label': 'Clave', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); go(); } } }), h('button', { type: 'button', class: 'primary', id: 'lock-go', onclick: go }, 'Entrar')));
+    setTimeout(() => { const el = document.getElementById('lock-pin'); if (el && !el.value) el.focus(); }, 0);
+    return inline ? box : h('div', { class: 'page' }, box);
+  }
+
+  /* ---------- Reportes ---------- */
+  let repUI = { view: null };
+  function viewReportes() {
+    if (locked()) return viewLock('los reportes');
+    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { repUI = { view: null }; render(); } }, '← Volver a reportes'));
+    if (repUI.view === 'ventas') return reportVentas(back);
+    if (repUI.view === 'clientes') return reportClientes(back);
+    const card = (id, title, desc, fn) => h('button', { type: 'button', class: 'choice', id: 'rep-' + id, onclick: fn }, h('strong', null, title), h('span', null, desc));
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, '¿Qué querés ver?'))),
+      h('div', { class: 'choice-grid' },
+        card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { location.hash = '#tablero'; }),
+        card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
+        card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
+        card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
+        card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
+        card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
+  }
+
+  function reportVentas(back) {
+    const [f, to] = periodRange(period);
+    const v = P.sales(state, f, to);
+    const weeks = X.weeks(f, to).map(w => { const a = w.from < f ? f : w.from, b = w.to > to ? to : w.to; return { ...w, v: P.sales(state, a, b) }; });
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Ventas'))),
+      h('section', { class: 'card' }, periodPicker(render),
+        h('div', { class: 'stats' }, statMoney('Vendido', v.total), stat('Remitos', v.count), stat('Unidades', v.units), stat('Clientes que compraron', v.clients), statMoney('Ticket promedio', v.ticket),
+          h('div', { class: 'stat' }, h('span', { class: 'stat-v num ' + (v.change == null ? '' : v.change >= 0 ? 'pos' : 'neg') }, v.change == null ? '—' : (v.change > 0 ? '+' : '') + v.change + '%'), h('span', { class: 'stat-l' }, 'Contra el período anterior (' + C.formatMoney(v.prev) + ')')))),
+      h('section', { class: 'card' }, h('h3', null, 'Por semana'), h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Unidades'))),
+        h('tbody', null, weeks.map(w => h('tr', null, h('td', { class: 'num small' }, fmtDate(w.from) + ' – ' + fmtDate(w.to)), h('td', { class: 'r' }, money(w.v.total)), h('td', { class: 'r num' }, String(w.v.count)), h('td', { class: 'r num' }, String(w.v.units)))))))));
+  }
+
+  function reportClientes(back) {
+    const [f, to] = periodRange(period);
+    const rk = P.clientRanking(state, f, to);
+    const al = P.unusualPurchases(state, today());
+    const open = id => { clientUI = { mode: 'ficha', id }; location.hash = '#clientes'; };
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Clientes'))),
+      al.length ? h('section', { class: 'card' }, h('h3', null, 'Compras fuera de lo habitual (últimos 7 días)'),
+        al.map(u => h('div', { class: 'msg info' }, h('strong', null, u.name), ' compró ' + C.formatMoney(u.week) + (u.reason === 'limite' ? ', más que su límite de ' + C.formatMoney(u.limit) + ' por semana.' : ', cuando lo habitual es ' + C.formatMoney(u.usual) + ' por semana.')))) : null,
+      h('section', { class: 'card' }, periodPicker(render),
+        rk.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+          h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Compró'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Unidades'), h('th', { class: 'r' }, '% del total'), h('th', { class: 'r' }, 'Contra el anterior'))),
+          h('tbody', null, rk.slice(0, 200).map((x, i) => h('tr', { tabindex: '0', onclick: () => open(x.clientId), onkeydown: e => { if (e.key === 'Enter') open(x.clientId); } },
+            h('td', { class: 'num' }, String(i + 1)), h('td', null, x.name), h('td', { class: 'r' }, money(x.total)), h('td', { class: 'r num' }, String(x.count)), h('td', { class: 'r num' }, String(x.units)),
+            h('td', { class: 'r num' }, (x.share * 100).toFixed(1).replace('.', ',') + '%'), h('td', { class: 'r num ' + (x.change == null ? '' : x.change >= 0 ? 'pos' : 'neg') }, x.change == null ? 'Nuevo' : (x.change > 0 ? '+' : '') + x.change + '%'))))))
+          : h('p', { class: 'muted' }, 'No hubo ventas en el período.'),
+        h('p', { class: 'small muted' }, 'Para ponerle a un cliente un límite de aviso, entrá a su ficha. Si no tiene límite, Cadelo mide lo habitual de sus primeras 2 semanas.')));
   }
 
   function refreshNav() { const el = document.getElementById('nav-name'); if (el) el.textContent = state.business.name || 'Tu negocio'; }
@@ -535,7 +606,7 @@
       h('div', { class: 'hello' }, logoBox('logo'),
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'muted', style: 'text-transform:capitalize' }, longDate()), h('h1', null, greeting() + ', ' + (b.name || 'bienvenido') + '.'))),
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#tablero', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver tablero →')),
+      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#reportes', onclick: () => { repUI = { view: null }; }, style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver reportes →')),
       !state.clients.length && !state.remitos.length ? h('section', { class: 'card' }, h('h2', null, 'Traé tus datos'),
         h('p', { class: 'muted' }, 'Si ya venías trabajando con otro sistema o con planillas, empezá por acá. Si no, saltealo: los clientes y remitos se van creando a medida que cargás.'),
         h('div', { class: 'row' },
@@ -566,6 +637,7 @@
       D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
       (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
+      ...P.unusualPurchases(state, td).slice(0, 3).map(u => ['info', u.name + ' compró ' + C.formatMoney(u.week) + ' en los últimos 7 días' + (u.reason === 'limite' ? ', más que su límite de ' + C.formatMoney(u.limit) + '.' : ', más de lo habitual (' + C.formatMoney(u.usual) + ' por semana).'), '#reportes', () => { repUI = { view: 'clientes' }; }]),
       ...F.alertasMonotributo(state, td).map(a => [a.nivel === 'atencion' ? 'warn' : 'info', state.business.language === 'tecnico' ? a.tecnico : a.sencillo, '#caja', () => { cajaUI = { tab: 'impuestos' }; }]),
     ].filter(Boolean);
     return h('div', { class: 'page' },
@@ -592,6 +664,13 @@
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
     const pol = (state.policy && state.policy.refunds) || 'saldo';
+    sections.push(h('section', { class: 'card', id: 'cfg-clave' }, h('h2', null, 'Clave para ver los números'),
+      h('p', { class: 'muted small' }, 'Protegé los Reportes, el Tablero y el Resumen de caja con una clave de 4 a 6 números, para que no los vea cualquiera que use la compu. En la versión en línea esto pasa a ser por usuario y permisos.'),
+      locked() ? viewLock('o quitar la clave', true)
+      : state.security && state.security.pinHash
+        ? h('div', { class: 'row' }, h('span', { class: 'pill pill-ok' }, 'Clave activada'), h('button', { type: 'button', class: 'danger', id: 'pin-off', onclick: () => { set({ ...state, security: { pinHash: null } }); unlocked = false; toast('Clave desactivada'); } }, 'Quitar clave'))
+        : h('div', { class: 'inline-add' }, h('input', { id: 'pin-new', type: 'password', inputmode: 'numeric', autocomplete: 'new-password', placeholder: '4 a 6 números', 'aria-label': 'Nueva clave' }),
+            h('button', { type: 'button', class: 'primary', id: 'pin-set', onclick: async () => { const v = document.getElementById('pin-new').value.trim(); if (!/^\d{4,6}$/.test(v)) { flash = { kind: 'error', text: 'La clave tiene que ser de 4 a 6 números.' }; render(); return; } const hsh = await pinHash(v); flash = null; unlocked = true; set({ ...state, security: { pinHash: hsh } }); toast('Clave activada'); } }, 'Activar clave'))));
     sections.push(h('section', { class: 'card', id: 'cfg-devoluciones' }, h('h2', null, 'Devoluciones'), h('p', { class: 'muted small' }, 'Cuando un cliente devuelve mercadería, ¿qué hace tu negocio?'),
       h('div', { class: 'choice-grid' }, [['saldo', 'Queda saldo a favor', 'No se devuelve plata: se usa en la próxima compra.'], ['dinero', 'Se devuelve la plata', 'Sale de la cuenta que elijas.'], ['ambas', 'Depende del caso', 'Se elige en cada devolución.']].map(([k, l, d]) =>
         h('button', { type: 'button', class: 'choice', 'aria-pressed': String(pol === k), onclick: () => set({ ...state, policy: { ...state.policy, refunds: k } }) }, h('strong', null, l), h('span', null, d))))));
@@ -740,6 +819,9 @@
         h('div', { class: 'inline-add' }, h('input', { id: 'cli-newcode', type: 'text', placeholder: 'Agregar código', 'aria-label': 'Agregar código', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addCode(); } } }), h('button', { type: 'button', onclick: addCode }, 'Agregar'))),
       h('section', { class: 'card' }, h('h3', null, 'Notas'), field('notes', 'Notas internas', 'Solo las ven ustedes')),
       saveBar ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: saveDraft }, 'Guardar cambios'), h('button', { type: 'button', onclick: discard }, 'Cancelar')) : null,
+      h('section', { class: 'card' }, h('h3', null, 'Aviso de compras'),
+        h('label', { class: 'field', for: 'cli-limit', style: 'max-width:320px' }, 'Avisarme si compra más de… por semana', h('span', { class: 'hint' }, 'Opcional. Si lo dejás vacío, Cadelo mide lo habitual de las primeras 2 semanas y te avisa cuando compra mucho más.'),
+          h('input', { id: 'cli-limit', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: c.alertLimit ? C.formatMoney(c.alertLimit).replace('$ ', '') : '', onchange: e => { if (apply(P.setAlertLimit(state, c.id, e.target.value))) toast('Aviso guardado'); } }))),
       clientAccountCard(c),
       clientPurchases(c),
       h('section', { class: 'card' },
@@ -1235,6 +1317,7 @@
 
   /* ----- Resumen ----- */
   function cajaResumen() {
+    if (locked()) return viewLock('el resumen de caja', true);
     const [f, to] = periodRange(period);
     const b = X.balances(state);
     const s = X.periodSummary(state, f, to);
