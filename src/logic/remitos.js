@@ -97,19 +97,23 @@
     }
     // Clasificar contra lo ya cargado.
     const newClients = new Map();
-    let added = 0, existing = 0, changed = 0;
+    let added = 0, existing = 0, changed = 0, corrected = 0;
     for (const it of items) {
       const prev = findByNumber(state, it.number);
       if (!prev) {
         added++; it.status = 'nuevo';
         const cli = resolveClient(state, it);
         if (!cli) newClients.set((it.clientCode || '') + '|' + C.normalizeText(it.clientName), it.clientName || it.clientCode);
+      } else if (prev.corrected) {
+        // Ya se corrigió en Cadelo: manda Cadelo, la importación no lo pisa.
+        if (prev.total !== it.total || (it.units != null && prev.units !== it.units)) { corrected++; it.status = 'corregido'; it.prevTotal = prev.total; it.prevUnits = prev.units; }
+        else { existing++; it.status = 'igual'; }
       } else if (prev.total !== it.total || (it.units != null && prev.units !== it.units)) {
         changed++; it.status = 'cambio'; it.prevTotal = prev.total; it.prevUnits = prev.units;
       } else { existing++; it.status = 'igual'; }
     }
     const totalNew = C.round2(items.filter(i => i.status === 'nuevo').reduce((s, i) => s + i.total, 0));
-    return { ok: true, items, ignored, summary: { total: items.length, added, existing, changed, ignored: ignored.length, newClients: newClients.size, totalNew } };
+    return { ok: true, items, ignored, summary: { total: items.length, added, existing, changed, corrected, ignored: ignored.length, newClients: newClients.size, totalNew } };
   }
 
   function resolveClient(state, it) {

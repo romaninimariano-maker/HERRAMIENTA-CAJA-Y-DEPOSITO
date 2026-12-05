@@ -21,7 +21,7 @@
   };
   const TYPES = {
     cobro: 'Cobro', egreso: 'Egreso', retiro: 'Retiro de ganancias', aporte: 'Aporte de socio',
-    transferencia: 'Pase entre cuentas', ajuste: 'Ajuste de arqueo', credito: 'Saldo a favor', aplicacion: 'Uso de saldo a favor', devolucion: 'Devolución de dinero',
+    transferencia: 'Pase entre cuentas', ajuste: 'Ajuste de arqueo', credito: 'Saldo a favor', aplicacion: 'Uso de saldo a favor', devolucion: 'Devolución de dinero', vencimiento: 'Saldo a favor dado de baja',
   };
 
   const movs = s => s.movements || [];
@@ -76,20 +76,60 @@
   function clientAccount(state, clientId) {
     const paidMap = paidByRemito(state);
     const rems = state.remitos.filter(r => r.clientId === clientId);
-    let purchased = 0, debt = 0, paidToAnnulled = 0;
+    let purchased = 0, debt = 0;
     for (const r of rems) {
       const b = remitoBalance(state, r, paidMap);
-      if (r.status === 'vigente') { purchased += r.total; debt += b.due; } else paidToAnnulled += b.paid;
+      if (r.status === 'vigente') { purchased += r.total; debt += b.due; }
     }
-    let creditIn = paidToAnnulled, creditOut = 0;
+    // Lo devuelto resta de lo que compró.
+    for (const mv of movs(state)) if (mv.clientId === clientId && mv.type === 'credito') purchased -= mv.amount;
+    const lots = creditLots(state, clientId, paidMap);
+    return { purchased: r2(Math.max(purchased, 0)), debt: r2(debt), credit: r2(lots.reduce((t, l) => t + l.left, 0)) };
+  }
+
+  /*
+   * Saldo a favor por partes, cada una con su fecha de origen (para el vencimiento). Se usa
+   * primero lo más viejo. Entra: lo pagado de más, lo pagado a remitos anulados, lo pagado de
+   * más en un remito corregido y las devoluciones de mercadería. Sale: el uso en remitos, la
+   * devolución de plata y la baja de un saldo vencido.
+   */
+  function creditLots(state, clientId, paidMap = paidByRemito(state)) {
+    const ins = [], outs = [];
+    for (const r of state.remitos) {
+      if (r.clientId !== clientId) continue;
+      const paid = paidMap.get(r.id) || 0;
+      if (r.status !== 'vigente' && paid > 0) ins.push({ date: (r.annulment && r.annulment.date) || r.date, amount: paid, origin: 'Pago de remito anulado ' + r.number });
+      else if (r.status === 'vigente' && paid > r.total) ins.push({ date: r.correctedAt || r.date, amount: r2(paid - r.total), origin: 'Pagado de más en el remito ' + r.number });
+    }
     for (const mv of movs(state)) {
       if (mv.clientId !== clientId) continue;
-      if (mv.type === 'cobro') creditIn += mv.toCredit || 0;
-      if (mv.type === 'credito') creditIn += mv.amount;
-      if (mv.type === 'aplicacion') creditOut += mv.amount;
-      if (mv.type === 'devolucion') creditOut += mv.amount;
+      if (mv.type === 'cobro' && mv.toCredit) ins.push({ date: mv.date, amount: mv.toCredit, origin: 'Pagó de más' });
+      if (mv.type === 'credito') ins.push({ date: mv.date, amount: mv.amount, origin: mv.notes || 'Devolución de mercadería', id: mv.id });
+      if (mv.type === 'aplicacion' || mv.type === 'devolucion' || mv.type === 'vencimiento') outs.push(mv.amount);
     }
-    return { purchased: r2(purchased), debt: r2(debt), credit: r2(Math.max(creditIn - creditOut, 0)) };
+    ins.sort((a, b) => a.date.localeCompare(b.date));
+    let used = r2(outs.reduce((t, x) => t + x, 0));
+    return ins.map(l => { const take = Math.min(l.amount, used); used = r2(used - take); return { ...l, left: r2(l.amount - take) }; }).filter(l => l.left > 0);
+  }
+
+  // Estado del saldo a favor según los días que el negocio da para usarlo (null: no vence).
+  function creditStatus(state, clientId, today = C.isoDate(new Date())) {
+    const days = state.policy && state.policy.creditDays;
+    const lots = creditLots(state, clientId).map(l => {
+      if (!days) return { ...l, expires: null, daysLeft: null };
+      const d = new Date(l.date + 'T12:00:00'); d.setDate(d.getDate() + days);
+      const expires = C.isoDate(d);
+      return { ...l, expires, daysLeft: daysBetween(today, expires) };
+    });
+    const sum = f => r2(lots.filter(f).reduce((t, l) => t + l.left, 0));
+    return { lots, total: sum(() => true), expired: sum(l => l.daysLeft != null && l.daysLeft < 0), soon: sum(l => l.daysLeft != null && l.daysLeft >= 0 && l.daysLeft <= 5) };
+  }
+
+  // Dar de baja el saldo a favor vencido (no mueve plata).
+  function writeOffCredit(state, { date, clientId }) {
+    const st = creditStatus(state, clientId, date);
+    if (st.expired <= 0) return { ok: false, error: 'No tiene saldo a favor vencido.' };
+    return addMovement(state, { type: 'vencimiento', date, clientId, amount: st.expired, notes: 'Saldo a favor vencido, dado de baja' });
   }
 
   /* ---------- Cargar movimientos ---------- */
@@ -142,26 +182,34 @@
   }
 
   // Usar el saldo a favor para pagar remitos (no mueve plata).
-  function applyCredit(state, { date, clientId }) {
+  // Con remitoId, se usa solo para ese remito (el nuevo); lo que sobra sigue a favor.
+  function applyCredit(state, { date, clientId, remitoId }) {
     const ca = clientAccount(state, clientId);
     if (ca.credit <= 0) return { ok: false, error: 'El cliente no tiene saldo a favor.' };
-    const al = autoAllocate(state, clientId, ca.credit);
+    let al = autoAllocate(state, clientId, ca.credit);
+    if (remitoId) {
+      const u = unpaidRemitos(state, clientId).find(x => x.remito.id === remitoId);
+      if (u) {
+        const first = r2(Math.min(u.due, ca.credit));
+        al = { allocations: [{ remitoId, amount: first }], leftover: r2(ca.credit - first) };
+      } else return { ok: false, error: 'Ese remito ya está pagado.' };
+    }
     const used = r2(ca.credit - al.leftover);
     if (used <= 0) return { ok: false, error: 'El cliente no tiene remitos pendientes.' };
     return addMovement(state, { type: 'aplicacion', date, clientId, amount: used, allocations: al.allocations, notes: 'Uso de saldo a favor' });
   }
 
   // Devolución de mercadería: genera saldo a favor (o devuelve plata si la política lo permite).
-  function registerReturn(state, { date, clientId, amount, reason, remitoId, refund, accountId }) {
+  function registerReturn(state, { date, clientId, amount, reason, remitoId, refund, accountId, items, forExchange }) {
     const cli = state.clients.find(c => c.id === clientId);
     if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     const a = money(amount);
     if (a == null || a <= 0) return { ok: false, error: 'Poné el importe de lo que devolvió.' };
     const policy = (state.policy && state.policy.refunds) || 'saldo';
     if (refund && policy === 'saldo') return { ok: false, error: 'Tu negocio no devuelve dinero: queda como saldo a favor. Lo podés cambiar en Configuración.' };
-    if (!refund && policy === 'dinero') return { ok: false, error: 'Tu negocio devuelve el dinero. Lo podés cambiar en Configuración.' };
+    if (!refund && policy === 'dinero' && !forExchange) return { ok: false, error: 'Tu negocio devuelve el dinero. Lo podés cambiar en Configuración.' };
     let s = state;
-    const r1 = addMovement(s, { type: 'credito', date, clientId, amount: a, remitoId: remitoId || null, notes: C.cleanName(reason) || 'Devolución de mercadería' });
+    const r1 = addMovement(s, { type: 'credito', date, clientId, amount: a, remitoId: remitoId || null, notes: C.cleanName(reason) || 'Devolución de mercadería', returnItems: items && items.length ? items : undefined });
     if (!r1.ok) return r1;
     s = r1.state;
     if (refund) {
@@ -170,7 +218,7 @@
       if (!r3.ok) return r3;
       s = r3.state;
     }
-    return { ok: true, state: s };
+    return { ok: true, movement: r1.movement, state: s };
   }
 
   function registerEgreso(state, { date, family, detail, accountId, amount, personId, notes }) {
@@ -368,7 +416,7 @@
   return {
     fixedCostsStatus, accountFlows,
     FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
-    registerCobro, settleCobro, applyCredit, registerReturn, registerEgreso, registerPartner, registerTransfer, deleteMovement,
+    registerCobro, settleCobro, applyCredit, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
     balances, periodSummary, weeks, weeklyCuts, debtors, creditors, cashCount, closeUntil, reopenFrom, daysBetween,
   };
 });

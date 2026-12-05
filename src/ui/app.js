@@ -14,6 +14,7 @@
   const CP = window.CadeloCompras;
   const TR = window.CadeloTrabajos;
   const W = window.CadeloSueldos;
+  const V = window.CadeloDevoluciones;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -812,7 +813,7 @@
   const qtyTxt = v => (Math.round(v * 100) / 100).toString().replace('.', ',');
   const ivaNote = () => C.usesIva(state.business.fiscal) ? ' (sin IVA)' : '';
 
-  function blankArticleDraft(patch) { return { type: 'producto', name: '', code: '', barcode: '', unit: 'unidad', rubroId: stockUI.rubro || null, supplierId: null, cost: '', priceMode: 'recargo', markup: '', price: '', minStock: '', initialQty: '', ...(patch || {}) }; }
+  function blankArticleDraft(patch) { return { type: 'producto', name: '', code: '', barcode: '', size: '', color: '', unit: 'unidad', rubroId: stockUI.rubro || null, supplierId: null, cost: '', priceMode: 'recargo', markup: '', price: '', minStock: '', initialQty: '', ...(patch || {}) }; }
   function openArticle(a) { stockUI = { tab: 'articulos', mode: 'ficha', id: a.id }; flash = null; confirming = null; render(); scrollTop(); }
   function newArticle(patch) { stockUI = { tab: 'articulos', mode: 'nuevo', draft: blankArticleDraft(patch) }; flash = null; render(); scrollTop(); focusLater(patch && patch.barcode ? 'art-name' : 'art-name'); }
 
@@ -820,7 +821,7 @@
   function scanBox({ id, placeholder, onArticle, onUnknown, type }) {
     return picker({ id, placeholder: placeholder || 'Escaneá el código o escribí la descripción', label: 'Escaneá o buscá un artículo',
       search: q => { const ex = S.findByCode(state, q); const res = S.search(state, q, { type }); return ex && !res.includes(ex) ? [ex, ...res] : res; },
-      name: a => a.name, meta: a => [a.code, a.barcode, 'Stock ' + qtyTxt(S.stockOf(state, a.id))].filter(Boolean).join(' · '),
+      name: a => a.name, meta: a => [a.code, a.barcode, a.size ? 'Talle ' + a.size : '', a.color, 'Stock ' + qtyTxt(S.stockOf(state, a.id))].filter(Boolean).join(' · '),
       onPick: onArticle, onCreate: onUnknown ? txt => onUnknown(txt) : null, createText: '＋ No está cargado: crear «{n}»' });
   }
 
@@ -932,7 +933,9 @@
         h('div', { class: 'grid2' },
           field('barcode', 'Código de barras', 'Poné el cursor acá y pasá la pistola', { inputmode: 'numeric', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); focusLater('art-cost'); } } }),
           field('code', 'Código interno', isNew ? 'Si lo dejás vacío, Cadelo pone uno (A-0001…)' : null),
-          field('unit', 'Unidad', 'Unidad, metro, kilo, litro…'))),
+          field('unit', 'Unidad', 'Unidad, metro, kilo, litro…'),
+          field('size', 'Talle', 'Optativo'),
+          field('color', 'Color', 'Optativo'))),
       h('section', { class: 'card' }, h('h3', null, 'Rubro'),
         h('div', { class: 'chips' }, h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!d.rubroId), onclick: () => { d.rubroId = null; stockUI.dirty = true; render(); } }, 'Sin rubro'),
           (state.rubros || []).map(r => h('button', { type: 'button', id: 'art-rb-' + r.id, class: 'chip toggle', 'aria-pressed': String(d.rubroId === r.id), onclick: () => { d.rubroId = r.id; stockUI.dirty = true; render(); } }, r.name))),
@@ -1302,6 +1305,7 @@
       h('section', { class: 'card' }, periodPicker(render),
         h('div', { class: 'stats' }, statMoney('Vendido' + ivaNote(), g.revenue), statMoney('Costo de lo vendido', g.cost), statMoney('Ganancia bruta', g.gain), stat('Margen bruto', pct(g.margin))),
         g.labor ? h('p', { class: 'small muted' }, 'Incluye ' + C.formatMoney(g.labor) + ' de mano de obra (no tiene costo de mercadería).') : null,
+        g.returned ? h('p', { class: 'small muted', id: 'rent-returns' }, 'Ya restadas las devoluciones del período: ' + C.formatMoney(g.returned) + ' (lo que volvió también devuelve su costo).') : null,
         h('p', { class: 'small muted' }, 'Ganancia bruta: lo que vendiste menos lo que te costó la mercadería que vendiste, con el costo del día de la venta. Bruto: antes de gastos fijos, sueldos, envíos e impuestos.'),
         g.unmeasured > 0 ? h('div', { class: 'msg warn', id: 'rent-unmeasured' }, h('strong', null, C.formatMoney(g.unmeasured) + ' de ventas sin costo conocido'), ' (' + (100 - (g.coverage || 0)) + '% de lo vendido): son remitos sin detalle, renglones escritos a mano o artículos sin costo cargado. No entran en la cuenta de arriba.') : null),
       h('section', { class: 'card' }, h('h3', null, 'Dónde ganás más'),
@@ -1328,7 +1332,7 @@
     return h('div', { class: 'page' }, back,
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Ventas'))),
       h('section', { class: 'card' }, periodPicker(render),
-        h('div', { class: 'stats' }, statMoney('Vendido', v.total), stat(C.has(state, 'deposito') ? 'Remitos' : 'Ventas', v.count), C.has(state, 'deposito') ? stat('Unidades', v.units) : null, stat('Clientes que compraron', v.clients), statMoney('Ticket promedio', v.ticket),
+        h('div', { class: 'stats' }, statMoney(v.returns ? 'Vendido (menos devoluciones)' : 'Vendido', v.total), v.returns ? statMoney('Devoluciones', -v.returns) : null, stat(C.has(state, 'deposito') ? 'Remitos' : 'Ventas', v.count), C.has(state, 'deposito') ? stat('Unidades', v.units) : null, stat('Clientes que compraron', v.clients), statMoney('Ticket promedio', v.ticket),
           h('div', { class: 'stat' }, h('span', { class: 'stat-v num ' + (v.change == null ? '' : v.change >= 0 ? 'pos' : 'neg') }, v.change == null ? '—' : (v.change > 0 ? '+' : '') + v.change + '%'), h('span', { class: 'stat-l' }, 'Contra el período anterior (' + C.formatMoney(v.prev) + ')')))),
       h('section', { class: 'card' }, h('h3', null, 'Por semana'), h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
         h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, C.has(state, 'deposito') ? 'Remitos' : 'Ventas'), C.has(state, 'deposito') ? h('th', { class: 'r' }, 'Unidades') : null)),
@@ -1405,6 +1409,10 @@
     const dowT = (t0.getDay() + 6) % 7; const lastSun = new Date(t0); lastSun.setDate(t0.getDate() - dowT - 1);
     const alerts = [
       late.length ? ['warn', late.length + (late.length === 1 ? ' cliente debe' : ' clientes deben') + ' hace más de ' + d.overdueDays + ' días.', '#caja', () => { cajaUI = { tab: 'deudores' }; }] : null,
+      ...(() => { if (!credit) return []; const st = X.creditors(state).map(x => X.creditStatus(state, x.clientId, td)); const exp = st.reduce((t, x) => t + x.expired, 0), soon = st.reduce((t, x) => t + x.soon, 0); const go = () => { cajaUI = { tab: 'deudores' }; };
+        return [['info', 'Les debés ' + C.formatMoney(credit) + ' en mercadería a clientes (saldos a favor).', '#caja', go],
+          soon ? ['warn', 'En los próximos 5 días vencen ' + C.formatMoney(soon) + ' de saldos a favor.', '#caja', go] : null,
+          exp ? ['warn', 'Hay ' + C.formatMoney(exp) + ' de saldos a favor vencidos: dalos de baja o respetalos.', '#caja', go] : null]; })(),
       b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
       gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
@@ -1460,7 +1468,10 @@
             h('button', { type: 'button', class: 'primary', id: 'pin-set', onclick: async () => { const v = document.getElementById('pin-new').value.trim(); if (!/^\d{4,6}$/.test(v)) { flash = { kind: 'error', text: 'La clave tiene que ser de 4 a 6 números.' }; render(); return; } const hsh = await pinHash(v); flash = null; unlocked = true; set({ ...state, security: { pinHash: hsh } }); toast('Clave activada'); } }, 'Activar clave'))));
     sections.push(h('section', { class: 'card', id: 'cfg-devoluciones' }, h('h2', null, 'Devoluciones'), h('p', { class: 'muted small' }, 'Cuando un cliente devuelve mercadería, ¿qué hace tu negocio?'),
       h('div', { class: 'choice-grid' }, [['saldo', 'Queda saldo a favor', 'No se devuelve plata: se usa en la próxima compra.'], ['dinero', 'Se devuelve la plata', 'Sale de la cuenta que elijas.'], ['ambas', 'Depende del caso', 'Se elige en cada devolución.']].map(([k, l, d]) =>
-        h('button', { type: 'button', class: 'choice', 'aria-pressed': String(pol === k), onclick: () => set({ ...state, policy: { ...state.policy, refunds: k } }) }, h('strong', null, l), h('span', null, d))))));
+        h('button', { type: 'button', class: 'choice', 'aria-pressed': String(pol === k), onclick: () => set({ ...state, policy: { ...state.policy, refunds: k } }) }, h('strong', null, l), h('span', null, d)))),
+      h('span', { style: 'font-weight:600' }, '¿Cuánto tiempo tiene el cliente para usar su saldo a favor?'),
+      h('div', { class: 'chips' }, [[null, 'No vence'], [30, '30 días'], [60, '60 días'], [90, '90 días']].map(([k, l]) => h('button', { type: 'button', id: 'cdays-' + (k || 'no'), class: 'chip toggle', 'aria-pressed': String(((state.policy && state.policy.creditDays) || null) === k), onclick: () => set({ ...state, policy: { ...state.policy, creditDays: k } }) }, l))),
+      h('p', { class: 'small muted' }, 'Si vence, Cadelo avisa 5 días antes y, una vez vencido, lo podés dar de baja o respetarlo igual.')));
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Configuración'), h('h1', null, 'Tu negocio'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
@@ -1810,13 +1821,18 @@
     const cli = d.clientId ? clientById(d.clientId) : null;
     const n = state.remitoNumbering;
     const lt = d.mode === 'detalle' ? R.lineTotals(d.lines.map(l => ({ qty: Number(l.qty) || 0, price: C.parseMoney(l.price) || 0 }))) : null;
+    const credit = cli ? X.clientAccount(state, cli.id).credit : 0;
+    const remTotal = d.mode === 'detalle' ? lt.total : (C.parseMoney(d.total) || 0);
+    const applyNow = credit > 0 && d.useCredit !== false;
     const submit = () => {
       const r = R.createRemito(state, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
       flash = null; draft = null; state = K.touchRecent(r.state, d.clientId); state = { ...state, ui: { ...state.ui, lastAlias: d.aliasAcc || null } };
       if (C.has(state, 'stock')) state = S.applyRemito(state, r.remito);
+      let usedCredit = 0;
+      if (credit > 0 && d.useCredit !== false) { const ap = X.applyCredit(state, { date: d.date, clientId: d.clientId, remitoId: r.remito.id }); if (ap.ok) { state = ap.state; usedCredit = (ap.movement.allocations.find(a => a.remitoId === r.remito.id) || {}).amount || 0; } }
       save();
-      remitoUI = { mode: 'detalle', id: r.remito.id, justCreated: true }; render(); scrollTop(); toast('Remito ' + r.remito.number + ' generado');
+      remitoUI = { mode: 'detalle', id: r.remito.id, justCreated: true }; render(); scrollTop(); toast('Remito ' + r.remito.number + ' generado' + (usedCredit ? ' con ' + C.formatMoney(usedCredit) + ' de saldo a favor aplicado' : ''));
     };
     const addArt = a => { const ex = d.lines.find(x => x.articleId === a.id); if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { d.lines = d.lines.filter(x => x.articleId || C.cleanName(x.desc) || x.qty || x.price); const ln = S.lineFromArticle(a, 1); d.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', '') }); } render(); focusLater('rem-scan'); };
     const lineRow = (l, i) => h('tr', null,
@@ -1855,7 +1871,47 @@
               h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!d.aliasAcc), onclick: () => { d.aliasAcc = null; render(); } }, 'Sin alias'))
               : h('p', { class: 'small muted' }, 'Todavía no cargaste alias. Agregalo en Configuración → Dónde tenés la plata → Editar, y va a salir grande en el remito.')); })(),
         h('label', { class: 'field', for: 'rem-notes' }, 'Nota en el remito', h('span', { class: 'hint' }, 'Opcional. Por ejemplo: incluye envío'), h('input', { id: 'rem-notes', type: 'text', value: d.notes, oninput: e => { d.notes = e.target.value; } }))),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rem-create', onclick: submit }, 'Generar remito')));
+      credit > 0 ? h('section', { class: 'card', id: 'rem-credit' }, h('h3', null, 'Saldo a favor'),
+        (() => { const cs = X.creditStatus(state, cli.id, today()); const use = Math.min(credit, remTotal);
+          return [h('p', null, cli.name + ' tiene ', h('strong', null, C.formatMoney(credit)), ' a favor' + (cs.expired ? ' (' + C.formatMoney(cs.expired) + ' vencido)' : '') + '.'),
+            applyNow ? h('table', { class: 'list' }, h('tbody', null,
+              h('tr', null, h('td', null, 'Total del remito'), h('td', { class: 'r' }, money(remTotal))),
+              h('tr', null, h('td', null, 'Saldo a favor aplicado'), h('td', { class: 'r' }, money(-use))),
+              h('tr', null, h('td', null, h('strong', null, 'A pagar')), h('td', { class: 'r', id: 'rem-topay' }, h('strong', null, money(C.round2(remTotal - use))))))) : h('p', { class: 'small muted' }, 'No se aplica en este remito: queda para la próxima.'),
+            applyNow && credit > remTotal && remTotal > 0 ? h('p', { class: 'small muted' }, 'Le van a quedar ' + C.formatMoney(C.round2(credit - remTotal)) + ' a favor.') : null,
+            h('p', { class: 'small muted' }, 'Revisá que esté bien y aceptá. Si hubo un error, podés no aplicarlo.'),
+            h('div', { class: 'chips' }, h('button', { type: 'button', id: 'rem-credit-no', class: 'chip toggle', 'aria-pressed': String(!applyNow), onclick: () => { d.useCredit = applyNow ? false : true; render(); } }, applyNow ? 'No aplicar en este remito' : 'Aplicarlo'))]; })()) : null,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rem-create', onclick: submit }, applyNow ? 'Aceptar y generar remito' : 'Generar remito')));
+  }
+
+  /* ----- Corregir remito (propios e importados) ----- */
+  function fixForm(r) {
+    const f = remitoUI.fix;
+    const detailed = (r.items || []).length > 0;
+    const lt = detailed ? R.lineTotals(f.lines.map(l => ({ qty: Number(String(l.qty).replace(',', '.')) || 0, price: C.parseMoney(l.price) || 0 }))) : null;
+    const go = () => {
+      const res = V.correctRemito(state, r.id, detailed ? { lines: f.lines, date: today(), reason: f.reason } : { total: f.total, units: f.units, date: today(), reason: f.reason });
+      if (!res.ok) { flash = { kind: 'error', text: res.error }; render(); return; }
+      const before = r.total;
+      flash = null; remitoUI = { mode: 'detalle', id: r.id }; set(res.state);
+      const cr = X.clientAccount(res.state, r.clientId).credit;
+      toast('Remito corregido: de ' + C.formatMoney(before) + ' a ' + C.formatMoney(res.remito.total) + (detailed && C.has(state, 'stock') ? '. Lo que sacaste volvió al stock' : '') + (cr > 0 && X.remitoBalance(res.state, res.remito).paid > res.remito.total ? '. Lo pagado de más queda a favor' : ''));
+    };
+    const addArt = a => { const ex = f.lines.find(x => x.articleId === a.id); if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { const ln = S.lineFromArticle(a, 1); f.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', '') }); } render(); focusLater('fix-scan'); };
+    return h('div', { class: 'confirm', id: 'fix-form' }, h('strong', null, 'Corregir el remito ' + r.number),
+      h('span', { class: 'small' }, 'Mantiene el número. ' + (detailed ? 'Cambiá cantidades o sacá renglones: lo que sacás vuelve al stock. ' : 'Corregí el total y las unidades. ') + 'La cuenta del cliente se ajusta sola y queda en el historial.' + (r.source !== 'propio' ? ' Si después se vuelve a importar, se respeta esta corrección.' : '')),
+      detailed ? [C.has(state, 'stock') ? scanBox({ id: 'fix-scan', placeholder: 'Escaneá o buscá para agregar un artículo', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', null, ''))),
+          h('tbody', null, f.lines.map((l, i) => h('tr', null, h('td', null, l.desc),
+            h('td', { style: 'width:90px' }, h('input', { id: 'fix-qty-' + i, type: 'text', inputmode: 'numeric', class: 'money', value: l.qty, 'aria-label': 'Cantidad', onchange: e => { l.qty = e.target.value; render(); } })),
+            h('td', { style: 'width:140px' }, h('input', { id: 'fix-price-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.price, 'aria-label': 'Precio', onchange: e => { l.price = e.target.value; render(); } })),
+            h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', id: 'fix-del-' + i, 'aria-label': 'Sacar', onclick: () => { f.lines.splice(i, 1); render(); } }, '×'))))))),
+        h('p', { class: 'small' }, 'Antes: ' + C.formatMoney(r.total) + ' · Ahora: ', h('strong', { id: 'fix-new-total' }, C.formatMoney(lt.total)), ' (' + lt.units + ' unidades)')]
+      : h('div', { class: 'grid2' },
+          h('label', { class: 'field', for: 'fix-units' }, 'Unidades', h('input', { id: 'fix-units', type: 'text', inputmode: 'numeric', class: 'money', value: f.units, oninput: e => { f.units = e.target.value.replace(/\D/g, ''); } })),
+          h('label', { class: 'field', for: 'fix-total' }, 'Importe total', h('input', { id: 'fix-total', type: 'text', inputmode: 'decimal', class: 'money', value: f.total, oninput: e => { f.total = e.target.value; } }))),
+      h('label', { class: 'field', for: 'fix-reason' }, 'Motivo', h('span', { class: 'hint' }, 'Opcional. Por ejemplo: la cliente sacó una prenda'), h('input', { id: 'fix-reason', type: 'text', value: f.reason, oninput: e => { f.reason = e.target.value; } })),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'fix-save', onclick: go }, 'Guardar corrección'), h('button', { type: 'button', onclick: () => { remitoUI = { mode: 'detalle', id: r.id }; flash = null; render(); } }, 'Cancelar')));
   }
 
   /* ----- Detalle, imagen y anulación ----- */
@@ -1894,6 +1950,7 @@
             h('dt', null, 'Cliente'), h('dd', null, cli ? h('a', { href: '#clientes', onclick: () => { clientUI = { mode: 'ficha', id: cli.id }; } }, cli.name) : r.clientName),
             h('dt', null, 'Unidades'), h('dd', { class: 'num' }, r.units == null ? '—' : String(r.units)),
             h('dt', null, 'Total'), h('dd', null, money(r.total)),
+            creditApplied(r) > 0 ? [h('dt', null, 'Saldo a favor aplicado'), h('dd', null, money(-creditApplied(r)))] : null,
             r.status === 'vigente' ? (() => { const b = X.remitoBalance(state, r); return [h('dt', null, 'Pagado'), h('dd', null, money(b.paid)), h('dt', null, 'Falta'), h('dd', null, b.due ? h('strong', null, money(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago'))]; })() : null,
             usesIvaNow() ? [h('dt', null, 'Neto'), h('dd', null, money(r.neto)), h('dt', null, 'IVA'), h('dd', null, money(r.iva))] : null,
             r.payTo ? [h('dt', null, 'Alias'), h('dd', null, r.payTo.alias + ' · ' + r.payTo.account)] : null,
@@ -1902,19 +1959,24 @@
           r.items && r.items.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, 'Subtotal'))),
             h('tbody', null, r.items.map(l => h('tr', null, h('td', null, l.desc), h('td', { class: 'r num' }, String(l.qty)), h('td', { class: 'r' }, money(l.price)), h('td', { class: 'r' }, money(l.qty * l.price))))))) : null,
-          r.history && r.history.length ? h('div', { class: 'stack small muted' }, h('strong', null, 'Historial'), r.history.map(x => h('span', null, fmtDate(x.date) + ' · ' + x.what + (x.from ? ': de ' + C.formatMoney(x.from.total) + ' a ' + C.formatMoney(x.to.total) : '')))) : null,
+          r.history && r.history.length ? h('div', { class: 'stack small muted' }, h('strong', null, 'Historial'), r.history.map(x => h('span', null, fmtDate(x.date) + ' · ' + x.what + (x.from ? ' · de ' + C.formatMoney(x.from.total) + (x.from.desc ? ' (' + x.from.desc + ')' : x.from.units != null ? ' (' + x.from.units + ' u.)' : '') + ' a ' + C.formatMoney(x.to.total) + (x.to.desc ? ' (' + x.to.desc + ')' : x.to.units != null ? ' (' + x.to.units + ' u.)' : '') : '')))) : null,
           h('div', { class: 'row' },
             downloads ? h('button', { type: 'button', class: 'primary', id: 'rem-png', onclick: () => downloadRemito(r) }, 'Descargar imagen') : h('span', { class: 'muted small' }, 'La descarga funciona al abrir Cadelo en claude.ai.'),
             r.status === 'vigente' && X.remitoBalance(state, r).due > 0 ? h('button', { type: 'button', id: 'rem-cobrar', onclick: () => { cobroForm = newCobro(r.clientId); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-amount'); } }, 'Asentar pago') : null,
-            (() => { const link = cli && cli.phone ? R.whatsappLink(cli.phone, 'Hola ' + cli.name + ', te mando el remito ' + r.number + ' por ' + C.formatMoney(r.total) + (r.payTo ? '. Podés transferir al alias ' + r.payTo.alias : '') + '.') : null;
+            (() => { const link = cli && cli.phone ? R.whatsappLink(cli.phone, 'Hola ' + cli.name + ', te mando el remito ' + r.number + ' por ' + C.formatMoney(r.total) + (creditApplied(r) > 0 ? '. Saldo a favor aplicado: −' + C.formatMoney(creditApplied(r)) + '. A pagar: ' + C.formatMoney(X.remitoBalance(state, r).due) : '') + (r.payTo ? '. Podés transferir al alias ' + r.payTo.alias : '') + '.') : null;
               return link ? h('a', { class: 'btn', id: 'rem-wa', href: link, target: '_blank', rel: 'noopener' }, 'Enviar por WhatsApp') : h('span', { class: 'small muted' }, cli ? 'Para enviarlo por WhatsApp, cargá el celular en la ficha del cliente.' : ''); })(),
-            r.status === 'vigente' && !remitoUI.annul ? h('button', { type: 'button', class: 'danger', id: 'rem-annul', onclick: () => { remitoUI = { ...remitoUI, annul: { date: C.isoDate(new Date()), reason: '' } }; render(); } }, 'Anular') : null),
+            r.status === 'vigente' && !remitoUI.annul && !remitoUI.fix ? h('button', { type: 'button', id: 'rem-fix', onclick: () => { const ok = V.canCorrect(state, r); if (!ok.ok) { flash = { kind: 'error', text: ok.error }; render(); return; }
+              remitoUI = { ...remitoUI, fix: { lines: (r.items || []).map(l => ({ ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.price).replace('$ ', '') })), total: C.formatMoney(r.total).replace('$ ', ''), units: r.units == null ? '' : String(r.units), reason: '' } }; flash = null; render(); } }, 'Corregir') : null,
+            r.status === 'vigente' && !remitoUI.annul && !remitoUI.fix ? h('button', { type: 'button', class: 'danger', id: 'rem-annul', onclick: () => { remitoUI = { ...remitoUI, annul: { date: C.isoDate(new Date()), reason: '' } }; render(); } }, 'Anular') : null),
           h('p', { class: 'small muted' }, 'WhatsApp abre el chat con el mensaje escrito: adjuntá la imagen descargada y enviá.'),
-          remitoUI.annul && r.status === 'vigente' ? annulForm() : null),
+          remitoUI.annul && r.status === 'vigente' ? annulForm() : null,
+          remitoUI.fix && r.status === 'vigente' ? fixForm(r) : null),
         h('section', { class: 'card remito-preview' }, h('span', { class: 'small muted' }, 'Así se ve el remito'), img)));
   }
 
   const usesIvaNow = () => C.usesIva(state.business.fiscal);
+  // Saldo a favor usado para pagar un remito.
+  const creditApplied = r => C.round2((state.movements || []).filter(m => m.type === 'aplicacion').reduce((t, m) => t + (m.allocations || []).filter(a => a.remitoId === r.id).reduce((u, a) => u + a.amount, 0), 0));
 
   function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
 
@@ -1923,7 +1985,7 @@
     const b = state.business; const cli = clientById(r.clientId);
     const W = 1080, pad = 64;
     const lines = r.items && r.items.length ? r.items : [{ desc: 'Mercadería', qty: r.units, price: null }];
-    const H = 760 + lines.length * 56 + (r.notes ? 60 : 0) + (cli && (cli.address || cli.locality) ? 40 : 0) + (r.payTo ? 170 : 0);
+    const H = 760 + lines.length * 56 + (creditApplied(r) > 0 ? 112 : 0) + (r.notes ? 60 : 0) + (cli && (cli.address || cli.locality) ? 40 : 0) + (r.payTo ? 170 : 0);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     const F = (w, s) => w + ' ' + s + 'px "Figtree", "Segoe UI", Arial, sans-serif';
@@ -1959,6 +2021,13 @@
     y += 70; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 26); g.fillText('TOTAL', W - pad - 300, y);
     g.fillStyle = '#142624'; g.font = M('600', 44); g.fillText(C.formatMoney(r.total), W - pad - 18, y + 4); g.textAlign = 'left';
     if (r.units != null) { g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText(r.units + ' unidades', pad + 18, y); }
+    const cr = creditApplied(r);
+    if (cr > 0) {
+      y += 56; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('SALDO A FAVOR APLICADO', W - pad - 300, y);
+      g.fillStyle = '#142624'; g.font = M('500', 32); g.fillText('−' + C.formatMoney(cr), W - pad - 18, y);
+      y += 56; g.fillStyle = '#0d7468'; g.font = F('700', 26); g.fillText('A PAGAR', W - pad - 300, y);
+      g.fillStyle = '#142624'; g.font = M('600', 44); g.fillText(C.formatMoney(Math.max(r.total - cr, 0)), W - pad - 18, y + 4); g.textAlign = 'left';
+    }
     if (r.payTo) {
       y += 50; g.fillStyle = '#dcefeb'; g.fillRect(pad, y, W - pad * 2, 130);
       g.fillStyle = '#0d7468'; g.font = F('700', 26); g.fillText('TRANSFERÍ A ESTE ALIAS', pad + 24, y + 42);
@@ -2026,12 +2095,13 @@
           Object.entries(R.IMPORT_FIELDS).map(([f, spec]) => fieldRow(f, spec))),
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Resumen'),
           h('div', { class: 'stats' },
-            stat('Nuevos', plan.summary.added), stat('Ya estaban', plan.summary.existing), stat('Con cambios', plan.summary.changed), stat('Clientes nuevos', plan.summary.newClients), stat('Filas ignoradas', plan.summary.ignored)),
+            stat('Nuevos', plan.summary.added), stat('Ya estaban', plan.summary.existing), stat('Con cambios', plan.summary.changed), plan.summary.corrected ? stat('Corregidos en Cadelo', plan.summary.corrected) : null, stat('Clientes nuevos', plan.summary.newClients), stat('Filas ignoradas', plan.summary.ignored)),
           nuevos.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'))),
             h('tbody', null, nuevos.slice(0, 6).map(it => h('tr', null, h('td', { class: 'num small' }, fmtDate(it.date)), h('td', { class: 'num small' }, it.number), h('td', null, it.clientName || it.clientCode), h('td', { class: 'r num' }, it.units == null ? '—' : String(it.units)), h('td', { class: 'r' }, money(it.total))))))) : null,
           nuevos.length > 6 ? h('p', { class: 'muted small' }, '… y ' + (nuevos.length - 6) + ' más. Total de los nuevos: ' + C.formatMoney(plan.summary.totalNew) + '.') : null,
           cambios.length ? h('div', { class: 'msg warn' }, h('strong', null, cambios.length + ' remitos ya cargados vienen con otro importe o unidades. '), 'Se actualizan y queda el historial del cambio. Por ejemplo: ' + cambios.slice(0, 3).map(c => c.number + ' (' + C.formatMoney(c.prevTotal) + ' → ' + C.formatMoney(c.total) + ')').join(', ') + '.') : null,
+          plan.items.some(i => i.status === 'corregido') ? h('div', { class: 'msg info', id: 'imp-corrected' }, h('strong', null, 'No se tocan: '), plan.items.filter(i => i.status === 'corregido').slice(0, 5).map(i => i.number + ' (corregido en Cadelo: ' + C.formatMoney(i.prevTotal) + '; el archivo dice ' + C.formatMoney(i.total) + ')').join(', ') + '. Manda lo que se corrigió en Cadelo.') : null,
           plan.ignored.length ? h('details', { class: 'small' }, h('summary', null, 'Ver filas ignoradas'), h('ul', null, plan.ignored.slice(0, 30).map(x => h('li', null, 'Fila ' + x.row + (x.number ? ' (' + x.number + ')' : '') + ': ' + x.reason)))) : null,
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rem-do-import', disabled: !plan.summary.added && !plan.summary.changed, onclick: () => {
             const res = R.applyRemitoImport(state, plan, { sourceName: u.file }); set(res.state);
@@ -2416,6 +2486,7 @@
       case 'transferencia': return 'De ' + accName(mv.fromAccountId) + ' a ' + accName(mv.toAccountId);
       case 'credito': return 'Saldo a favor · ' + (cl ? cl.name : '') + ' · ' + (mv.notes || '');
       case 'aplicacion': return 'Uso de saldo a favor · ' + (cl ? cl.name : '');
+      case 'vencimiento': return 'Saldo a favor vencido, dado de baja · ' + (cl ? cl.name : '');
       case 'devolucion': return 'Devolución de dinero · ' + (cl ? cl.name : '');
       case 'ajuste': return mv.notes || 'Ajuste de arqueo';
       default: return mv.type;
@@ -2424,7 +2495,7 @@
   function signedAmount(mv) {
     if (mv.type === 'cobro' || mv.type === 'aporte') return mv.amount;
     if (mv.type === 'ajuste') return mv.amount;
-    if (mv.type === 'transferencia' || mv.type === 'credito' || mv.type === 'aplicacion') return 0;
+    if (mv.type === 'transferencia' || mv.type === 'credito' || mv.type === 'aplicacion' || mv.type === 'vencimiento') return 0;
     return -mv.amount;
   }
 
@@ -2465,8 +2536,11 @@
             h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.debt)), h('td', { class: 'r num' }, String(x.remitos)), h('td', { class: 'r num' }, String(x.days)), h('td', null, bucketPill(x.bucket))); })))) : h('p', { class: 'muted' }, 'Nadie te debe plata.')),
       h('section', { class: 'card' }, h('h3', null, t('credit')),
         cr.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'A favor'))),
-          h('tbody', null, cr.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId) }, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.credit))); })))) : h('p', { class: 'muted' }, 'Ningún cliente tiene saldo a favor.')));
+          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'A favor'), (state.policy && state.policy.creditDays) ? h('th', null, 'Vence') : null)),
+          h('tbody', null, cr.map(x => { const c = clientById(x.clientId); const cs = X.creditStatus(state, x.clientId, today()); const next = cs.lots.find(l => l.expires);
+            return h('tr', { tabindex: '0', onclick: () => go(x.clientId) }, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.credit)),
+              (state.policy && state.policy.creditDays) ? h('td', { class: 'small' }, cs.expired ? h('span', { class: 'neg' }, C.formatMoney(cs.expired) + ' vencido') : next ? fmtDate(next.expires) : '—') : null); }))),
+          h('p', { class: 'small muted' }, 'Es mercadería que les debés a tus clientes: ya está cobrada y se descuenta del próximo remito.')) : h('p', { class: 'muted' }, 'Ningún cliente tiene saldo a favor.')));
   }
 
   /* ----- Impuestos ----- */
@@ -2536,31 +2610,70 @@
             : h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'reopen'; render(); } }, 'Reabrir la última semana')) : null)));
   }
 
+  /* ----- Cambio de mercadería ----- */
+  function exchangeBox(c, ex) {
+    const add = side => a => { const l = ex[side]; const x = l.find(y => y.articleId === a.id); if (x) x.qty++; else l.push({ articleId: a.id, qty: 1 }); render(); focusLater(side === 'in' ? 'ex-in' : 'ex-out'); };
+    const valIn = ex.in.reduce((t, x) => t + x.qty * V.salePrice(state, c.id, x.articleId).price, 0);
+    const valOut = ex.out.reduce((t, x) => t + x.qty * ((articleById(x.articleId) || {}).price || 0), 0);
+    const same = ex.in.length && ex.out.length && ex.in.map(x => x.articleId + ':' + x.qty).sort().join('|') === ex.out.map(x => x.articleId + ':' + x.qty).sort().join('|');
+    const diff = C.round2(valOut - valIn);
+    const list = (side, val) => ex[side].length ? h('div', { class: 'chips' }, ex[side].map((x, i) => h('span', { class: 'chip' }, x.qty + ' × ' + ((articleById(x.articleId) || {}).name || ''), h('button', { type: 'button', 'aria-label': 'Quitar', onclick: () => { ex[side].splice(i, 1); render(); } }, '×'))), h('span', { class: 'small muted', style: 'align-self:center' }, C.formatMoney(val))) : null;
+    const go = () => {
+      const r = V.exchange(state, { date: ex.date, clientId: c.id, inItems: ex.in, outItems: ex.out });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state);
+      toast(r.kind === 'mismo' ? 'Cambio anotado: mismo artículo, el stock no cambia' : r.diff > 0 ? 'Cambio hecho: remito ' + r.remito.number + ', falta pagar ' + C.formatMoney(r.diff) : r.diff < 0 ? 'Cambio hecho: le quedan ' + C.formatMoney(-r.diff) + ' a favor' : 'Cambio hecho: no hay diferencia de plata');
+    };
+    return h('div', { class: 'card flat', id: 'exchange-box', style: 'background:var(--surface-2)' }, h('strong', null, 'Cambio de mercadería'),
+      h('span', { class: 'small', style: 'font-weight:600' }, '1. ¿Qué devuelve?'),
+      scanBox({ id: 'ex-in', placeholder: 'Escaneá o buscá lo que trae', type: 'producto', onArticle: add('in'), onUnknown: null }), list('in', valIn),
+      h('span', { class: 'small', style: 'font-weight:600' }, '2. ¿Qué se lleva?'),
+      scanBox({ id: 'ex-out', placeholder: 'Escaneá o buscá lo que se lleva', type: 'producto', onArticle: add('out'), onUnknown: null }), list('out', valOut),
+      ex.in.length && ex.out.length ? h('div', { class: 'msg info', id: 'ex-summary' }, same ? 'Es el mismo artículo (por ejemplo, otro talle con el mismo código): el stock no cambia y no hay plata. Queda anotado en la ficha.'
+        : diff > 0 ? ['Lo nuevo sale ', h('strong', null, C.formatMoney(diff)), ' más. Se arma un remito y queda esa diferencia para pagar.']
+        : diff < 0 ? ['Lo nuevo sale ', h('strong', null, C.formatMoney(-diff)), ' menos. Esa diferencia le queda a favor.'] : 'Mismo precio: entra uno al stock y sale el otro. No hay plata.') : null,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ex-save', onclick: go }, 'Hacer el cambio'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; flash = null; render(); } }, 'Cancelar')));
+  }
+
   /* ----- Cuenta corriente en la ficha del cliente ----- */
   function clientAccountCard(c) {
     const ca = X.clientAccount(state, c.id);
     const u = clientUI.ret;
     const policy = (state.policy && state.policy.refunds) || 'saldo';
+    const cs = X.creditStatus(state, c.id, today());
+    const ex = clientUI.exch;
     return h('section', { class: 'card' }, h('h3', null, 'Cuenta corriente'),
       h('div', { class: 'stats' }, statMoney('Compró', ca.purchased), statMoney('Debe', ca.debt), statMoney('A favor', ca.credit)),
+      cs.total > 0 && cs.lots.some(l => l.expires) ? h('div', { class: 'msg ' + (cs.expired ? 'warn' : 'info'), id: 'credit-status' }, cs.lots.map(l => h('div', null, C.formatMoney(l.left) + ' · ' + l.origin + ' · ' + (l.daysLeft < 0 ? h('strong', null, 'vencido el ' + fmtDate(l.expires)) : 'vence el ' + fmtDate(l.expires)))),
+        cs.expired ? h('div', { class: 'row', style: 'margin-top:6px' }, confirming === 'wo-' + c.id ? [h('span', { class: 'small' }, 'Se da de baja ' + C.formatMoney(cs.expired) + ' vencido. No mueve plata.'), h('button', { type: 'button', class: 'danger solid', id: 'credit-wo-yes', onclick: () => { confirming = null; if (apply(X.writeOffCredit(state, { date: today(), clientId: c.id }))) toast('Saldo vencido dado de baja'); } }, 'Sí, dar de baja'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'No')]
+          : h('button', { type: 'button', id: 'credit-wo', onclick: () => { confirming = 'wo-' + c.id; render(); } }, 'Dar de baja lo vencido')) : null) : null,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'primary', id: 'cli-cobrar', onclick: () => { cobroForm = newCobro(c.id); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; focusLater('cob-amount'); } }, 'Registrar un cobro'),
         ca.credit && ca.debt ? h('button', { type: 'button', onclick: () => { if (apply(X.applyCredit(state, { date: today(), clientId: c.id }))) toast('Saldo a favor aplicado'); } }, 'Usar saldo a favor') : null,
-        !u ? h('button', { type: 'button', id: 'cli-devol', onclick: () => { clientUI = { ...clientUI, ret: { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } }; render(); } }, 'Registrar devolución') : null),
+        !u && !ex ? h('button', { type: 'button', id: 'cli-devol', onclick: () => { clientUI = { ...clientUI, ret: { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } }; render(); } }, 'Registrar devolución') : null,
+        !u && !ex && C.has(state, 'stock') && (state.articles || []).length ? h('button', { type: 'button', id: 'cli-cambio', onclick: () => { clientUI = { ...clientUI, exch: { in: [], out: [], date: today() } }; render(); focusLater('ex-in'); } }, 'Cambio') : null),
+      ex ? exchangeBox(c, ex) : null,
+      (state.exchanges || []).some(x => x.clientId === c.id) ? h('details', { class: 'small' }, h('summary', null, 'Cambios'), h('ul', { style: 'margin:0;padding-left:20px' }, state.exchanges.filter(x => x.clientId === c.id).slice().reverse().map(x => h('li', null, fmtDate(x.date) + ' · ' + x.note)))) : null,
       u ? h('div', { class: 'card flat', style: 'background:var(--surface-2)' }, h('strong', null, 'Devolución de mercadería'),
         h('p', { class: 'small muted' }, policy === 'saldo' ? 'Tu negocio no devuelve dinero: el importe queda como saldo a favor para la próxima compra.' : policy === 'dinero' ? 'Tu negocio devuelve el dinero.' : 'Elegí si queda a favor o se devuelve la plata.'),
         C.has(state, 'stock') && (state.articles || []).length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { class: 'small', style: 'font-weight:600' }, '¿Qué devolvió? (vuelve al stock)'),
-          scanBox({ id: 'ret-scan', placeholder: 'Escaneá o buscá el artículo', type: 'producto', onArticle: a => { u.items = u.items || []; const ex = u.items.find(x => x.articleId === a.id); if (ex) ex.qty++; else u.items.push({ articleId: a.id, qty: 1 }); u.amount = C.formatMoney(u.items.reduce((t, x) => t + x.qty * ((articleById(x.articleId) || {}).price || 0), 0)).replace('$ ', ''); render(); focusLater('ret-scan'); } }),
-          (u.items || []).length ? h('div', { class: 'chips' }, u.items.map((x, i) => h('span', { class: 'chip' }, x.qty + ' × ' + ((articleById(x.articleId) || {}).name || ''), h('button', { type: 'button', 'aria-label': 'Quitar', onclick: () => { u.items.splice(i, 1); render(); } }, '×')))) : null) : null,
+          scanBox({ id: 'ret-scan', placeholder: 'Escaneá o buscá el artículo', type: 'producto', onArticle: a => { u.items = u.items || []; const ex = u.items.find(x => x.articleId === a.id); if (ex) ex.qty++; else u.items.push({ articleId: a.id, qty: 1 }); render(); focusLater('ret-scan'); } }),
+          (u.items || []).length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('tbody', null, u.items.map((x, i) => { const sp = V.salePrice(state, c.id, x.articleId);
+            return h('tr', null, h('td', null, (articleById(x.articleId) || {}).name || '', h('div', { class: 'small muted' }, sp.fromRemito ? 'Precio al que se lo vendiste (remito ' + sp.remitoNumber + ')' : 'No encontré la venta: precio de lista')),
+              h('td', { class: 'r num' }, String(x.qty)), h('td', { class: 'r' }, money(x.qty * sp.price)),
+              h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar', onclick: () => { u.items.splice(i, 1); render(); } }, '×'))); })))) : null) : null,
         h('div', { class: 'grid2' },
-          h('label', { class: 'field', for: 'ret-amount' }, 'Importe de lo devuelto', h('input', { id: 'ret-amount', type: 'text', inputmode: 'decimal', class: 'money', value: u.amount, oninput: e => { u.amount = e.target.value; } })),
+          (u.items || []).length ? h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'small', style: 'font-weight:600' }, 'Importe de lo devuelto'), h('strong', { id: 'ret-total' }, C.formatMoney(u.items.reduce((t, x) => t + x.qty * V.salePrice(state, c.id, x.articleId).price, 0))))
+            : h('label', { class: 'field', for: 'ret-amount' }, 'Importe de lo devuelto', h('input', { id: 'ret-amount', type: 'text', inputmode: 'decimal', class: 'money', value: u.amount, oninput: e => { u.amount = e.target.value; } })),
           h('label', { class: 'field', for: 'ret-reason' }, 'Motivo', h('input', { id: 'ret-reason', type: 'text', value: u.reason, placeholder: 'Talle, color, falla…', oninput: e => { u.reason = e.target.value; } }))),
         policy === 'ambas' ? h('div', { class: 'chips' }, h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!u.refund), onclick: () => { u.refund = false; render(); } }, 'Queda a favor'), h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.refund), onclick: () => { u.refund = true; render(); } }, 'Devolver la plata')) : null,
         u.refund ? [h('span', { class: 'small', style: 'font-weight:600' }, '¿De qué cuenta sale?'), accountChips(u.accountId, id => { u.accountId = id; render(); }, 'ret-acc')] : null,
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ret-save', onclick: () => {
-          const r = X.registerReturn(state, { date: u.date, clientId: c.id, amount: u.amount, reason: u.reason, refund: u.refund, accountId: u.accountId });
+          const withItems = (u.items || []).length;
+          const r = withItems ? V.returnGoods(state, { date: u.date, clientId: c.id, items: u.items, reason: C.cleanName(u.reason) ? 'Devolución: ' + u.reason : null, refund: u.refund, accountId: u.accountId })
+            : X.registerReturn(state, { date: u.date, clientId: c.id, amount: u.amount, reason: u.reason, refund: u.refund, accountId: u.accountId });
           if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-          flash = null; clientUI = { mode: 'ficha', id: c.id }; set((u.items || []).length ? S.returnArticles(r.state, { date: u.date, items: u.items, note: 'Devolución de ' + c.name }) : r.state); toast((u.refund ? 'Devolución registrada' : 'Saldo a favor registrado') + ((u.items || []).length ? '. Volvió al stock.' : ''));
+          flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state); toast((u.refund ? 'Devolución registrada' : 'Saldo a favor registrado') + (withItems ? '. Volvió al stock.' : ''));
         } }, 'Registrar'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; render(); } }, 'Cancelar'))) : null);
   }
 

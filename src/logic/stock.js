@@ -12,7 +12,7 @@
   'use strict';
   const r2 = C.round2;
   const TYPES = { producto: 'Para vender', material: 'Material para servicios' };
-  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', orden: 'Usado en un trabajo', anulacion: 'Anulación' };
+  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito' };
   const REASONS = ['Rotura', 'Pérdida o robo', 'Error de carga', 'Vencimiento', 'Uso interno', 'Sobrante'];
   const arts = s => s.articles || [];
   const moves = s => s.stockMoves || [];
@@ -65,6 +65,8 @@
   function normalize(data) {
     const a = {
       name: C.cleanName(data.name || ''), code: C.cleanName(data.code || ''), barcode: String(data.barcode || '').trim(),
+      // Talle y color: optativos (como en otros sistemas, se completan o no).
+      size: C.cleanName(data.size || ''), color: C.cleanName(data.color || ''),
       type: TYPES[data.type] ? data.type : 'producto', rubroId: data.rubroId || null, supplierId: data.supplierId || null,
       cost: num(data.cost), priceMode: data.priceMode === 'precio' ? 'precio' : 'recargo', markup: data.markup === '' || data.markup == null ? null : qtyOf(data.markup),
       price: num(data.price), consumable: !!data.consumable, minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
@@ -109,7 +111,7 @@
     const exact = findByCode({ articles: list }, q);
     const toks = n.split(' ');
     const res = list.map(a => {
-      const hay = C.normalizeText(a.name) + ' ' + C.normalizeText(a.code) + ' ' + a.barcode;
+      const hay = C.normalizeText(a.name) + ' ' + C.normalizeText(a.code) + ' ' + a.barcode + ' ' + C.normalizeText((a.size || '') + ' ' + (a.color || ''));
       if (!toks.every(t => hay.includes(t))) return null;
       return { a, score: a === exact ? 9 : C.normalizeText(a.name).startsWith(n) ? 3 : 1 };
     }).filter(Boolean).sort((x, y) => y.score - x.score || x.a.name.localeCompare(y.a.name, 'es'));
@@ -202,6 +204,8 @@
     barcode: { label: 'Código de barras', exact: ['ean', 'barras', 'codigo de barras', 'cod barras', 'upc'], contains: ['barra', 'ean', 'upc'] },
     rubro: { label: 'Rubro', exact: ['rubro', 'categoria', 'familia', 'linea', 'seccion'], contains: ['rubro', 'categoria', 'familia'] },
     supplier: { label: 'Proveedor', exact: ['proveedor', 'marca'], contains: ['proveedor', 'marca'] },
+    size: { label: 'Talle', exact: ['talle', 'talla', 'medida'], contains: ['talle', 'talla'] },
+    color: { label: 'Color', exact: ['color', 'colores'], contains: ['color'] },
     qty: { label: 'Cantidad en stock', exact: ['stock', 'cantidad', 'existencia', 'cant', 'unidades'], contains: ['stock', 'existencia', 'cantidad'] },
     cost: { label: 'Precio de costo', exact: ['costo', 'precio costo', 'precio de costo', 'p costo'], contains: ['costo'] },
     price: { label: 'Precio de venta', exact: ['precio', 'venta', 'precio venta', 'precio de venta', 'pvp', 'p venta', 'lista'], contains: ['venta', 'pvp', 'precio'] },
@@ -221,7 +225,7 @@
       if (seen.has(key)) { ignored.push({ row: r.rowNumber, reason: 'Repetido en la planilla' }); continue; }
       seen.add(key);
       const n = f => { const v = raw(f); if (v == null || v === '') return null; const x = T.cellNumber(v); return x == null ? null : x; };
-      items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), qty: n('qty'), cost: n('cost'), price: n('price') });
+      items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), size: C.cleanName(txt('size')), color: C.cleanName(txt('color')), qty: n('qty'), cost: n('cost'), price: n('price') });
     }
     let added = 0, updated = 0;
     for (const it of items) (it.code && arts(state).some(a => a.code === it.code)) || (it.barcode && arts(state).some(a => a.barcode === it.barcode)) ? updated++ : added++;
@@ -244,9 +248,11 @@
         if (rubroId && !cur.rubroId) patch.rubroId = rubroId;
         if (supplierId && !cur.supplierId) patch.supplierId = supplierId;
         if (it.barcode && !cur.barcode) patch.barcode = it.barcode;
+        if (it.size && !cur.size) patch.size = it.size;
+        if (it.color && !cur.color) patch.color = it.color;
         const r = updateArticle(s, cur.id, patch); if (r.ok) s = r.state;
       } else {
-        const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, date }, date);
+        const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, size: it.size, color: it.color, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, date }, date);
         if (r.ok) s = r.state;
       }
     }

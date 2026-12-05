@@ -22,8 +22,9 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 | 13 | Órdenes de trabajo: presupuesto por WhatsApp, materiales que salen del stock, remito al terminar; insumos chicos | ✅ Lista |
 | 14 | Reporte de rentabilidad bruta (por artículo, rubro, proveedor y cliente) y valor de la mercadería | ✅ Lista |
 | 15 | Sueldos precargados con "desde qué mes", adelantos descontados, sueldos que faltan pagar; socios: Pago sueldo o Retiro de ganancias | ✅ Lista |
+| 16 | Corregir remitos (propios e importados), devoluciones que restan ventas, saldo a favor aplicado solo en el remito nuevo y con vencimiento, cambios, talle y color | ✅ Lista |
 
-**Próximo paso:** que Mariano y Carolina prueben las etapas 8 a 15 en el teléfono. Después, lo que quedó para más adelante de la prueba: pedidos → remito o factura (nota 23), arranque guiado con importación (nota 8), permisos por usuario (nota 15, versión en línea), envío automático de remitos (nota 25, versión en línea).
+**Próximo paso:** que Mariano y Carolina prueben las etapas 8 a 16 en el teléfono. Después, lo que quedó para más adelante de la prueba: pedidos → remito o factura (nota 23), arranque guiado con importación (nota 8), permisos por usuario (nota 15, versión en línea), envío automático de remitos (nota 25, versión en línea).
 
 _Última actualización: 5/12/2026_
 
@@ -105,6 +106,9 @@ _Última actualización: 5/12/2026_
 9g. **Lo habilitamos nosotros según el contrato,** no lo elige el usuario: si compró Cadelo Caja, solo le aparece Caja. Lo no contratado se puede ver bloqueado y, al tocarlo, aparece "¿Querés sumar Stock? Contactate con…". Se puede ir habilitando más después.
 
 9h. **Stock: rubros, proveedores y artículos** (05/12/2026): se cargan rubros; en cada rubro, sus proveedores y artículos. El proveedor es opcional en el artículo (no impide la carga); si se carga, se elige con el buscador o se crea en el momento con todos sus datos.
+9j. **Todo se trabaja desde Cadelo** (05/12/2026): una vez que un remito está en Cadelo (propio o importado), se corrige en Cadelo. "Corregir remito" mantiene el número, se puede hasta que la mercadería sale (después es devolución), devuelve al stock lo que se saca, ajusta la cuenta del cliente (lo pagado de más queda a favor) y deja la historia. Si se reimporta, no pisa lo corregido y lo informa.
+9k. **Devoluciones y saldo a favor** (05/12/2026): lo devuelto entra al stock al precio al que se vendió (del remito) y queda a favor; resta de las ventas y de la rentabilidad (en la fecha de la devolución). En Caja no entra ni sale plata. En el remito nuevo el saldo viene aplicado solo, con "Aceptar" para revisar (o "No aplicar"); se usa solo para ese remito y lo que sobra sigue a favor. Remito, imagen y WhatsApp muestran "Saldo a favor aplicado" y "A pagar". Vencimiento a elección del negocio (no vence / 30 / 60 / 90 días): aviso 5 días antes; vencido se puede dar de baja o respetar. Tablero: "Les debés $X en mercadería a clientes".
+9l. **Cambios y talles** (05/12/2026): talle y color son datos optativos del artículo. Botón "Cambio" en la ficha del cliente: mismo código y cantidad → no mueve nada (queda anotado); otro artículo → devolución + remito nuevo pagado con ese saldo (si sale más, queda la diferencia a pagar; si sale menos, a favor).
 9i. **Dos tipos de stock con la misma ficha de artículo:** productos (reventa, salen en el remito) y materiales para servicios (salen en la orden de trabajo: presupuesto → aprobado → en curso → terminado → pasa a Caja; insumos chicos se descuentan por compra). Proveedores van en el escalón Caja y en Stock se unen a los artículos. En la demo, una pantalla escondida para prender cada escalón como si fuera el contrato.
 
 ### Caja

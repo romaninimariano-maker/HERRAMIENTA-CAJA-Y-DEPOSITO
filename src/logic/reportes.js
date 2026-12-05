@@ -11,7 +11,9 @@
   'use strict';
   const r2 = C.round2;
   // Ventas: los remitos vigentes; en Cadelo Caja sola (sin remitos), las ventas cobradas.
-  const salesList = state => C.has(state, 'deposito') ? state.remitos.filter(r => r.status === 'vigente')
+  // Las devoluciones de mercadería restan (en la fecha de la devolución).
+  const returnsList = state => (state.movements || []).filter(m => m.type === 'credito').map(m => ({ date: m.date, total: -m.amount, units: -(m.returnItems || []).reduce((t, i) => t + i.qty, 0), clientId: m.clientId, isReturn: true, mv: m }));
+  const salesList = state => C.has(state, 'deposito') ? [...state.remitos.filter(r => r.status === 'vigente'), ...returnsList(state)]
     : (state.movements || []).filter(m => m.type === 'cobro' && m.sale).map(m => ({ date: m.date, total: m.amount, units: 0, clientId: m.clientId }));
   const vig = (state, from, to) => salesList(state).filter(r => r.date >= from && r.date <= to);
   const addDays = (iso, k) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + k); return C.isoDate(d); };
@@ -24,17 +26,19 @@
     const list = vig(state, from, to);
     const total = r2(list.reduce((t, r) => t + r.total, 0));
     const units = list.reduce((t, r) => t + (r.units || 0), 0);
+    const returns = r2(-list.filter(r => r.isReturn).reduce((t, r) => t + r.total, 0));
     const [pf, pt] = previousRange(from, to);
     const prev = r2(vig(state, pf, pt).reduce((t, r) => t + r.total, 0));
-    const clients = new Set(list.map(r => r.clientId).filter(Boolean)).size;
-    return { total, count: list.length, units, clients, ticket: list.length ? r2(total / list.length) : 0, prev, change: prev ? Math.round((total - prev) / prev * 100) : null };
+    const sold = list.filter(r => !r.isReturn);
+    const clients = new Set(sold.map(r => r.clientId).filter(Boolean)).size;
+    return { total, returns, count: sold.length, units, clients, ticket: sold.length ? r2(total / sold.length) : 0, prev, change: prev ? Math.round((total - prev) / prev * 100) : null };
   }
 
   // Ranking de clientes por lo que compraron en el período, con su participación y la comparación con el período anterior.
   function clientRanking(state, from, to) {
     const [pf, pt] = previousRange(from, to);
     const cur = new Map(), prev = new Map();
-    for (const r of vig(state, from, to)) { const x = cur.get(r.clientId) || { total: 0, count: 0, units: 0 }; x.total = r2(x.total + r.total); x.count++; x.units += r.units || 0; cur.set(r.clientId, x); }
+    for (const r of vig(state, from, to)) { const x = cur.get(r.clientId) || { total: 0, count: 0, units: 0 }; x.total = r2(x.total + r.total); if (!r.isReturn) x.count++; x.units += r.units || 0; cur.set(r.clientId, x); }
     for (const r of vig(state, pf, pt)) prev.set(r.clientId, r2((prev.get(r.clientId) || 0) + r.total));
     const sum = [...cur.values()].reduce((t, x) => t + x.total, 0);
     return [...cur.entries()].map(([clientId, x]) => {
@@ -91,7 +95,7 @@
     const sup = new Map((state.suppliers || []).map(p => [p.id, p.name]));
     const groups = { article: new Map(), rubro: new Map(), supplier: new Map(), client: new Map() };
     const add = (g, key, name, rev, cost, qty) => { const x = groups[g].get(key) || { key, name, revenue: 0, cost: 0, qty: 0 }; x.revenue = r2(x.revenue + rev); x.cost = r2(x.cost + cost); x.qty = r2(x.qty + qty); groups[g].set(key, x); };
-    let revenue = 0, cost = 0, unmeasured = 0, total = 0, labor = 0;
+    let revenue = 0, cost = 0, unmeasured = 0, total = 0, labor = 0, returned = 0;
     for (const r of rems) {
       const f = r.total ? (r.neto != null ? r.neto : r.total) / r.total : 1;
       total += r.neto != null ? r.neto : r.total;
@@ -118,11 +122,31 @@
         add('client', r.clientId, c ? c.name : r.clientName || '—', rev, cst, it.qty);
       }
     }
+    // Devoluciones del período: restan lo vendido y el costo de lo que volvió.
+    const ivaF = C.usesIva && C.usesIva(state.business.fiscal) ? C.splitIva(1000000, state.business.fiscal).neto / 1000000 : 1;
+    for (const mv of (state.movements || []).filter(m => m.type === 'credito' && m.date >= from && m.date <= to)) {
+      const remF = (() => { const r = mv.remitoId && state.remitos.find(x => x.id === mv.remitoId); return r && r.total ? (r.neto != null ? r.neto : r.total) / r.total : ivaF; })();
+      total -= mv.amount * remF; returned += mv.amount * remF;
+      const items = mv.returnItems || [];
+      if (!items.length) { unmeasured -= mv.amount * remF; continue; }
+      const c = state.clients.find(x => x.id === mv.clientId);
+      for (const it of items) {
+        const rev = r2(it.qty * it.price * remF);
+        if (it.cost == null) { unmeasured -= rev; continue; }
+        const cst = r2(it.qty * it.cost);
+        const a = arts.get(it.articleId);
+        revenue -= rev; cost -= cst;
+        add('article', it.articleId, a ? a.name : it.desc, -rev, -cst, -it.qty);
+        add('rubro', a && a.rubroId ? a.rubroId : '-', a && a.rubroId ? rub.get(a.rubroId) || '—' : 'Sin rubro', -rev, -cst, -it.qty);
+        add('supplier', a && a.supplierId ? a.supplierId : '-', a && a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor', -rev, -cst, -it.qty);
+        add('client', mv.clientId, c ? c.name : '—', -rev, -cst, -it.qty);
+      }
+    }
     const fin = m => [...m.values()].map(x => ({ ...x, gain: r2(x.revenue - x.cost), margin: x.revenue ? Math.round((x.revenue - x.cost) / x.revenue * 1000) / 10 : null })).sort((a, b) => b.gain - a.gain);
     revenue = r2(revenue); cost = r2(cost);
     return {
       revenue, cost, gain: r2(revenue - cost), margin: revenue ? Math.round((revenue - cost) / revenue * 1000) / 10 : null,
-      unmeasured: r2(unmeasured), total: r2(total), labor: r2(labor), coverage: total ? Math.round(revenue / total * 100) : null,
+      unmeasured: r2(Math.max(unmeasured, 0)), total: r2(total), labor: r2(labor), returned: r2(returned), coverage: total ? Math.round(revenue / total * 100) : null,
       byArticle: fin(groups.article), byRubro: fin(groups.rubro), bySupplier: fin(groups.supplier), byClient: fin(groups.client),
     };
   }
