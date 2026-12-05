@@ -20,7 +20,7 @@
     impuestos: { label: 'Impuestos', kind: 'pago' },
   };
   const TYPES = {
-    cobro: 'Cobro', egreso: 'Egreso', retiro: 'Retiro de socio', aporte: 'Aporte de socio',
+    cobro: 'Cobro', egreso: 'Egreso', retiro: 'Retiro de ganancias', aporte: 'Aporte de socio',
     transferencia: 'Pase entre cuentas', ajuste: 'Ajuste de arqueo', credito: 'Saldo a favor', aplicacion: 'Uso de saldo a favor', devolucion: 'Devolución de dinero',
   };
 

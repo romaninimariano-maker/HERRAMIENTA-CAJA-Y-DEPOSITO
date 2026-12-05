@@ -92,7 +92,7 @@
     openingBalance: { sencillo: 'Con cuánta plata arrancás', tecnico: 'Saldo inicial' },
     accounts: { sencillo: 'Dónde tenés la plata', tecnico: 'Cuentas y cajas' },
     transfer: { sencillo: 'Pasar plata entre cuentas', tecnico: 'Transferencia entre cuentas' },
-    ownerDraw: { sencillo: 'Plata que se lleva un socio', tecnico: 'Retiro de socio' },
+    ownerDraw: { sencillo: 'Retiro de ganancias', tecnico: 'Retiro a cuenta de utilidades' },
     overdue: { sencillo: 'Atrasado', tecnico: 'En mora' },
     deliveryNote: { sencillo: 'Remito', tecnico: 'Remito' },
     fiscal: { sencillo: 'Cómo estás inscripto en ARCA', tecnico: 'Condición fiscal' },

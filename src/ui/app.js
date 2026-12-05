@@ -13,6 +13,7 @@
   const S = window.CadeloStock;
   const CP = window.CadeloCompras;
   const TR = window.CadeloTrabajos;
+  const W = window.CadeloSueldos;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -1221,6 +1222,32 @@
       (o.history || []).length ? h('section', { class: 'card' }, h('h3', null, 'Historia'), h('ul', { class: 'muted small', style: 'margin:0;padding-left:20px' }, o.history.map(x => h('li', null, fmtDate(x.date) + ' · ' + x.what)))) : null);
   }
 
+  /* ---------- Sueldos (Configuración) ---------- */
+  let salUI = { id: null };
+  function salarySection() {
+    const ym = today().slice(0, 7);
+    const all = W.payees(state);
+    const row = x => {
+      const cur = W.salaryFor(x, ym);
+      const editing = salUI.id === x.id;
+      const save = () => { const r = W.setSalary(state, x.id, { amount: salUI.amount, from: salUI.from }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } const from = salUI.from; flash = null; salUI = { id: null }; set(r.state); toast('Sueldo guardado desde ' + W.monthName(from)); };
+      return h('div', { class: 'stack', style: 'gap:6px;padding:10px 0;border-top:1px solid var(--line)' },
+        h('div', { class: 'row between' }, h('div', null, h('strong', null, x.name), x.socio ? h('span', { class: 'small muted' }, ' · socio' + (x.share ? ' ' + String(x.share).replace('.', ',') + '%' : '')) : null,
+            h('div', { class: 'small' }, cur ? ['Sueldo de ' + W.monthName(ym) + ': ', money(cur)] : h('span', { class: 'muted' }, 'Sin sueldo cargado'))),
+          editing ? null : h('button', { type: 'button', id: 'sal-edit-' + x.id, onclick: () => { salUI = { id: x.id, amount: cur ? C.formatMoney(cur).replace('$ ', '') : '', from: ym }; flash = null; render(); focusLater('sal-amount'); } }, cur ? 'Cambiar' : 'Cargar sueldo')),
+        x.salaries.length > 1 || (x.salaries.length && x.salaries[0].from > ym) ? h('p', { class: 'small muted', style: 'margin:0' }, x.salaries.map(v => 'desde ' + W.monthName(v.from) + ': ' + (v.amount ? C.formatMoney(v.amount) : 'sin sueldo')).join(' · ')) : null,
+        editing ? h('div', { class: 'stack', style: 'gap:8px' },
+          h('label', { class: 'field', for: 'sal-amount' }, 'Sueldo por mes', h('input', { id: 'sal-amount', type: 'text', inputmode: 'decimal', class: 'money', value: salUI.amount, placeholder: '$ 0', oninput: e => { salUI.amount = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); save(); } } })),
+          h('span', { class: 'small', style: 'font-weight:600' }, '¿Desde qué mes?'),
+          h('div', { class: 'chips' }, [W.addMonths(ym, -1), ym, W.addMonths(ym, 1)].map(m => h('button', { type: 'button', id: 'sal-from-' + m, class: 'chip toggle', 'aria-pressed': String(salUI.from === m), onclick: () => { salUI.from = m; render(); } }, W.monthName(m)))),
+          h('p', { class: 'small muted', style: 'margin:0' }, 'Los meses anteriores quedan con el sueldo que tenían.'),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sal-save', onclick: save }, 'Guardar'), h('button', { type: 'button', onclick: () => { salUI = { id: null }; render(); } }, 'Cancelar'))) : null);
+    };
+    return h('section', { class: 'card', id: 'cfg-sueldos' }, h('h2', null, 'Sueldos'),
+      h('p', { class: 'muted small' }, 'El sueldo de cada persona queda cargado: al pagarlo en Caja se completa solo, descontando los adelantos. Los socios también pueden tener sueldo; lo que se llevan de las ganancias se carga aparte, como Retiro de ganancias.'),
+      all.length ? all.map(row) : h('p', { class: 'muted small' }, 'Primero cargá las personas que trabajan y los socios.'));
+  }
+
   /* ---------- Clave para ver los números ---------- */
   let unlocked = false;
   async function pinHash(pin) {
@@ -1384,6 +1411,10 @@
       D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
       (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
+      ...(() => { const ym = td.slice(0, 7), prev = W.monthStatus(state, W.addMonths(ym, -1)).filter(x => x.pending), cur = W.monthStatus(state, ym).filter(x => x.pending);
+        const goPay = () => { movForm = { ...newMov(), kind: 'pago', family: 'sueldos' }; cajaUI = { tab: 'movimiento' }; };
+        return [prev.length && Number(td.slice(8, 10)) > 5 ? ['warn', 'Falta pagar sueldos de ' + W.monthName(W.addMonths(ym, -1)) + ': ' + prev.map(x => x.name).join(', ') + ' (' + C.formatMoney(prev.reduce((t, x) => t + x.due, 0)) + ').', '#caja', goPay] : null,
+          cur.length && Number(td.slice(8, 10)) >= 25 ? ['info', 'Se vienen los sueldos de ' + W.monthName(ym) + ': ' + C.formatMoney(cur.reduce((t, x) => t + x.due, 0)) + '.', '#caja', goPay] : null]; })(),
       ...(() => { const py = PV.payables(state, td); return [
         py.overdue.length ? ['warn', 'Tenés ' + plural(py.overdue.length, 'factura vencida', 'facturas vencidas') + ' de proveedores: ' + C.formatMoney(py.overdue.reduce((t, x) => t + x.due, 0)) + '.', '#reportes', () => { repUI = { view: 'proveedores' }; }] : null,
         py.soon.length ? ['info', 'Esta semana vencen ' + C.formatMoney(py.soon.reduce((t, x) => t + x.due, 0)) + ' a proveedores.', '#reportes', () => { repUI = { view: 'proveedores' }; }] : null]; })(),
@@ -1419,6 +1450,7 @@
       h('div', { class: 'chips' },
         h('button', { type: 'button', id: 'svc-si', class: 'chip toggle', 'aria-pressed': String(!!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: true } }) }, 'Sí, hago trabajos'),
         h('button', { type: 'button', id: 'svc-no', class: 'chip toggle', 'aria-pressed': String(!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: false } }) }, 'No, solo vendo'))));
+    sections.push(salarySection());
     sections.push(h('section', { class: 'card', id: 'cfg-clave' }, h('h2', null, 'Clave para ver los números'),
       h('p', { class: 'muted small' }, 'Protegé los Reportes, el Tablero y el Resumen de caja con una clave de 4 a 6 números, para que no los vea cualquiera que use la compu. En la versión en línea esto pasa a ser por usuario y permisos.'),
       locked() ? viewLock('o quitar la clave', true)
@@ -2094,11 +2126,11 @@
             h('td', null, h('strong', null, x.account.name)), h('td', { class: 'r' }, money(x.opening)), h('td', { class: 'r pos' }, x.in ? money(x.in) : '—'), h('td', { class: 'r neg' }, x.out ? money(x.out) : '—'), h('td', { class: 'r' }, h('strong', null, money(x.balance))), h('td', { class: 'r' }, x.pending ? money(x.pending) : h('span', { class: 'muted' }, '—'))))))),
         h('p', { class: 'small muted' }, 'Tocá una cuenta para ver sus movimientos.')),
       h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, 'Período'), h('button', { type: 'button', id: 'export-xlsx', onclick: exportExcel }, 'Exportar a Excel para el contador')), periodPicker(render),
-        h('div', { class: 'stats' }, C.has(state, 'deposito') ? [statMoney('Ventas (remitos)', s.ventas), statMoney('Cobrado', s.cobrado), h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, s.porcentajeCobrado == null ? '—' : s.porcentajeCobrado + '%'), h('span', { class: 'stat-l' }, 'Cobrado sobre ventas'))] : statMoney('Ventas cobradas', s.cobrado), statMoney('Egresos', s.egresos), statMoney(t('ownerDraw') === 'Retiro de socio' ? 'Retiros de socios' : 'Lo que se llevaron los socios', s.retiros), statMoney('Neto de caja', s.neto)),
+        h('div', { class: 'stats' }, C.has(state, 'deposito') ? [statMoney('Ventas (remitos)', s.ventas), statMoney('Cobrado', s.cobrado), h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, s.porcentajeCobrado == null ? '—' : s.porcentajeCobrado + '%'), h('span', { class: 'stat-l' }, 'Cobrado sobre ventas'))] : statMoney('Ventas cobradas', s.cobrado), statMoney('Egresos', s.egresos), statMoney('Retiros de ganancias', s.retiros), statMoney('Neto de caja', s.neto)),
         h('div', { class: 'grid2' },
           h('div', { class: 'stack' }, h('strong', null, 'En qué se fue la plata'), h('table', { class: 'list' }, h('tbody', null,
             Object.entries(X.FAMILIES).map(([k, v]) => row(v.label, s.byFamily[k])),
-            row(t('ownerDraw') === 'Retiro de socio' ? 'Retiros de socios' : 'Retiros de socios', s.retiros),
+            row('Retiros de ganancias', s.retiros),
             s.devoluciones ? row('Devoluciones de dinero', s.devoluciones) : null,
             s.comisiones ? row('Comisiones de cobro', s.comisiones) : null))),
           h('div', { class: 'stack' }, h('strong', null, 'Compras por proveedor'),
@@ -2258,7 +2290,41 @@
   }
 
   /* ----- Gasto u otro movimiento ----- */
-  function newMov() { return { kind: 'pago', family: 'variables', detail: '', supplierId: null, personId: null, partnerId: null, accountId: null, toAccountId: null, amount: '', date: today(), notes: '' }; }
+  function newMov() { return { kind: 'pago', family: 'variables', detail: '', supplierId: null, personId: null, payeeId: null, salaryKind: 'sueldo', salaryMonth: null, partnerId: null, accountId: null, toAccountId: null, amount: '', date: today(), notes: '' }; }
+
+  // Sueldos: se elige la persona y trae lo que falta pagar del mes (sueldo menos adelantos y pagos).
+  function choosePayee(f, id) {
+    f.payeeId = id; f.personId = null;
+    if (!f.salaryKind) f.salaryKind = 'sueldo';
+    f.salaryMonth = W.suggestedMonth(state, id, f.date || today());
+    fillSalary(f);
+  }
+  function fillSalary(f) {
+    f.amount = '';
+    if (f.salaryKind !== 'sueldo' || !f.payeeId) return;
+    const st = W.monthStatus(state, f.salaryMonth).find(x => x.id === f.payeeId);
+    if (st && st.due > 0) f.amount = C.formatMoney(st.due).replace('$ ', '');
+  }
+  function salaryPicker(f) {
+    const all = W.payees(state);
+    if (!all.length) return h('p', { class: 'muted small' }, 'Cargá las personas que trabajan en Configuración.');
+    const ym = (f.date || today()).slice(0, 7);
+    const st = W.monthStatus(state, ym);
+    const prevPend = W.monthStatus(state, W.addMonths(ym, -1)).filter(x => x.pending);
+    const p = f.payeeId ? W.payee(state, f.payeeId) : null;
+    const cur = p ? W.monthStatus(state, f.salaryMonth).find(x => x.id === p.id) : null;
+    const months = [W.addMonths(ym, -1), ym];
+    return h('div', { class: 'stack', style: 'gap:8px' },
+      h('span', { style: 'font-weight:600' }, '¿A quién le pagás?'),
+      h('div', { class: 'chips' }, all.map(x => { const s1 = st.find(y => y.id === x.id); return h('button', { type: 'button', id: 'pay-to-' + x.id, class: 'chip toggle', 'aria-pressed': String(f.payeeId === x.id), onclick: () => { choosePayee(f, x.id); render(); focusLater('mov-amount'); } }, (s1 && !s1.pending && s1.salary ? '✓ ' : '') + x.name + (x.socio ? ' (socio)' : '')); })),
+      p ? h('div', { class: 'chips' }, Object.entries(W.KINDS).map(([k, l]) => h('button', { type: 'button', id: 'sk-' + k, class: 'chip toggle', 'aria-pressed': String(f.salaryKind === k), onclick: () => { f.salaryKind = k; f.salaryMonth = k === 'adelanto' ? ym : W.suggestedMonth(state, p.id, f.date || today()); fillSalary(f); render(); focusLater('mov-amount'); } }, k === 'sueldo' ? 'Pago sueldo' : 'Adelanto de sueldo'))) : null,
+      p && f.salaryKind === 'sueldo' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { class: 'small', style: 'font-weight:600' }, '¿De qué mes es el sueldo?'),
+        h('div', { class: 'chips' }, months.map(m => h('button', { type: 'button', id: 'sm-' + m, class: 'chip toggle', 'aria-pressed': String(f.salaryMonth === m), onclick: () => { f.salaryMonth = m; fillSalary(f); render(); } }, W.monthName(m))))) : null,
+      p && f.salaryKind === 'sueldo' ? h('p', { class: 'small', id: 'salary-hint' }, cur && cur.salary ? ['Sueldo de ' + W.monthName(f.salaryMonth) + ': ', money(cur.salary), cur.advances ? [' · adelantos ', money(-cur.advances)] : null, cur.paid ? [' · ya pagado ', money(-cur.paid)] : null, ' · ', h('strong', null, cur.due ? 'falta pagar ' + C.formatMoney(cur.due) + '. Ya está cargado en el importe; si pagás otro importe, corregilo.' : 'ya está pagado entero.')]
+        : 'No tiene sueldo cargado para ' + W.monthName(f.salaryMonth) + '. Lo podés cargar en Configuración → Sueldos; por ahora escribí el importe.') : null,
+      p && f.salaryKind === 'adelanto' ? h('p', { class: 'small muted' }, 'El adelanto se descuenta solo del sueldo de ' + W.monthName(ym) + '.') : null,
+      !p && (prevPend.length || st.some(x => x.pending)) ? h('p', { class: 'small muted', id: 'salary-pending' }, [prevPend.length ? 'Falta pagar de ' + W.monthName(W.addMonths(ym, -1)) + ': ' + prevPend.map(x => x.name + ' (' + C.formatMoney(x.due) + ')').join(', ') + '. ' : '', st.some(x => x.pending) ? 'De ' + W.monthName(ym) + ': ' + st.filter(x => x.pending).map(x => x.name + ' (' + C.formatMoney(x.due) + ')').join(', ') + '.' : ''].join('')) : null);
+  }
 
   function cajaMovimiento() {
     const f = movForm || (movForm = newMov());
@@ -2270,6 +2336,7 @@
         r = X.registerEgreso(state, { date: f.date, family: 'compra', detail: f.detail, accountId: f.accountId, amount: f.amount, notes: f.notes });
         if (r.ok) { const mv = { ...r.movement, supplierId: f.supplierId, onAccount: false }; r = { ...r, state: { ...r.state, movements: r.state.movements.map(m => m.id === mv.id ? mv : m) } }; }
       }
+      else if (f.kind === 'pago' && f.family === 'sueldos' && f.payeeId) r = W.registerPayment(state, { date: f.date, payeeId: f.payeeId, kind: f.salaryKind, month: f.salaryMonth, accountId: f.accountId, amount: f.amount, notes: f.notes });
       else if (f.kind === 'compra' || f.kind === 'pago') { const socT = f.family === 'impuestos' && f.taxSocio && state.partners.length > 1 ? state.partners.find(x => x.id === f.taxSocio) : null; r = X.registerEgreso(state, { date: f.date, family: f.kind === 'compra' ? 'compra' : f.family, detail: socT ? f.detail + ' · ' + socT.name : f.detail, accountId: f.accountId, amount: f.amount, personId: f.personId, notes: f.notes }); }
       else if (f.kind === 'retiro' || f.kind === 'aporte') r = X.registerPartner(state, { type: f.kind, date: f.date, partnerId: f.partnerId, accountId: f.accountId, amount: f.amount, notes: f.notes });
       else r = X.registerTransfer(state, { date: f.date, fromAccountId: f.accountId, toAccountId: f.toAccountId, amount: f.amount, notes: f.notes });
@@ -2279,7 +2346,7 @@
     const pick = (list, sel, onPick, emptyMsg) => list.length ? h('div', { class: 'chips' }, list.map(x => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(sel === x.id), onclick: () => onPick(x) }, x.name))) : h('p', { class: 'muted small' }, emptyMsg);
     return h('section', { class: 'card' },
       h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿Qué querés registrar?'),
-        h('div', { class: 'chips' }, kinds.map(([k, l]) => h('button', { type: 'button', id: 'mk-' + k, class: 'chip toggle', 'aria-pressed': String(f.kind === k), onclick: () => { f.kind = k; f.detail = ''; f.supplierId = null; render(); } }, l)))),
+        h('div', { class: 'chips' }, kinds.map(([k, l]) => h('button', { type: 'button', id: 'mk-' + k, class: 'chip toggle', 'aria-pressed': String(f.kind === k), onclick: () => { f.kind = k; f.detail = ''; f.supplierId = null; f.payeeId = null; render(); } }, l)))),
       f.kind === 'proveedor' ? (() => { const sp = f.supplierId ? supplierById(f.supplierId) : null;
         if (!sp) return h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor'), supplierPicker('mov-supplier', x => { f.supplierId = x.id; render(); focusLater('mov-amount'); }));
         const a = PV.supplierAccount(state, sp.id, today()); const un = PV.unpaidBills(state, sp.id);
@@ -2297,15 +2364,17 @@
         f.family === 'fijos' && (state.fixedCosts || []).length ? (() => { const st = X.fixedCostsStatus(state, (f.date || today()).slice(0, 7)); const falta = st.filter(x => x.pending);
           return h('div', { class: 'stack', style: 'gap:6px' }, h('div', { class: 'chips' }, st.map(x => h('button', { type: 'button', id: 'gf-pay-' + x.id, class: 'chip toggle', 'aria-pressed': String(f.detail === x.name), onclick: () => { f.detail = x.name; if (x.amount != null) f.amount = C.formatMoney(x.amount).replace('$ ', ''); render(); focusLater('mov-amount'); } }, (x.pending ? '' : '✓ ') + x.name))),
             falta.length ? h('p', { class: 'small muted' }, 'Falta pagar este mes: ' + falta.map(x => x.name + (x.amount ? ' (' + C.formatMoney(x.amount) + ')' : '')).join(', ') + '.') : h('p', { class: 'small muted' }, 'Ya pagaste todos los gastos fijos de este mes.')); })() : null,
-        f.family === 'sueldos' ? pick(state.people, f.personId, x => { f.personId = x.id; f.detail = (f.detail || 'Sueldo') ; f.detail = 'Sueldo ' + x.name; render(); }, 'Cargá las personas que trabajan en Configuración.') : null,
+        f.family === 'sueldos' ? salaryPicker(f) : null,
         f.family === 'envios' && state.shipping.length ? pick(state.shipping, null, x => { f.detail = x.name; render(); }, '') : null,
         f.family === 'impuestos' ? h('div', { class: 'chips' }, [...F.taxOptions(state), 'SIRCREB (retención del banco)'].map(x => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(f.detail === x), onclick: () => { f.detail = x; autoTax(f); render(); } }, x))) : null,
         f.family === 'impuestos' && (f.detail === 'Monotributo' || f.detail === 'Ingresos Brutos') && state.partners.length > 1 ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿De qué socio?'),
           h('div', { class: 'chips' }, state.partners.map(x => h('button', { type: 'button', id: 'tax-soc-' + x.id, class: 'chip toggle', 'aria-pressed': String(f.taxSocio === x.id), onclick: () => { f.taxSocio = x.id; autoTax(f); render(); } }, x.name)))) : null,
         f.taxHint ? h('p', { class: 'small' }, f.taxHint) : null,
         f.family === 'impuestos' && f.detail && f.detail.startsWith('SIRCREB') ? h('p', { class: 'small muted' }, 'El SIRCREB no es un gasto: es un pago a cuenta del Ingresos Brutos del titular de la cuenta.') : null,
-        h('label', { class: 'field', for: 'mov-detail' }, 'Detalle', h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: { fijos: 'Alquiler, luz, internet…', variables: 'Taxi, papelería, comida…', sueldos: 'Sueldo, adelanto…', envios: 'Moto, correo…', impuestos: 'Monotributo, IIBB…' }[f.family], oninput: e => { f.detail = e.target.value; } }))) : null,
+        f.family === 'sueldos' && f.payeeId ? null : h('label', { class: 'field', for: 'mov-detail' }, 'Detalle', h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: { fijos: 'Alquiler, luz, internet…', variables: 'Taxi, papelería, comida…', sueldos: 'Sueldo, adelanto…', envios: 'Moto, correo…', impuestos: 'Monotributo, IIBB…' }[f.family], oninput: e => { f.detail = e.target.value; } }))) : null,
       (f.kind === 'retiro' || f.kind === 'aporte') ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Socio'), pick(state.partners, f.partnerId, x => { f.partnerId = x.id; render(); }, 'Cargá los socios en Configuración → Quiénes trabajan.')) : null,
+      f.kind === 'retiro' ? h('div', { class: 'msg info', id: 'retiro-hint' }, h('span', null, 'Es plata de las ganancias, no el sueldo: escribí cuánto sacó. ', h('span', { class: 'muted' }, '(Nombre técnico: distribución de utilidades o retiro a cuenta de utilidades.)')),
+        f.partnerId && W.salaryFor(W.payee(state, f.partnerId), (f.date || today()).slice(0, 7)) ? h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { type: 'button', id: 'retiro-to-sueldo', onclick: () => { const id = f.partnerId; f.kind = 'pago'; f.family = 'sueldos'; f.partnerId = null; choosePayee(f, id); render(); } }, 'Es su sueldo: Pago sueldo')) : null) : null,
       h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, f.kind === 'transferencia' ? 'Sale de' : f.kind === 'aporte' ? '¿A qué cuenta entra?' : '¿De qué cuenta sale?'), accountChips(f.accountId, id => { f.accountId = id; render(); }, 'mov-acc')),
       f.kind === 'transferencia' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Entra a'), accountChips(f.toAccountId, id => { f.toAccountId = id; render(); }, 'mov-to')) : null,
       h('div', { class: 'grid2' },

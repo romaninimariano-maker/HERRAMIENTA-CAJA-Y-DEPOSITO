@@ -15,6 +15,7 @@ const html = r('src/index.html')
   .replace('/*STOCK*/', () => r('src/logic/stock.js'))
   .replace('/*COMPRAS*/', () => r('src/logic/compras.js'))
   .replace('/*TRABAJOS*/', () => r('src/logic/trabajos.js'))
+  .replace('/*SUELDOS*/', () => r('src/logic/sueldos.js'))
   .replace('/*REPORTES*/', () => r('src/logic/reportes.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });

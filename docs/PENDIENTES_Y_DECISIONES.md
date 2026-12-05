@@ -12,10 +12,18 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 | 4 | Caja: cobros, gastos, retiros, pases, saldo a favor, deudores, arqueo, cierre | ✅ Lista |
 | 5 | Depósito y Logística: envíos con control y bloqueos, mensajeros y tarifario, hoja de ruta, rendición de la moto | ✅ Lista |
 | 6 | Tablero con alertas y exportar a Excel para el contador | ✅ Lista |
-
 | 7 | Correcciones de la prueba del 05/12 (áreas A a G de `docs/NOTAS_PRUEBA_05-12-2026.md`), con menú Reportes y clave para ver los números | ✅ Lista |
 
-**Próximo paso:** módulos nuevos (Proveedores, Compras y Stock, Sueldos) y lo que quedó para más adelante de la prueba: pedidos → remito o factura (nota 23), arranque guiado con importación (nota 8), permisos por usuario (nota 15, versión en línea), envío automático de remitos (nota 25, versión en línea).
+| 8 | Escalones (Caja / + Depósito y Logística / + Stock) con pantalla escondida de habilitación y aviso "¿Querés sumar…?" | ✅ Lista |
+| 9 | Proveedores: ficha, cuenta corriente con vencimientos, pagos, importar | ✅ Lista |
+| 10 | Stock: rubros, artículos con costo y precio de venta, pistola de código, conteo, importar | ✅ Lista |
+| 11 | Compras por artículo: pago contado o a cuenta, recepción en el depósito, aviso de costo cambiado | ✅ Lista |
+| 12 | Remitos con artículos (descuentan stock; anular y devolver lo reponen) | ✅ Lista |
+| 13 | Órdenes de trabajo: presupuesto por WhatsApp, materiales que salen del stock, remito al terminar; insumos chicos | ✅ Lista |
+| 14 | Reporte de rentabilidad bruta (por artículo, rubro, proveedor y cliente) y valor de la mercadería | ✅ Lista |
+| 15 | Sueldos precargados con "desde qué mes", adelantos descontados, sueldos que faltan pagar; socios: Pago sueldo o Retiro de ganancias | ✅ Lista |
+
+**Próximo paso:** que Mariano y Carolina prueben las etapas 8 a 15 en el teléfono. Después, lo que quedó para más adelante de la prueba: pedidos → remito o factura (nota 23), arranque guiado con importación (nota 8), permisos por usuario (nota 15, versión en línea), envío automático de remitos (nota 25, versión en línea).
 
 _Última actualización: 5/12/2026_
 
@@ -24,7 +32,7 @@ _Última actualización: 5/12/2026_
 ### ⭐ Importantes
 000. **Pasarle a Rentabilidad Real el upgrade de Ingresos Brutos por provincia** (05/12/2026): elegir provincia (con botones; en "Unificado" solo las 14 adheridas), importe de Ingresos Brutos automático por categoría y provincia, total mensual a pagar en ARCA (monotributo + Ingresos Brutos), tablas con vigencia dentro del mismo paquete de actualización (`iibb: [{ provincia, filas }]`), y el campo para escribir el monto solo cuando la provincia todavía no tiene tabla. En Cadelo: `src/logic/fiscal.js` (`PROVINCIAS`, `iibbTabla`, `cuotaIIBB`, `pagoMensualMonotributo`).
 0000. **Completar las tablas de Ingresos Brutos simplificado de las demás provincias.** Hoy están Buenos Aires (ARBA) y CABA (AGIP Res. 285/2026), relevadas de fuentes secundarias y a verificar. Córdoba: las fuentes no coinciden (falta la tabla oficial completa de la Res. Normativa 36/2026). Faltan Catamarca, Chaco, Entre Ríos, Jujuy, Mendoza, Neuquén, Río Negro, Salta, San Juan, Santa Cruz y Tierra del Fuego (unificado) y las provincias con cuota fija propia. Mientras no estén, se carga el monto a mano.
-00. **Módulo Sueldos: cómo tiene que funcionar** (definido el 05/12/2026; falta la propuesta de pantallas y el "arrancá"):
+00. **Módulo Sueldos: cómo tiene que funcionar** (definido el 05/12/2026; ✅ hecho en la demo, etapa 15):
    - **Diferencia de fondo con Rentabilidad Real:** RR trabaja con totales (se carga un resumen del período); es un producto aparte para quien ya tiene su sistema y está conforme. Cadelo trabaja el detalle: cada operación se imputa en su momento y trae lo precargado. Por eso Cadelo puede armar solo lo que necesita RR.
    - **Sueldos de empleados y de socios, precargados**, igual que los gastos fijos: en Caja, "Pago sueldo" → se elige la persona → trae el sueldo precargado (se puede corregir) → entra a la caja. Cuenta solo lo pagado de verdad y se ve qué sueldos faltan pagar en el mes. Si un sueldo cambia, se carga "desde qué mes" sin tocar los meses anteriores (como RR: `sueldosAnteriores: [{ hasta: "AAAA-MM", sueldo }]`, ver `src/motor/semana.ts`).
    - **Socios:** al tocar a la persona, Cadelo ya sabe que es dueño, qué porcentaje tiene y qué sueldo tiene. Dos opciones: **Pago sueldo** (trae el sueldo precargado) o **Retiro de ganancias** (se escribe a mano cuánto sacó).
@@ -45,7 +53,8 @@ _Última actualización: 5/12/2026_
 5. **Nombre de la empresa** y nombre de cada producto.
 6. **Usuarios y permisos:** cuántas personas por negocio, qué roles y qué ve cada uno.
 7. **Cifrado de punta a punta, detalle:** cómo compartir la clave entre usuarios del mismo negocio, cómo funciona sin señal y cómo se arma el prototipo.
-7b. **Stock para servicios** (mecánico, gasista, reparación de equipos): ver cómo funciona un stock de repuestos y materiales que se usan en cada trabajo (no se revenden en un remito). Diseñarlo junto con el stock de productos, para tener los dos tipos desde el arranque.
+7a. **Para más adelante en Stock:** escanear el código con la cámara del teléfono (hoy funciona con pistola) e imprimir etiquetas con código de barras. Y en el escalón 2 (sin stock), la "lista simple de productos" para elegir renglones del remito (todavía no está hecha).
+7b. ✅ (hecho: órdenes de trabajo, etapa 13) **Stock para servicios** (mecánico, gasista, reparación de equipos): ver cómo funciona un stock de repuestos y materiales que se usan en cada trabajo (no se revenden en un remito). Diseñarlo junto con el stock de productos, para tener los dos tipos desde el arranque.
 7c. **Control de envío de productos digitales** (para Cadelo Caja sola, emprendedores digitales que no despachan): ver si hace falta algo para controlar la entrega de lo digital.
 8. **Stock semanal:** queda cubierto por el conteo de stock del escalón Stock (se cuenta, se ve la diferencia y se ajusta con motivo).
 
@@ -141,7 +150,7 @@ _Última actualización: 5/12/2026_
 38e. **Carga por voz:** se evalúa más adelante.
 
 ### Para más adelante (previsto, no ahora)
-39. Módulo de Stock: ahora es el escalón 3 (decisión 9f).
+39. ✅ Módulo de Stock: ahora es el escalón 3 (decisión 9f). Hecho en la demo (etapas 10 a 14).
 40. Unión con Rentabilidad Real.
 41. IVA y facturación completa.
 42. Link para que el mensajero marque entregas.
