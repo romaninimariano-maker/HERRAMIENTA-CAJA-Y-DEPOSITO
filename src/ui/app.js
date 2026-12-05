@@ -12,6 +12,7 @@
   const PV = window.CadeloProveedores;
   const S = window.CadeloStock;
   const CP = window.CadeloCompras;
+  const TR = window.CadeloTrabajos;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -466,6 +467,7 @@
     { id: 'clientes', label: 'Clientes' },
     { id: 'proveedores', label: 'Proveedores' },
     { id: 'stock', label: 'Stock', needs: 'stock' },
+    { id: 'trabajos', label: 'Trabajos', needs: 'stock', show: () => usesWorkOrders() },
     { id: 'remitos', label: 'Remitos', needs: 'deposito' },
     { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', needs: 'deposito' },
@@ -492,10 +494,10 @@
 
   function viewShell() {
     const route = currentRoute();
-    const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.upsell || lockedFeatures().length)).map(m =>
+    const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.show || m.show()) && (!m.upsell || lockedFeatures().length)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, trabajos: viewTrabajos, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const mod = MODULES.find(m => m.id === route);
     const body = mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
     return h('div', { class: 'shell' },
@@ -519,6 +521,7 @@
     if (id === 'reportes') repUI = { view: null };
     if (id === 'proveedores') provUI = { mode: 'list' };
     if (id === 'stock') stockUI = { tab: 'articulos', mode: 'list' };
+    if (id === 'trabajos') trabUI = { mode: 'list', filter: 'abiertas' };
     flash = null; confirming = null;
     if (currentRoute() === id) render();
   }
@@ -921,7 +924,8 @@
       saveBar,
       h('section', { class: 'card' }, h('h3', null, '¿Para qué es?'),
         h('div', { class: 'chips' }, Object.entries(S.TYPES).map(([k, l]) => h('button', { type: 'button', id: 'art-type-' + k, class: 'chip toggle', 'aria-pressed': String(d.type === k), onclick: () => { d.type = k; stockUI.dirty = true; render(); } }, l))),
-        h('p', { class: 'small muted' }, d.type === 'material' ? 'Repuestos e insumos que usás en tus trabajos (por ejemplo, un mecánico o un gasista). Salen del stock en la orden de trabajo.' : 'Lo que vendés tal cual. Sale del stock en el remito.')),
+        h('p', { class: 'small muted' }, d.type === 'material' ? 'Repuestos e insumos que usás en tus trabajos (por ejemplo, un mecánico o un gasista). Salen del stock en la orden de trabajo.' : 'Lo que vendés tal cual. Sale del stock en el remito.'),
+        d.type === 'material' ? h('button', { type: 'button', id: 'art-consumable', class: 'chip toggle', 'aria-pressed': String(!!d.consumable), onclick: () => { d.consumable = !d.consumable; stockUI.dirty = true; render(); } }, 'Insumo chico: se da por usado al comprarlo (cinta, teflón, grasa)') : null),
       h('section', { class: 'card' }, h('h3', null, 'Datos'),
         field('name', 'Descripción', 'Por ejemplo: Remera lisa negra talle M'),
         h('div', { class: 'grid2' },
@@ -1131,6 +1135,92 @@
         : h('p', { class: 'muted' }, 'No hay compras esperando.'));
   }
 
+  /* ---------- Órdenes de trabajo ---------- */
+  let trabUI = { mode: 'list', filter: 'abiertas' };
+  const usesWorkOrders = () => C.has(state, 'stock') && (state.business.services || (state.workOrders || []).length || (state.articles || []).some(a => a.type === 'material'));
+  const orderPill = o => h('span', { class: 'pill ' + ({ presupuesto: 'pill-info', aprobado: 'pill-info', en_curso: 'pill-warn', terminado: 'pill-ok', anulado: 'pill-bad' })[o.status] }, TR.STATUS[o.status]);
+
+  function viewTrabajos() {
+    if (trabUI.mode === 'ficha') return viewOrderCard();
+    if (trabUI.mode === 'nueva') {
+      const f = trabUI.f || (trabUI.f = { clientId: null, equipment: '', problem: '', date: today() });
+      const cli = f.clientId ? clientById(f.clientId) : null;
+      return h('div', { class: 'page' },
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { trabUI = { mode: 'list', filter: 'abiertas' }; flash = null; render(); } }, '← Volver a trabajos')),
+        h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Trabajos'), h('h1', null, 'Nueva orden de trabajo'))),
+        flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+        h('section', { class: 'card' }, h('h3', null, 'Cliente'),
+          cli ? h('div', { class: 'row between' }, h('strong', null, cli.name), h('button', { type: 'button', onclick: () => { f.clientId = null; render(); } }, 'Cambiar'))
+            : clientPicker({ id: 'ot-client', placeholder: 'Escribí el nombre del cliente', onPick: c => { f.clientId = c.id; render(); focusLater('ot-equipment'); } })),
+        h('section', { class: 'card' }, h('h3', null, 'Qué hay que hacer'),
+          h('label', { class: 'field', for: 'ot-equipment' }, 'Equipo o vehículo', h('span', { class: 'hint' }, 'Por ejemplo: calefón marca X, auto patente Y'), h('input', { id: 'ot-equipment', type: 'text', value: f.equipment, oninput: e => { f.equipment = e.target.value; } })),
+          h('label', { class: 'field', for: 'ot-problem' }, 'Qué le pasa o qué hay que hacer', h('input', { id: 'ot-problem', type: 'text', value: f.problem, oninput: e => { f.problem = e.target.value; } })),
+          h('label', { class: 'field', for: 'ot-date', style: 'max-width:220px' }, 'Fecha', h('input', { id: 'ot-date', type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } }))),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ot-create', onclick: () => { const r = TR.createOrder(state, f); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; trabUI = { mode: 'ficha', id: r.order.id }; set(r.state); toast('Orden ' + r.order.number + ' abierta'); focusLater('ot-labor-desc-0'); } }, 'Abrir la orden')));
+    }
+    const all = (state.workOrders || []).slice().sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+    const flt = { abiertas: o => !['terminado', 'anulado'].includes(o.status), terminadas: o => o.status === 'terminado', todas: () => true }[trabUI.filter || 'abiertas'];
+    const list = all.filter(flt);
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Trabajos'), h('h1', null, 'Órdenes de trabajo')),
+        h('button', { type: 'button', class: 'primary', id: 'ot-new', onclick: () => { trabUI = { mode: 'nueva' }; flash = null; render(); focusLater('ot-client'); } }, 'Nueva orden')),
+      h('div', { class: 'chips' }, [['abiertas', 'Abiertas'], ['terminadas', 'Terminadas'], ['todas', 'Todas']].map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', id: 'otf-' + k, 'aria-pressed': String((trabUI.filter || 'abiertas') === k), onclick: () => { trabUI = { mode: 'list', filter: k }; render(); } }, l))),
+      h('section', { class: 'card' }, list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+        h('thead', null, h('tr', null, h('th', null, 'Orden'), h('th', null, 'Fecha'), h('th', null, 'Cliente'), h('th', null, 'Equipo'), h('th', null, 'Estado'), h('th', { class: 'r' }, 'Total'))),
+        h('tbody', null, list.map(o => { const c = clientById(o.clientId); const open = () => { trabUI = { mode: 'ficha', id: o.id }; flash = null; render(); scrollTop(); };
+          return h('tr', { tabindex: '0', onclick: open, onkeydown: e => { if (e.key === 'Enter') open(); } }, h('td', { class: 'num small' }, o.number), h('td', { class: 'num small' }, fmtDate(o.date)), h('td', null, c ? c.name : '—'),
+            h('td', { class: 'small' }, o.equipment || o.problem || '—'), h('td', null, orderPill(o)), h('td', { class: 'r' }, money(TR.totals(o).total))); }))))
+        : h('div', { class: 'empty' }, h('h3', null, 'No hay órdenes ' + ({ abiertas: 'abiertas', terminadas: 'terminadas', todas: '' })[trabUI.filter || 'abiertas']), h('p', null, 'Abrí una orden por cada trabajo: cargás el presupuesto, lo mandás por WhatsApp y, cuando lo aprueban, vas cargando los materiales que usás. Al terminar queda el remito para cobrar.'))));
+  }
+
+  function viewOrderCard() {
+    const o = (state.workOrders || []).find(x => x.id === trabUI.id);
+    if (!o) { trabUI = { mode: 'list' }; return viewTrabajos(); }
+    const c = clientById(o.clientId);
+    const closed = o.status === 'terminado' || o.status === 'anulado';
+    const t = TR.totals(o);
+    const lab = trabUI.labor && trabUI.laborFor === o.id ? trabUI.labor : (trabUI.labor = o.labor.map(l => ({ desc: l.desc, amount: C.formatMoney(l.amount).replace('$ ', '') })), trabUI.laborFor = o.id, trabUI.labor);
+    if (!closed && !lab.length) lab.push({ desc: 'Mano de obra', amount: '' });
+    const saveLabor = () => { const r = TR.setLabor(state, o.id, lab); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; set(r.state); };
+    const nextLabel = { presupuesto: 'El cliente aprobó el presupuesto', aprobado: 'Empezar el trabajo', en_curso: 'Terminar y generar el remito' }[o.status];
+    const go = () => { saveLabor(); const r = TR.advance(state, o.id, { date: today(), aliasAccountId: state.ui.lastAlias || null }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; state = r.state; save(); trabUI.labor = null; render();
+      toast(r.order.status === 'terminado' ? 'Trabajo terminado: remito generado, queda en la cuenta del cliente' : r.order.status === 'en_curso' ? 'Trabajo en curso: los materiales salieron del stock' : 'Presupuesto aprobado'); };
+    const wa = c && c.phone ? R.whatsappLink(c.phone, TR.budgetText(state, o)) : null;
+    const rem = o.remitoId ? state.remitos.find(r => r.id === o.remitoId) : null;
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { trabUI = { mode: 'list', filter: 'abiertas' }; flash = null; confirming = null; render(); } }, '← Volver a trabajos')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Orden de trabajo · ' + fmtDate(o.date)), h('h1', { class: 'num' }, o.number)), orderPill(o)),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('section', { class: 'card' }, h('h3', null, c ? c.name : 'Cliente'), h('p', null, [o.equipment, o.problem].filter(Boolean).join(' · ')),
+        h('div', { class: 'chips' }, ['presupuesto', 'aprobado', 'en_curso', 'terminado'].map(k => h('span', { class: 'chip', style: o.status === k ? 'font-weight:700;border-color:var(--accent)' : 'opacity:.6' }, TR.STATUS[k])))),
+      h('section', { class: 'card' }, h('h3', null, 'Mano de obra'),
+        closed ? (o.labor.length ? h('table', { class: 'list' }, h('tbody', null, o.labor.map(l => h('tr', null, h('td', null, l.desc), h('td', { class: 'r' }, money(l.amount)))))) : h('p', { class: 'muted small' }, 'Sin mano de obra.'))
+          : [h('div', { class: 'stack', style: 'gap:8px' }, lab.map((l, i) => h('div', { class: 'grid2' },
+              h('input', { id: 'ot-labor-desc-' + i, type: 'text', value: l.desc, placeholder: 'Qué se hizo', 'aria-label': 'Descripción', oninput: e => { l.desc = e.target.value; }, onchange: saveLabor }),
+              h('input', { id: 'ot-labor-amt-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.amount, placeholder: '$ 0', 'aria-label': 'Importe', oninput: e => { l.amount = e.target.value; }, onchange: saveLabor })))),
+            h('button', { type: 'button', onclick: () => { lab.push({ desc: '', amount: '' }); render(); focusLater('ot-labor-desc-' + (lab.length - 1)); } }, '+ Otra tarea')]),
+      h('section', { class: 'card' }, h('h3', null, 'Materiales y repuestos'),
+        h('p', { class: 'small muted' }, o.status === 'en_curso' ? 'Lo que cargues ahora sale del stock en el momento.' : closed ? '' : 'En el presupuesto son estimados. Salen del stock cuando empezás el trabajo.'),
+        !closed ? scanBox({ id: 'ot-scan', placeholder: 'Escaneá o buscá el repuesto o material', onArticle: a => { if (apply(TR.addPart(state, o.id, { articleId: a.id, qty: 1, date: today() }))) focusLater('ot-scan'); }, onUnknown: null }) : null,
+        o.parts.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Material'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, 'Subtotal'), h('th', null, ''))),
+          h('tbody', null, o.parts.map((p, i) => h('tr', null, h('td', null, p.desc, h('div', { class: 'small muted' }, p.used ? 'Usado · salió del stock' : 'Estimado')),
+            h('td', { class: 'r num' }, qtyTxt(p.qty)),
+            h('td', { class: 'r' }, closed ? money(p.price) : h('input', { type: 'text', inputmode: 'decimal', class: 'money', style: 'max-width:120px', value: C.formatMoney(p.price).replace('$ ', ''), 'aria-label': 'Precio', onchange: e => apply(TR.setPartPrice(state, o.id, i, e.target.value)) })),
+            h('td', { class: 'r' }, money(p.qty * p.price)),
+            h('td', { class: 'r' }, closed ? null : h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar', onclick: () => apply(TR.removePart(state, o.id, i, today())) }, '×'))))))) : h('p', { class: 'muted small' }, 'Sin materiales.')),
+      h('section', { class: 'card' }, h('h3', null, 'Total'),
+        h('div', { class: 'stats' }, statMoney('Total a cobrar', t.total), statMoney('Mano de obra', t.labor), statMoney('Materiales', t.partsPrice), statMoney('Ganancia en materiales', t.gainParts), statMoney('Ganancia bruta total', t.gain)),
+        h('p', { class: 'small muted' }, 'Ganancia bruta: lo cobrado menos lo que te costaron los materiales.'),
+        rem ? h('div', { class: 'msg info row between' }, h('span', null, 'Remito ', h('strong', { class: 'num' }, rem.number), ' generado: queda en la cuenta del cliente para cobrarlo.'), h('button', { type: 'button', id: 'ot-rem', onclick: () => { remitoUI = { mode: 'detalle', id: rem.id }; location.hash = '#remitos'; render(); } }, 'Ver remito')) : null,
+        !closed ? h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'primary', id: 'ot-next', onclick: go }, nextLabel),
+          o.status === 'presupuesto' ? (wa ? h('a', { class: 'btn', id: 'ot-wa', href: wa, target: '_blank', rel: 'noopener', onclick: saveLabor }, 'Mandar presupuesto por WhatsApp') : h('span', { class: 'small muted' }, 'Cargá el teléfono del cliente para mandarle el presupuesto por WhatsApp.')) : null,
+          confirming === 'ota-' + o.id ? [h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(TR.annulOrder(state, o.id, today()))) toast('Orden anulada' + (o.parts.some(p => p.used) ? ': los materiales volvieron al stock' : '')); } }, 'Sí, anular'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'No')]
+            : h('button', { type: 'button', class: 'danger', id: 'ot-annul', onclick: () => { confirming = 'ota-' + o.id; render(); } }, 'Anular')) : null),
+      (o.history || []).length ? h('section', { class: 'card' }, h('h3', null, 'Historia'), h('ul', { class: 'muted small', style: 'margin:0;padding-left:20px' }, o.history.map(x => h('li', null, fmtDate(x.date) + ' · ' + x.what)))) : null);
+  }
+
   /* ---------- Clave para ver los números ---------- */
   let unlocked = false;
   async function pinHash(pin) {
@@ -1288,6 +1378,11 @@
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
     const pol = (state.policy && state.policy.refunds) || 'saldo';
+    if (C.has(state, 'stock')) sections.push(h('section', { class: 'card', id: 'cfg-servicios' }, h('h2', null, 'Trabajos y servicios'),
+      h('p', { class: 'muted small' }, '¿Hacés trabajos para tus clientes (reparaciones, instalaciones, service)? Se suma la sección «Trabajos» con órdenes de trabajo: presupuesto, materiales que salen del stock y remito al terminar.'),
+      h('div', { class: 'chips' },
+        h('button', { type: 'button', id: 'svc-si', class: 'chip toggle', 'aria-pressed': String(!!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: true } }) }, 'Sí, hago trabajos'),
+        h('button', { type: 'button', id: 'svc-no', class: 'chip toggle', 'aria-pressed': String(!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: false } }) }, 'No, solo vendo'))));
     sections.push(h('section', { class: 'card', id: 'cfg-clave' }, h('h2', null, 'Clave para ver los números'),
       h('p', { class: 'muted small' }, 'Protegé los Reportes, el Tablero y el Resumen de caja con una clave de 4 a 6 números, para que no los vea cualquiera que use la compu. En la versión en línea esto pasa a ser por usuario y permisos.'),
       locked() ? viewLock('o quitar la clave', true)

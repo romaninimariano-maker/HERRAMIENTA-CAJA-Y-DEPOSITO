@@ -77,6 +77,9 @@
       if (q !== l.qty) diff = true;
       rec.push({ articleId: l.articleId, qty: q });
       if (q > 0) s = S.addMove(s, { articleId: l.articleId, date: date || C.isoDate(new Date()), qty: q, kind: 'compra', refId: p.id, note: p.number, cost: l.cost }).state;
+      // Insumos chicos (cinta, teflón, grasa): se dan por usados al comprarlos.
+      const art = (s.articles || []).find(x => x.id === l.articleId);
+      if (q > 0 && art && art.consumable) s = S.addMove(s, { articleId: l.articleId, date: date || C.isoDate(new Date()), qty: -q, kind: 'orden', refId: p.id, note: 'Insumo: se da por usado al comprarlo' }).state;
     }
     const np = { ...p, status: diff ? 'con_diferencia' : 'recibida', received: rec, receivedDate: date || C.isoDate(new Date()) };
     return { ok: true, purchase: np, costChanges: costChanges(s, np), state: { ...s, purchases: purchases(s).map(x => x.id === id ? np : x) } };

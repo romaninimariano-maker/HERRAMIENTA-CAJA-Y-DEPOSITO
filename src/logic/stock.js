@@ -67,7 +67,7 @@
       name: C.cleanName(data.name || ''), code: C.cleanName(data.code || ''), barcode: String(data.barcode || '').trim(),
       type: TYPES[data.type] ? data.type : 'producto', rubroId: data.rubroId || null, supplierId: data.supplierId || null,
       cost: num(data.cost), priceMode: data.priceMode === 'precio' ? 'precio' : 'recargo', markup: data.markup === '' || data.markup == null ? null : qtyOf(data.markup),
-      price: num(data.price), minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
+      price: num(data.price), consumable: !!data.consumable, minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
     };
     if (a.priceMode === 'recargo' && a.markup != null && a.cost != null) a.price = priceFromMarkup(a.cost, a.markup);
     return a;
@@ -139,12 +139,12 @@
   // El remito con artículos descuenta stock; anularlo lo devuelve.
   function applyRemito(state, remito) {
     let s = state;
-    for (const it of remito.items || []) if (it.articleId) s = addMove(s, { articleId: it.articleId, date: remito.date, qty: -it.qty, kind: 'venta', refId: remito.id, note: 'Remito ' + remito.number }).state;
+    for (const it of remito.items || []) if (it.articleId && !it.fromOrder) s = addMove(s, { articleId: it.articleId, date: remito.date, qty: -it.qty, kind: 'venta', refId: remito.id, note: 'Remito ' + remito.number }).state;
     return s;
   }
   function revertRemito(state, remito, date) {
     let s = state;
-    for (const it of remito.items || []) if (it.articleId) s = addMove(s, { articleId: it.articleId, date: date || remito.date, qty: it.qty, kind: 'anulacion', refId: remito.id, note: 'Anulación remito ' + remito.number }).state;
+    for (const it of remito.items || []) if (it.articleId && !it.fromOrder) s = addMove(s, { articleId: it.articleId, date: date || remito.date, qty: it.qty, kind: 'anulacion', refId: remito.id, note: 'Anulación remito ' + remito.number }).state;
     return s;
   }
   function returnArticles(state, { date, items, note, refId }) {

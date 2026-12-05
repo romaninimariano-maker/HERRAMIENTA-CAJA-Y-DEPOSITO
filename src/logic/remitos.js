@@ -171,7 +171,7 @@
       if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
       const it = { desc, qty, price };
       // Renglón del stock: queda unido al artículo, con su costo de ese día (para la rentabilidad bruta).
-      if (l.articleId) { it.articleId = l.articleId; it.cost = l.cost == null || l.cost === '' ? null : Number(l.cost); }
+      if (l.articleId) { it.articleId = l.articleId; it.cost = l.cost == null || l.cost === '' ? null : Number(l.cost); if (l.fromOrder) it.fromOrder = true; }
       out.push(it);
     }
     return { ok: true, lines: out };

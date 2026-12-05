@@ -1595,7 +1595,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
       const it = { desc, qty, price };
       // Renglón del stock: queda unido al artículo, con su costo de ese día (para la rentabilidad bruta).
-      if (l.articleId) { it.articleId = l.articleId; it.cost = l.cost == null || l.cost === '' ? null : Number(l.cost); }
+      if (l.articleId) { it.articleId = l.articleId; it.cost = l.cost == null || l.cost === '' ? null : Number(l.cost); if (l.fromOrder) it.fromOrder = true; }
       out.push(it);
     }
     return { ok: true, lines: out };
@@ -2664,7 +2664,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       name: C.cleanName(data.name || ''), code: C.cleanName(data.code || ''), barcode: String(data.barcode || '').trim(),
       type: TYPES[data.type] ? data.type : 'producto', rubroId: data.rubroId || null, supplierId: data.supplierId || null,
       cost: num(data.cost), priceMode: data.priceMode === 'precio' ? 'precio' : 'recargo', markup: data.markup === '' || data.markup == null ? null : qtyOf(data.markup),
-      price: num(data.price), minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
+      price: num(data.price), consumable: !!data.consumable, minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
     };
     if (a.priceMode === 'recargo' && a.markup != null && a.cost != null) a.price = priceFromMarkup(a.cost, a.markup);
     return a;
@@ -2736,12 +2736,12 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
   // El remito con artículos descuenta stock; anularlo lo devuelve.
   function applyRemito(state, remito) {
     let s = state;
-    for (const it of remito.items || []) if (it.articleId) s = addMove(s, { articleId: it.articleId, date: remito.date, qty: -it.qty, kind: 'venta', refId: remito.id, note: 'Remito ' + remito.number }).state;
+    for (const it of remito.items || []) if (it.articleId && !it.fromOrder) s = addMove(s, { articleId: it.articleId, date: remito.date, qty: -it.qty, kind: 'venta', refId: remito.id, note: 'Remito ' + remito.number }).state;
     return s;
   }
   function revertRemito(state, remito, date) {
     let s = state;
-    for (const it of remito.items || []) if (it.articleId) s = addMove(s, { articleId: it.articleId, date: date || remito.date, qty: it.qty, kind: 'anulacion', refId: remito.id, note: 'Anulación remito ' + remito.number }).state;
+    for (const it of remito.items || []) if (it.articleId && !it.fromOrder) s = addMove(s, { articleId: it.articleId, date: date || remito.date, qty: it.qty, kind: 'anulacion', refId: remito.id, note: 'Anulación remito ' + remito.number }).state;
     return s;
   }
   function returnArticles(state, { date, items, note, refId }) {
@@ -2940,6 +2940,9 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       if (q !== l.qty) diff = true;
       rec.push({ articleId: l.articleId, qty: q });
       if (q > 0) s = S.addMove(s, { articleId: l.articleId, date: date || C.isoDate(new Date()), qty: q, kind: 'compra', refId: p.id, note: p.number, cost: l.cost }).state;
+      // Insumos chicos (cinta, teflón, grasa): se dan por usados al comprarlos.
+      const art = (s.articles || []).find(x => x.id === l.articleId);
+      if (q > 0 && art && art.consumable) s = S.addMove(s, { articleId: l.articleId, date: date || C.isoDate(new Date()), qty: -q, kind: 'orden', refId: p.id, note: 'Insumo: se da por usado al comprarlo' }).state;
     }
     const np = { ...p, status: diff ? 'con_diferencia' : 'recibida', received: rec, receivedDate: date || C.isoDate(new Date()) };
     return { ok: true, purchase: np, costChanges: costChanges(s, np), state: { ...s, purchases: purchases(s).map(x => x.id === id ? np : x) } };
@@ -2981,6 +2984,135 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
   function pending(state) { return purchases(state).filter(p => p.status === 'por_recibir').sort((a, b) => a.date.localeCompare(b.date)); }
 
   return { STATUS, createPurchase, receivePurchase, costChanges, applyCostUpdate, annulPurchase, pending };
+});
+
+</script>
+<script>
+/*
+ * Cadelo — Órdenes de trabajo (servicios: mecánico, gasista, técnico):
+ * presupuesto → aprobado → en curso → terminado. Los materiales usados salen del stock
+ * cuando se cargan; al terminar se genera el remito (mano de obra + materiales) y pasa
+ * a la cuenta del cliente y a Caja. Funciones puras.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'), root.CadeloRemitos || req('./remitos.js'), root.CadeloStock || req('./stock.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloTrabajos = api;
+})(typeof self !== 'undefined' ? self : this, function (C, R, S) {
+  'use strict';
+  const r2 = C.round2;
+  const STATUS = { presupuesto: 'Presupuesto', aprobado: 'Aprobado', en_curso: 'En curso', terminado: 'Terminado', anulado: 'Anulado' };
+  const NEXT = { presupuesto: 'aprobado', aprobado: 'en_curso', en_curso: 'terminado' };
+  const orders = s => s.workOrders || [];
+  const moneyOf = v => { if (v === '' || v == null) return null; const n = typeof v === 'number' ? v : C.parseMoney(v); return n == null ? null : r2(n); };
+  const qtyOf = v => { if (v === '' || v == null) return null; const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  const find = (s, id) => orders(s).find(o => o.id === id);
+  const put = (s, o) => ({ ...s, workOrders: orders(s).map(x => x.id === o.id ? o : x) });
+  const log = (o, what, date) => ({ ...o, history: [...(o.history || []), { date: date || C.isoDate(new Date()), what }] });
+
+  function createOrder(state, { clientId, date, equipment, problem }) {
+    if (!state.clients.some(c => c.id === clientId)) return { ok: false, error: 'Elegí el cliente.' };
+    if (!C.cleanName(equipment || '') && !C.cleanName(problem || '')) return { ok: false, error: 'Escribí qué hay que arreglar.' };
+    const seq = (state.workOrderSeq || 0) + 1;
+    const o = { id: C.uid('ot'), number: 'OT-' + String(seq).padStart(4, '0'), clientId, date: date || C.isoDate(new Date()), equipment: C.cleanName(equipment || ''), problem: C.cleanName(problem || ''),
+      status: 'presupuesto', labor: [], parts: [], remitoId: null, history: [{ date: date || C.isoDate(new Date()), what: 'Abierta' }] };
+    return { ok: true, order: o, state: { ...state, workOrders: [...orders(state), o], workOrderSeq: seq } };
+  }
+
+  function setLabor(state, id, labor) {
+    const o = find(state, id); if (!o) return { ok: false, error: 'No encontré esa orden.' };
+    if (o.status === 'terminado' || o.status === 'anulado') return { ok: false, error: 'La orden ya está cerrada.' };
+    const out = [];
+    for (const l of labor || []) {
+      const desc = C.cleanName(l.desc || ''), amount = moneyOf(l.amount);
+      if (amount == null) continue;
+      if (!desc) return { ok: false, error: 'Falta la descripción de la mano de obra.' };
+      if (amount == null || amount < 0) return { ok: false, error: 'Falta el importe de «' + desc + '».' };
+      out.push({ desc, amount });
+    }
+    return { ok: true, state: put(state, { ...o, labor: out }) };
+  }
+
+  // Materiales: en presupuesto o aprobado son estimados; con la orden en curso, salen del stock al cargarlos.
+  function addPart(state, id, { articleId, qty, date }) {
+    const o = find(state, id); if (!o) return { ok: false, error: 'No encontré esa orden.' };
+    if (o.status === 'terminado' || o.status === 'anulado') return { ok: false, error: 'La orden ya está cerrada.' };
+    const a = (state.articles || []).find(x => x.id === articleId); if (!a) return { ok: false, error: 'No encontré ese artículo.' };
+    const q = qtyOf(qty == null ? 1 : qty); if (q == null || q <= 0) return { ok: false, error: 'Poné la cantidad.' };
+    const used = o.status === 'en_curso';
+    const parts = o.parts.slice();
+    const ex = parts.find(p => p.articleId === articleId && p.used === used);
+    if (ex) Object.assign(ex, { qty: r2(ex.qty + q) }); else parts.push({ articleId, desc: a.name, qty: q, price: a.price == null ? 0 : a.price, cost: a.cost, used });
+    let s = put(state, { ...o, parts: parts.map(p => ({ ...p })) });
+    if (used) s = S.addMove(s, { articleId, date: date || C.isoDate(new Date()), qty: -q, kind: 'orden', refId: o.id, note: o.number }).state;
+    return { ok: true, state: s };
+  }
+  function removePart(state, id, index, date) {
+    const o = find(state, id); if (!o) return { ok: false, error: 'No encontré esa orden.' };
+    if (o.status === 'terminado' || o.status === 'anulado') return { ok: false, error: 'La orden ya está cerrada.' };
+    const p = o.parts[index]; if (!p) return { ok: false, error: 'No encontré ese material.' };
+    let s = put(state, { ...o, parts: o.parts.filter((_, i) => i !== index) });
+    if (p.used) s = S.addMove(s, { articleId: p.articleId, date: date || C.isoDate(new Date()), qty: p.qty, kind: 'orden', refId: o.id, note: 'Devuelto de ' + o.number }).state;
+    return { ok: true, state: s };
+  }
+  function setPartPrice(state, id, index, price) {
+    const o = find(state, id); if (!o) return { ok: false, error: 'No encontré esa orden.' };
+    const v = moneyOf(price); if (v == null || v < 0) return { ok: false, error: 'El precio no se entiende.' };
+    return { ok: true, state: put(state, { ...o, parts: o.parts.map((p, i) => i === index ? { ...p, price: v } : p) }) };
+  }
+
+  function totals(o) {
+    const parts = o.status === 'presupuesto' || o.status === 'aprobado' ? o.parts : o.parts.filter(p => p.used);
+    const labor = r2(o.labor.reduce((t, l) => t + l.amount, 0));
+    const partsPrice = r2(parts.reduce((t, p) => t + p.qty * p.price, 0));
+    const partsCost = r2(parts.reduce((t, p) => t + p.qty * (p.cost || 0), 0));
+    return { labor, partsPrice, partsCost, total: r2(labor + partsPrice), gain: r2(labor + partsPrice - partsCost), gainParts: r2(partsPrice - partsCost) };
+  }
+
+  // Avanza de estado. Al pasar a "en curso", los materiales estimados pasan a usados y salen del stock.
+  // Al terminar, se genera el remito y queda en la cuenta del cliente.
+  function advance(state, id, { date, aliasAccountId } = {}) {
+    const o = find(state, id); if (!o) return { ok: false, error: 'No encontré esa orden.' };
+    const to = NEXT[o.status]; if (!to) return { ok: false, error: 'La orden ya está cerrada.' };
+    const d = date || C.isoDate(new Date());
+    let s = state;
+    let n = { ...o, status: to };
+    if (to === 'en_curso') {
+      n.parts = o.parts.map(p => ({ ...p, used: true }));
+      for (const p of o.parts) if (!p.used) s = S.addMove(s, { articleId: p.articleId, date: d, qty: -p.qty, kind: 'orden', refId: o.id, note: o.number }).state;
+    }
+    if (to === 'terminado') {
+      const t = totals(n);
+      if (t.total <= 0) return { ok: false, error: 'Cargá la mano de obra o los materiales antes de terminar.' };
+      const lines = [...n.labor.map(l => ({ desc: l.desc, qty: 1, price: l.amount })),
+        ...n.parts.filter(p => p.used).map(p => ({ desc: p.desc, qty: p.qty, price: p.price, articleId: p.articleId, cost: p.cost, decimal: true, fromOrder: true }))];
+      const r = R.createRemito(s, { date: d, clientId: o.clientId, lines, notes: o.number + (o.equipment ? ' · ' + o.equipment : ''), aliasAccountId });
+      if (!r.ok) return r;
+      s = r.state; n.remitoId = r.remito.id;
+    }
+    n = log(n, STATUS[to], d);
+    return { ok: true, order: n, state: put(s, n) };
+  }
+
+  function annulOrder(state, id, date) {
+    const o = find(state, id); if (!o) return { ok: false, error: 'No encontré esa orden.' };
+    if (o.status === 'terminado') return { ok: false, error: 'Ya está terminada: anulá su remito.' };
+    if (o.status === 'anulado') return { ok: false, error: 'Ya está anulada.' };
+    let s = state;
+    for (const p of o.parts) if (p.used) s = S.addMove(s, { articleId: p.articleId, date: date || C.isoDate(new Date()), qty: p.qty, kind: 'orden', refId: o.id, note: 'Anulada ' + o.number }).state;
+    return { ok: true, state: put(s, log({ ...o, status: 'anulado' }, 'Anulada', date)) };
+  }
+
+  // Texto del presupuesto para mandar por WhatsApp.
+  function budgetText(state, o) {
+    const c = state.clients.find(x => x.id === o.clientId);
+    const t = totals(o);
+    const lines = [...o.labor.map(l => '• ' + l.desc + ': ' + C.formatMoney(l.amount)), ...o.parts.map(p => '• ' + p.desc + (p.qty !== 1 ? ' x' + String(p.qty).replace('.', ',') : '') + ': ' + C.formatMoney(r2(p.qty * p.price)))];
+    return 'Hola' + (c ? ' ' + c.name.split(' ')[0] : '') + ', te paso el presupuesto ' + o.number + (o.equipment ? ' (' + o.equipment + ')' : '') + ':\n' + lines.join('\n') + '\nTotal: ' + C.formatMoney(t.total) + (state.business.name ? '\n' + state.business.name : '');
+  }
+
+  return { STATUS, NEXT, createOrder, setLabor, addPart, removePart, setPartPrice, totals, advance, annulOrder, budgetText };
 });
 
 </script>
@@ -3084,6 +3216,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
   const PV = window.CadeloProveedores;
   const S = window.CadeloStock;
   const CP = window.CadeloCompras;
+  const TR = window.CadeloTrabajos;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -3538,6 +3671,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     { id: 'clientes', label: 'Clientes' },
     { id: 'proveedores', label: 'Proveedores' },
     { id: 'stock', label: 'Stock', needs: 'stock' },
+    { id: 'trabajos', label: 'Trabajos', needs: 'stock', show: () => usesWorkOrders() },
     { id: 'remitos', label: 'Remitos', needs: 'deposito' },
     { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', needs: 'deposito' },
@@ -3564,10 +3698,10 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
 
   function viewShell() {
     const route = currentRoute();
-    const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.upsell || lockedFeatures().length)).map(m =>
+    const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.show || m.show()) && (!m.upsell || lockedFeatures().length)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, trabajos: viewTrabajos, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const mod = MODULES.find(m => m.id === route);
     const body = mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
     return h('div', { class: 'shell' },
@@ -3591,6 +3725,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     if (id === 'reportes') repUI = { view: null };
     if (id === 'proveedores') provUI = { mode: 'list' };
     if (id === 'stock') stockUI = { tab: 'articulos', mode: 'list' };
+    if (id === 'trabajos') trabUI = { mode: 'list', filter: 'abiertas' };
     flash = null; confirming = null;
     if (currentRoute() === id) render();
   }
@@ -3993,7 +4128,8 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       saveBar,
       h('section', { class: 'card' }, h('h3', null, '¿Para qué es?'),
         h('div', { class: 'chips' }, Object.entries(S.TYPES).map(([k, l]) => h('button', { type: 'button', id: 'art-type-' + k, class: 'chip toggle', 'aria-pressed': String(d.type === k), onclick: () => { d.type = k; stockUI.dirty = true; render(); } }, l))),
-        h('p', { class: 'small muted' }, d.type === 'material' ? 'Repuestos e insumos que usás en tus trabajos (por ejemplo, un mecánico o un gasista). Salen del stock en la orden de trabajo.' : 'Lo que vendés tal cual. Sale del stock en el remito.')),
+        h('p', { class: 'small muted' }, d.type === 'material' ? 'Repuestos e insumos que usás en tus trabajos (por ejemplo, un mecánico o un gasista). Salen del stock en la orden de trabajo.' : 'Lo que vendés tal cual. Sale del stock en el remito.'),
+        d.type === 'material' ? h('button', { type: 'button', id: 'art-consumable', class: 'chip toggle', 'aria-pressed': String(!!d.consumable), onclick: () => { d.consumable = !d.consumable; stockUI.dirty = true; render(); } }, 'Insumo chico: se da por usado al comprarlo (cinta, teflón, grasa)') : null),
       h('section', { class: 'card' }, h('h3', null, 'Datos'),
         field('name', 'Descripción', 'Por ejemplo: Remera lisa negra talle M'),
         h('div', { class: 'grid2' },
@@ -4203,6 +4339,92 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
         : h('p', { class: 'muted' }, 'No hay compras esperando.'));
   }
 
+  /* ---------- Órdenes de trabajo ---------- */
+  let trabUI = { mode: 'list', filter: 'abiertas' };
+  const usesWorkOrders = () => C.has(state, 'stock') && (state.business.services || (state.workOrders || []).length || (state.articles || []).some(a => a.type === 'material'));
+  const orderPill = o => h('span', { class: 'pill ' + ({ presupuesto: 'pill-info', aprobado: 'pill-info', en_curso: 'pill-warn', terminado: 'pill-ok', anulado: 'pill-bad' })[o.status] }, TR.STATUS[o.status]);
+
+  function viewTrabajos() {
+    if (trabUI.mode === 'ficha') return viewOrderCard();
+    if (trabUI.mode === 'nueva') {
+      const f = trabUI.f || (trabUI.f = { clientId: null, equipment: '', problem: '', date: today() });
+      const cli = f.clientId ? clientById(f.clientId) : null;
+      return h('div', { class: 'page' },
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { trabUI = { mode: 'list', filter: 'abiertas' }; flash = null; render(); } }, '← Volver a trabajos')),
+        h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Trabajos'), h('h1', null, 'Nueva orden de trabajo'))),
+        flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+        h('section', { class: 'card' }, h('h3', null, 'Cliente'),
+          cli ? h('div', { class: 'row between' }, h('strong', null, cli.name), h('button', { type: 'button', onclick: () => { f.clientId = null; render(); } }, 'Cambiar'))
+            : clientPicker({ id: 'ot-client', placeholder: 'Escribí el nombre del cliente', onPick: c => { f.clientId = c.id; render(); focusLater('ot-equipment'); } })),
+        h('section', { class: 'card' }, h('h3', null, 'Qué hay que hacer'),
+          h('label', { class: 'field', for: 'ot-equipment' }, 'Equipo o vehículo', h('span', { class: 'hint' }, 'Por ejemplo: calefón marca X, auto patente Y'), h('input', { id: 'ot-equipment', type: 'text', value: f.equipment, oninput: e => { f.equipment = e.target.value; } })),
+          h('label', { class: 'field', for: 'ot-problem' }, 'Qué le pasa o qué hay que hacer', h('input', { id: 'ot-problem', type: 'text', value: f.problem, oninput: e => { f.problem = e.target.value; } })),
+          h('label', { class: 'field', for: 'ot-date', style: 'max-width:220px' }, 'Fecha', h('input', { id: 'ot-date', type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } }))),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ot-create', onclick: () => { const r = TR.createOrder(state, f); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; trabUI = { mode: 'ficha', id: r.order.id }; set(r.state); toast('Orden ' + r.order.number + ' abierta'); focusLater('ot-labor-desc-0'); } }, 'Abrir la orden')));
+    }
+    const all = (state.workOrders || []).slice().sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+    const flt = { abiertas: o => !['terminado', 'anulado'].includes(o.status), terminadas: o => o.status === 'terminado', todas: () => true }[trabUI.filter || 'abiertas'];
+    const list = all.filter(flt);
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Trabajos'), h('h1', null, 'Órdenes de trabajo')),
+        h('button', { type: 'button', class: 'primary', id: 'ot-new', onclick: () => { trabUI = { mode: 'nueva' }; flash = null; render(); focusLater('ot-client'); } }, 'Nueva orden')),
+      h('div', { class: 'chips' }, [['abiertas', 'Abiertas'], ['terminadas', 'Terminadas'], ['todas', 'Todas']].map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', id: 'otf-' + k, 'aria-pressed': String((trabUI.filter || 'abiertas') === k), onclick: () => { trabUI = { mode: 'list', filter: k }; render(); } }, l))),
+      h('section', { class: 'card' }, list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+        h('thead', null, h('tr', null, h('th', null, 'Orden'), h('th', null, 'Fecha'), h('th', null, 'Cliente'), h('th', null, 'Equipo'), h('th', null, 'Estado'), h('th', { class: 'r' }, 'Total'))),
+        h('tbody', null, list.map(o => { const c = clientById(o.clientId); const open = () => { trabUI = { mode: 'ficha', id: o.id }; flash = null; render(); scrollTop(); };
+          return h('tr', { tabindex: '0', onclick: open, onkeydown: e => { if (e.key === 'Enter') open(); } }, h('td', { class: 'num small' }, o.number), h('td', { class: 'num small' }, fmtDate(o.date)), h('td', null, c ? c.name : '—'),
+            h('td', { class: 'small' }, o.equipment || o.problem || '—'), h('td', null, orderPill(o)), h('td', { class: 'r' }, money(TR.totals(o).total))); }))))
+        : h('div', { class: 'empty' }, h('h3', null, 'No hay órdenes ' + ({ abiertas: 'abiertas', terminadas: 'terminadas', todas: '' })[trabUI.filter || 'abiertas']), h('p', null, 'Abrí una orden por cada trabajo: cargás el presupuesto, lo mandás por WhatsApp y, cuando lo aprueban, vas cargando los materiales que usás. Al terminar queda el remito para cobrar.'))));
+  }
+
+  function viewOrderCard() {
+    const o = (state.workOrders || []).find(x => x.id === trabUI.id);
+    if (!o) { trabUI = { mode: 'list' }; return viewTrabajos(); }
+    const c = clientById(o.clientId);
+    const closed = o.status === 'terminado' || o.status === 'anulado';
+    const t = TR.totals(o);
+    const lab = trabUI.labor && trabUI.laborFor === o.id ? trabUI.labor : (trabUI.labor = o.labor.map(l => ({ desc: l.desc, amount: C.formatMoney(l.amount).replace('$ ', '') })), trabUI.laborFor = o.id, trabUI.labor);
+    if (!closed && !lab.length) lab.push({ desc: 'Mano de obra', amount: '' });
+    const saveLabor = () => { const r = TR.setLabor(state, o.id, lab); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; set(r.state); };
+    const nextLabel = { presupuesto: 'El cliente aprobó el presupuesto', aprobado: 'Empezar el trabajo', en_curso: 'Terminar y generar el remito' }[o.status];
+    const go = () => { saveLabor(); const r = TR.advance(state, o.id, { date: today(), aliasAccountId: state.ui.lastAlias || null }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; state = r.state; save(); trabUI.labor = null; render();
+      toast(r.order.status === 'terminado' ? 'Trabajo terminado: remito generado, queda en la cuenta del cliente' : r.order.status === 'en_curso' ? 'Trabajo en curso: los materiales salieron del stock' : 'Presupuesto aprobado'); };
+    const wa = c && c.phone ? R.whatsappLink(c.phone, TR.budgetText(state, o)) : null;
+    const rem = o.remitoId ? state.remitos.find(r => r.id === o.remitoId) : null;
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { trabUI = { mode: 'list', filter: 'abiertas' }; flash = null; confirming = null; render(); } }, '← Volver a trabajos')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Orden de trabajo · ' + fmtDate(o.date)), h('h1', { class: 'num' }, o.number)), orderPill(o)),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('section', { class: 'card' }, h('h3', null, c ? c.name : 'Cliente'), h('p', null, [o.equipment, o.problem].filter(Boolean).join(' · ')),
+        h('div', { class: 'chips' }, ['presupuesto', 'aprobado', 'en_curso', 'terminado'].map(k => h('span', { class: 'chip', style: o.status === k ? 'font-weight:700;border-color:var(--accent)' : 'opacity:.6' }, TR.STATUS[k])))),
+      h('section', { class: 'card' }, h('h3', null, 'Mano de obra'),
+        closed ? (o.labor.length ? h('table', { class: 'list' }, h('tbody', null, o.labor.map(l => h('tr', null, h('td', null, l.desc), h('td', { class: 'r' }, money(l.amount)))))) : h('p', { class: 'muted small' }, 'Sin mano de obra.'))
+          : [h('div', { class: 'stack', style: 'gap:8px' }, lab.map((l, i) => h('div', { class: 'grid2' },
+              h('input', { id: 'ot-labor-desc-' + i, type: 'text', value: l.desc, placeholder: 'Qué se hizo', 'aria-label': 'Descripción', oninput: e => { l.desc = e.target.value; }, onchange: saveLabor }),
+              h('input', { id: 'ot-labor-amt-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.amount, placeholder: '$ 0', 'aria-label': 'Importe', oninput: e => { l.amount = e.target.value; }, onchange: saveLabor })))),
+            h('button', { type: 'button', onclick: () => { lab.push({ desc: '', amount: '' }); render(); focusLater('ot-labor-desc-' + (lab.length - 1)); } }, '+ Otra tarea')]),
+      h('section', { class: 'card' }, h('h3', null, 'Materiales y repuestos'),
+        h('p', { class: 'small muted' }, o.status === 'en_curso' ? 'Lo que cargues ahora sale del stock en el momento.' : closed ? '' : 'En el presupuesto son estimados. Salen del stock cuando empezás el trabajo.'),
+        !closed ? scanBox({ id: 'ot-scan', placeholder: 'Escaneá o buscá el repuesto o material', onArticle: a => { if (apply(TR.addPart(state, o.id, { articleId: a.id, qty: 1, date: today() }))) focusLater('ot-scan'); }, onUnknown: null }) : null,
+        o.parts.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Material'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, 'Subtotal'), h('th', null, ''))),
+          h('tbody', null, o.parts.map((p, i) => h('tr', null, h('td', null, p.desc, h('div', { class: 'small muted' }, p.used ? 'Usado · salió del stock' : 'Estimado')),
+            h('td', { class: 'r num' }, qtyTxt(p.qty)),
+            h('td', { class: 'r' }, closed ? money(p.price) : h('input', { type: 'text', inputmode: 'decimal', class: 'money', style: 'max-width:120px', value: C.formatMoney(p.price).replace('$ ', ''), 'aria-label': 'Precio', onchange: e => apply(TR.setPartPrice(state, o.id, i, e.target.value)) })),
+            h('td', { class: 'r' }, money(p.qty * p.price)),
+            h('td', { class: 'r' }, closed ? null : h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar', onclick: () => apply(TR.removePart(state, o.id, i, today())) }, '×'))))))) : h('p', { class: 'muted small' }, 'Sin materiales.')),
+      h('section', { class: 'card' }, h('h3', null, 'Total'),
+        h('div', { class: 'stats' }, statMoney('Total a cobrar', t.total), statMoney('Mano de obra', t.labor), statMoney('Materiales', t.partsPrice), statMoney('Ganancia en materiales', t.gainParts), statMoney('Ganancia bruta total', t.gain)),
+        h('p', { class: 'small muted' }, 'Ganancia bruta: lo cobrado menos lo que te costaron los materiales.'),
+        rem ? h('div', { class: 'msg info row between' }, h('span', null, 'Remito ', h('strong', { class: 'num' }, rem.number), ' generado: queda en la cuenta del cliente para cobrarlo.'), h('button', { type: 'button', id: 'ot-rem', onclick: () => { remitoUI = { mode: 'detalle', id: rem.id }; location.hash = '#remitos'; render(); } }, 'Ver remito')) : null,
+        !closed ? h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'primary', id: 'ot-next', onclick: go }, nextLabel),
+          o.status === 'presupuesto' ? (wa ? h('a', { class: 'btn', id: 'ot-wa', href: wa, target: '_blank', rel: 'noopener', onclick: saveLabor }, 'Mandar presupuesto por WhatsApp') : h('span', { class: 'small muted' }, 'Cargá el teléfono del cliente para mandarle el presupuesto por WhatsApp.')) : null,
+          confirming === 'ota-' + o.id ? [h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(TR.annulOrder(state, o.id, today()))) toast('Orden anulada' + (o.parts.some(p => p.used) ? ': los materiales volvieron al stock' : '')); } }, 'Sí, anular'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'No')]
+            : h('button', { type: 'button', class: 'danger', id: 'ot-annul', onclick: () => { confirming = 'ota-' + o.id; render(); } }, 'Anular')) : null),
+      (o.history || []).length ? h('section', { class: 'card' }, h('h3', null, 'Historia'), h('ul', { class: 'muted small', style: 'margin:0;padding-left:20px' }, o.history.map(x => h('li', null, fmtDate(x.date) + ' · ' + x.what)))) : null);
+  }
+
   /* ---------- Clave para ver los números ---------- */
   let unlocked = false;
   async function pinHash(pin) {
@@ -4360,6 +4582,11 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
     const pol = (state.policy && state.policy.refunds) || 'saldo';
+    if (C.has(state, 'stock')) sections.push(h('section', { class: 'card', id: 'cfg-servicios' }, h('h2', null, 'Trabajos y servicios'),
+      h('p', { class: 'muted small' }, '¿Hacés trabajos para tus clientes (reparaciones, instalaciones, service)? Se suma la sección «Trabajos» con órdenes de trabajo: presupuesto, materiales que salen del stock y remito al terminar.'),
+      h('div', { class: 'chips' },
+        h('button', { type: 'button', id: 'svc-si', class: 'chip toggle', 'aria-pressed': String(!!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: true } }) }, 'Sí, hago trabajos'),
+        h('button', { type: 'button', id: 'svc-no', class: 'chip toggle', 'aria-pressed': String(!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: false } }) }, 'No, solo vendo'))));
     sections.push(h('section', { class: 'card', id: 'cfg-clave' }, h('h2', null, 'Clave para ver los números'),
       h('p', { class: 'muted small' }, 'Protegé los Reportes, el Tablero y el Resumen de caja con una clave de 4 a 6 números, para que no los vea cualquiera que use la compu. En la versión en línea esto pasa a ser por usuario y permisos.'),
       locked() ? viewLock('o quitar la clave', true)
