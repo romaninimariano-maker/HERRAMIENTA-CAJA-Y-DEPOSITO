@@ -94,6 +94,9 @@ _Última actualización: 5/12/2026_
    - El remito es siempre el mismo; solo cambia de dónde salen los renglones. Sumar Stock más adelante no rompe los remitos viejos.
 9g. **Lo habilitamos nosotros según el contrato,** no lo elige el usuario: si compró Cadelo Caja, solo le aparece Caja. Lo no contratado se puede ver bloqueado y, al tocarlo, aparece "¿Querés sumar Stock? Contactate con…". Se puede ir habilitando más después.
 
+9h. **Stock: rubros, proveedores y artículos** (05/12/2026): se cargan rubros; en cada rubro, sus proveedores y artículos. El proveedor es opcional en el artículo (no impide la carga); si se carga, se elige con el buscador o se crea en el momento con todos sus datos.
+9i. **Dos tipos de stock con la misma ficha de artículo:** productos (reventa, salen en el remito) y materiales para servicios (salen en la orden de trabajo: presupuesto → aprobado → en curso → terminado → pasa a Caja; insumos chicos se descuentan por compra). Proveedores van en el escalón Caja y en Stock se unen a los artículos. En la demo, una pantalla escondida para prender cada escalón como si fuera el contrato.
+
 ### Caja
 10. **Medios de cobro:** banco, billeteras (Mercado Pago, etc.), efectivo, tarjetas, cheques y eCheq.
 11. **Acreditación diferida:** la clienta queda como pagada en el momento, pero la plata entra a la caja recién cuando se acredita ("a acreditar").
