@@ -1245,6 +1245,7 @@
     if (repUI.view === 'ventas') return reportVentas(back);
     if (repUI.view === 'clientes') return reportClientes(back);
     if (repUI.view === 'proveedores') return reportProveedores(back);
+    if (repUI.view === 'rentabilidad') return reportRentabilidad(back);
     const card = (id, title, desc, fn) => h('button', { type: 'button', class: 'choice', id: 'rep-' + id, onclick: fn }, h('strong', null, title), h('span', null, desc));
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, '¿Qué querés ver?'))),
@@ -1253,9 +1254,44 @@
         card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
         card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
         card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
+        !C.has(state, 'stock') ? null : card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
         card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
         card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
         !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
+  }
+
+  function reportRentabilidad(back) {
+    const [f, to] = periodRange(period);
+    const g = P.grossProfit(state, f, to);
+    const sm = S.summary(state);
+    const still = P.stillArticles(state, f, to, S.stockMap(state));
+    const by = repUI.by || 'article';
+    const rows = { article: g.byArticle, rubro: g.byRubro, supplier: g.bySupplier, client: g.byClient }[by];
+    const head = { article: 'Artículo', rubro: 'Rubro', supplier: 'Proveedor', client: 'Cliente' }[by];
+    const showQty = by !== 'client';
+    const nw = 'white-space:nowrap';
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Rentabilidad bruta'))),
+      h('section', { class: 'card' }, periodPicker(render),
+        h('div', { class: 'stats' }, statMoney('Vendido' + ivaNote(), g.revenue), statMoney('Costo de lo vendido', g.cost), statMoney('Ganancia bruta', g.gain), stat('Margen', pct(g.margin))),
+        g.labor ? h('p', { class: 'small muted' }, 'Incluye ' + C.formatMoney(g.labor) + ' de mano de obra (no tiene costo de mercadería).') : null,
+        h('p', { class: 'small muted' }, 'Ganancia bruta: lo que vendiste menos lo que te costó la mercadería que vendiste, con el costo del día de la venta. Todavía no descuenta gastos fijos ni sueldos.'),
+        g.unmeasured > 0 ? h('div', { class: 'msg warn', id: 'rent-unmeasured' }, h('strong', null, C.formatMoney(g.unmeasured) + ' de ventas sin costo conocido'), ' (' + (100 - (g.coverage || 0)) + '% de lo vendido): son remitos sin detalle, renglones escritos a mano o artículos sin costo cargado. No entran en la cuenta de arriba.') : null),
+      h('section', { class: 'card' }, h('h3', null, 'Dónde ganás más'),
+        h('div', { class: 'chips' }, [['article', 'Por artículo'], ['rubro', 'Por rubro'], ['supplier', 'Por proveedor'], ['client', 'Por cliente']].map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', id: 'rent-by-' + k, 'aria-pressed': String(by === k), onclick: () => { repUI = { view: 'rentabilidad', by: k }; render(); } }, l))),
+        rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, head), h('th', { class: 'r' }, 'Ganancia'), h('th', { class: 'r' }, 'Margen'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, 'Costo'), showQty ? h('th', { class: 'r' }, 'Cant.') : null)),
+          h('tbody', null, rows.slice(0, 100).map(x => h('tr', null, h('td', { style: 'min-width:120px' }, x.name),
+            h('td', { class: 'r', style: nw }, h('strong', { class: x.gain < 0 ? 'neg' : '' }, money(x.gain))), h('td', { class: 'r num', style: nw }, h('span', { class: x.margin != null && x.margin < 0 ? 'neg' : '' }, pct(x.margin))),
+            h('td', { class: 'r', style: nw }, money(x.revenue)), h('td', { class: 'r', style: nw }, money(x.cost)), showQty ? h('td', { class: 'r num' }, qtyTxt(x.qty)) : null)))))
+          : h('p', { class: 'muted' }, 'No hubo ventas de artículos del stock en el período. Para medir la ganancia, armá los remitos con artículos (escaneando o buscando).')),
+      h('section', { class: 'card' }, h('h3', null, 'Tu mercadería hoy'),
+        h('div', { class: 'stats' }, statMoney('Valor a costo' + ivaNote(), sm.atCost), statMoney('Valor a precio de venta', sm.atPrice), statMoney('Ganancia si se vende todo', sm.potentialGain)),
+        sm.noCost ? h('p', { class: 'small muted' }, plural(sm.noCost, 'artículo no tiene', 'artículos no tienen') + ' costo cargado y no entra en estos valores.') : null,
+        still.length ? [h('h4', null, 'Sin ventas en el período'), h('p', { class: 'small muted' }, 'Mercadería con stock que no se movió: plata quieta.'),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+            h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r' }, 'Valor a costo'))),
+            h('tbody', null, still.slice(0, 20).map(x => h('tr', null, h('td', null, x.article.name), h('td', { class: 'r num' }, qtyTxt(x.qty)), h('td', { class: 'r' }, money(x.value)))))))] : null));
   }
 
   function reportVentas(back) {

@@ -95,7 +95,7 @@
     if (to === 'terminado') {
       const t = totals(n);
       if (t.total <= 0) return { ok: false, error: 'Cargá la mano de obra o los materiales antes de terminar.' };
-      const lines = [...n.labor.map(l => ({ desc: l.desc, qty: 1, price: l.amount })),
+      const lines = [...n.labor.map(l => ({ desc: l.desc, qty: 1, price: l.amount, labor: true })),
         ...n.parts.filter(p => p.used).map(p => ({ desc: p.desc, qty: p.qty, price: p.price, articleId: p.articleId, cost: p.cost, decimal: true, fromOrder: true }))];
       const r = R.createRemito(s, { date: d, clientId: o.clientId, lines, notes: o.number + (o.equipment ? ' · ' + o.equipment : ''), aliasAccountId });
       if (!r.ok) return r;

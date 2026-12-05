@@ -49,3 +49,47 @@ test('aviso de compra fuera de lo habitual: medido o con límite', () => {
   s = P.setAlertLimit(s, b, '50.000').state;
   assert.equal(P.unusualPurchases(s, '2026-11-29').find(x => x.clientId === b).reason, 'limite');
 });
+
+test('rentabilidad bruta: usa el costo del día de la venta, agrupa y separa lo no medido', () => {
+  const C = require('../src/logic/core.js');
+  const K = require('../src/logic/clients.js');
+  const R = require('../src/logic/remitos.js');
+  const S = require('../src/logic/stock.js');
+  const P = require('../src/logic/reportes.js');
+  let s = C.emptyState('2026-12-01');
+  s = { ...s, business: { ...s.business, fiscal: 'monotributo' } };
+  const rb = S.addRubro(s, 'Remeras'); s = rb.state;
+  const a = S.addArticle(s, { name: 'Remera', rubroId: rb.rubro.id, cost: 10000, markup: 80, initialQty: 10 }); s = a.state;
+  const b = S.addArticle(s, { name: 'Buzo', priceMode: 'precio', price: 30000, initialQty: 5 }); s = b.state; // sin costo
+  s = K.addClient(s, { name: 'Ana Inventada' }).state;
+  let r = R.createRemito(s, { date: '2026-12-02', clientId: s.clients[0].id, lines: [S.lineFromArticle(s.articles[0], 2), S.lineFromArticle(s.articles[1], 1)] }); s = S.applyRemito(r.state, r.remito);
+  // El costo cambia después: la venta vieja no cambia
+  s = S.updateArticle(s, a.article.id, { cost: 12000 }).state;
+  r = R.createRemito(s, { date: '2026-12-03', clientId: s.clients[0].id, total: '5.000' }); s = r.state; // sin detalle
+  const g = P.grossProfit(s, '2026-12-01', '2026-12-31');
+  assert.deepStrictEqual([g.revenue, g.cost, g.gain, g.margin], [36000, 20000, 16000, 44.4]);
+  assert.strictEqual(g.unmeasured, 35000);
+  assert.strictEqual(g.coverage, 51);
+  assert.strictEqual(g.byRubro[0].name, 'Remeras');
+  assert.strictEqual(g.bySupplier[0].name, 'Sin proveedor');
+  const still = P.stillArticles(s, '2026-12-03', '2026-12-31', S.stockMap(s));
+  assert.strictEqual(still.length, 2);
+});
+
+test('rentabilidad bruta: la mano de obra de una orden cuenta como ganancia completa', () => {
+  const C = require('../src/logic/core.js');
+  const K = require('../src/logic/clients.js');
+  const S = require('../src/logic/stock.js');
+  const TR = require('../src/logic/trabajos.js');
+  const P = require('../src/logic/reportes.js');
+  let s = C.emptyState('2026-12-01');
+  s = { ...s, business: { ...s.business, fiscal: 'monotributo' } };
+  s = S.addArticle(s, { name: 'Válvula', type: 'material', cost: 4000, priceMode: 'precio', price: 6000, initialQty: 3 }).state;
+  s = K.addClient(s, { name: 'Beto Inventado' }).state;
+  let o = TR.createOrder(s, { clientId: s.clients[0].id, date: '2026-12-02', equipment: 'Calefón' }); s = o.state;
+  s = TR.setLabor(s, o.order.id, [{ desc: 'Cambio de válvula', amount: '20.000' }]).state;
+  s = TR.addPart(s, o.order.id, { articleId: s.articles[0].id, qty: 1 }).state;
+  for (let i = 0; i < 3; i++) s = TR.advance(s, o.order.id, { date: '2026-12-03' }).state;
+  const g = P.grossProfit(s, '2026-12-01', '2026-12-31');
+  assert.deepStrictEqual([g.revenue, g.cost, g.gain, g.labor, g.unmeasured, g.coverage], [26000, 4000, 22000, 20000, 0, 100]);
+});

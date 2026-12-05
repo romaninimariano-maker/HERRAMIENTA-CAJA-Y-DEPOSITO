@@ -78,5 +78,62 @@
     return { ok: true, state: { ...state, clients: state.clients.map(c => c.id === clientId ? { ...c, alertLimit: v } : c) } };
   }
 
-  return { previousRange, sales, clientRanking, unusualPurchases, setAlertLimit };
+  /*
+   * Rentabilidad bruta: lo vendido menos lo que costó lo vendido (costo de la mercadería vendida).
+   * Usa el costo guardado en cada renglón del remito el día de la venta. Si el negocio discrimina IVA,
+   * se toma el importe sin IVA. Lo vendido sin costo conocido (remitos sin detalle, líneas libres o
+   * artículos sin costo) se informa aparte, para saber qué parte de las ventas está medida.
+   */
+  function grossProfit(state, from, to) {
+    const rems = state.remitos.filter(r => r.status === 'vigente' && r.date >= from && r.date <= to);
+    const arts = new Map((state.articles || []).map(a => [a.id, a]));
+    const rub = new Map((state.rubros || []).map(r => [r.id, r.name]));
+    const sup = new Map((state.suppliers || []).map(p => [p.id, p.name]));
+    const groups = { article: new Map(), rubro: new Map(), supplier: new Map(), client: new Map() };
+    const add = (g, key, name, rev, cost, qty) => { const x = groups[g].get(key) || { key, name, revenue: 0, cost: 0, qty: 0 }; x.revenue = r2(x.revenue + rev); x.cost = r2(x.cost + cost); x.qty = r2(x.qty + qty); groups[g].set(key, x); };
+    let revenue = 0, cost = 0, unmeasured = 0, total = 0, labor = 0;
+    for (const r of rems) {
+      const f = r.total ? (r.neto != null ? r.neto : r.total) / r.total : 1;
+      total += r.neto != null ? r.neto : r.total;
+      const items = r.items || [];
+      const itemsSum = items.reduce((t, it) => t + it.qty * it.price, 0);
+      if (!items.length) { unmeasured += r.total * f; continue; }
+      // Si el total del remito no coincide con la suma de renglones (descuento), se prorratea.
+      const k = itemsSum ? r.total / itemsSum : 1;
+      for (const it of items) {
+        const rev = r2(it.qty * it.price * k * f);
+        const c = state.clients.find(x => x.id === r.clientId);
+        if (it.labor) {
+          revenue += rev; labor += rev;
+          add('client', r.clientId, c ? c.name : r.clientName || '—', rev, 0, 0);
+          continue;
+        }
+        if (!it.articleId || it.cost == null) { unmeasured += rev; continue; }
+        const cst = r2(it.qty * it.cost);
+        const a = arts.get(it.articleId);
+        revenue += rev; cost += cst;
+        add('article', it.articleId, a ? a.name : it.desc, rev, cst, it.qty);
+        add('rubro', a && a.rubroId ? a.rubroId : '-', a && a.rubroId ? rub.get(a.rubroId) || '—' : 'Sin rubro', rev, cst, it.qty);
+        add('supplier', a && a.supplierId ? a.supplierId : '-', a && a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor', rev, cst, it.qty);
+        add('client', r.clientId, c ? c.name : r.clientName || '—', rev, cst, it.qty);
+      }
+    }
+    const fin = m => [...m.values()].map(x => ({ ...x, gain: r2(x.revenue - x.cost), margin: x.revenue ? Math.round((x.revenue - x.cost) / x.revenue * 1000) / 10 : null })).sort((a, b) => b.gain - a.gain);
+    revenue = r2(revenue); cost = r2(cost);
+    return {
+      revenue, cost, gain: r2(revenue - cost), margin: revenue ? Math.round((revenue - cost) / revenue * 1000) / 10 : null,
+      unmeasured: r2(unmeasured), total: r2(total), labor: r2(labor), coverage: total ? Math.round(revenue / total * 100) : null,
+      byArticle: fin(groups.article), byRubro: fin(groups.rubro), bySupplier: fin(groups.supplier), byClient: fin(groups.client),
+    };
+  }
+
+  // Artículos con stock que no se vendieron en el período (mercadería quieta).
+  function stillArticles(state, from, to, stockMap) {
+    const sold = new Set();
+    for (const r of state.remitos) if (r.status === 'vigente' && r.date >= from && r.date <= to) for (const it of r.items || []) if (it.articleId) sold.add(it.articleId);
+    return (state.articles || []).filter(a => a.active && a.type === 'producto' && (stockMap.get(a.id) || 0) > 0 && !sold.has(a.id))
+      .map(a => ({ article: a, qty: stockMap.get(a.id), value: r2((stockMap.get(a.id) || 0) * (a.cost || 0)) })).sort((x, y) => y.value - x.value);
+  }
+
+  return { previousRange, sales, clientRanking, unusualPurchases, setAlertLimit, grossProfit, stillArticles };
 });
