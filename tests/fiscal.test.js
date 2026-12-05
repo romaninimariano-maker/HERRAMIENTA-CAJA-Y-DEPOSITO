@@ -129,3 +129,26 @@ test('estado de las tablas: sigue la cadena si ya llegó la actualización; fech
   assert.equal(viejo.filas[0].vigenteDesde, '2026-08-01');
   assert.equal(F.escalaVigente('2027-03-01', base('monotributo', 'solo')).vencida, true);
 });
+
+test('Ingresos Brutos unificado por provincia: sale solo de la tabla; sin tabla, se carga a mano', () => {
+  let s = base('monotributo', 'solo');
+  const id = s.partners[0].id;
+  s = F.setSocio(s, id, { categoria: 'A', regimenIIBB: 'unificado', provincia: 'BA' }).state;
+  const p = () => s.partners[0];
+  assert.equal(F.cuotaIIBB(p(), '2026-12-01', s), 10010, 'venta de bienes en Buenos Aires');
+  assert.equal(F.pagoMensualMonotributo(p(), '2026-12-01', s), 49527.18 + 10010);
+  s = F.setSocio(s, id, { actividadFiscal: 'servicios', provincia: 'CABA' }).state;
+  assert.equal(F.cuotaIIBB(p(), '2026-12-01', s), 30025);
+  assert.equal(F.setSocio(s, id, { provincia: 'SF' }).ok, false, 'Santa Fe no tiene unificado');
+  s = F.setSocio(s, id, { provincia: 'MZA' }).state;
+  assert.equal(F.hasIibbTable('MZA', s), false);
+  assert.equal(F.cuotaIIBB(p(), '2026-12-01', s), null);
+  s = F.setSocio(s, id, { cuotaIIBBMensual: '15.000' }).state;
+  assert.equal(F.cuotaIIBB(p(), '2026-12-01', s), 15000);
+  // Llega la tabla de Mendoza por actualización: se usa sola desde su fecha
+  const filas = 'ABCDEFGHIJK'.split('').map((c, i) => ({ categoria: c, servicios: 10000 + i * 1000, productos: 9000 + i * 1000 }));
+  const r = F.applyTablesUpdate(s, { vigenteDesde: '2027-02-01', fuente: 'ATM Mendoza', iibb: [{ provincia: 'MZA', filas }] });
+  assert.ok(r.ok, r.error);
+  assert.equal(F.cuotaIIBB(r.state.partners[0], '2027-03-01', r.state), 10000);
+  assert.match(F.validateUpdate({ vigenteDesde: '2027-02-01', fuente: 'x', iibb: [{ provincia: 'XX', filas }] }), /desconocida/);
+});

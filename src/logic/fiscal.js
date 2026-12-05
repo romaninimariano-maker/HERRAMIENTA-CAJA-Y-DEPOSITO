@@ -50,8 +50,28 @@
    * Cadelo lo valida y lo agrega con su fecha de corte: lo anterior sigue calculando con
    * los valores viejos y lo posterior con los nuevos. Misma estructura que Rentabilidad Real.
    */
-  const DEFAULT_TABLES = { version: '2026-11-24', fuente: ESCALA_FUENTE, monotributo: ESCALA, autonomos: AUTONOMOS };
-  function tablesOf(state) { return (state && state.fiscalTables) || DEFAULT_TABLES; }
+  // Jurisdicciones. "unificado": adherida al Monotributo Unificado (se paga junto con la cuota de ARCA).
+  const PROVINCIAS = [
+    ['BA', 'Buenos Aires', true], ['CABA', 'CABA', true], ['CAT', 'Catamarca', true], ['CHA', 'Chaco', true], ['CHU', 'Chubut', false],
+    ['COR', 'Córdoba', true], ['CRR', 'Corrientes', false], ['ER', 'Entre Ríos', true], ['FOR', 'Formosa', false], ['JUJ', 'Jujuy', true],
+    ['LP', 'La Pampa', false], ['LR', 'La Rioja', false], ['MZA', 'Mendoza', true], ['MIS', 'Misiones', false], ['NQN', 'Neuquén', true],
+    ['RN', 'Río Negro', true], ['SAL', 'Salta', true], ['SJ', 'San Juan', true], ['SL', 'San Luis', false], ['SC', 'Santa Cruz', true],
+    ['SF', 'Santa Fe', false], ['SE', 'Santiago del Estero', false], ['TDF', 'Tierra del Fuego', true], ['TUC', 'Tucumán', false],
+  ].map(([codigo, nombre, unificado]) => ({ codigo, nombre, unificado }));
+
+  // Ingresos Brutos del régimen simplificado, importe mensual por categoría (servicios / venta de bienes).
+  // Relevado el 05/12/2026 de fuentes secundarias que coinciden entre sí — A VERIFICAR en cada organismo.
+  // Buenos Aires: tabla de ARBA desde agosto 2026. CABA: Resolución AGIP 285/2026 (igual importe para servicios y bienes).
+  // Otras provincias: todavía sin tabla confiable; el monto se carga a mano hasta que llegue por actualización.
+  const IIBB_FUENTE = 'ARBA y AGIP (Res. 285/2026), relevado el 05/12/2026, a verificar';
+  const iibbRows = (prov, filas) => filas.map(([categoria, servicios, productos]) => ({ provincia: prov, categoria, servicios, productos: productos == null ? servicios : productos, vigenteDesde: '2026-08-01', vigenteHasta: '2027-01-31' }));
+  const IIBB_SIMPLIFICADO = [
+    ...iibbRows('BA', [['A', 11505, 10010], ['B', 18720, 16275], ['C', 29260, 25450], ['D', 40685, 35380], ['E', 53850, 46820], ['F', 76250, 66300], ['G', 103490, 90000], ['H', 179010, 155660], ['I', 229420, 199505], ['J', 302140, 262730], ['K', 420750, 365870]]),
+    ...iibbRows('CABA', [['A', 30025], ['B', 43990], ['C', 61675], ['D', 76570], ['E', 90070], ['F', 112880], ['G', 134990], ['H', 204810], ['I', 229250], ['J', 262530], ['K', 316525]]),
+  ];
+
+  const DEFAULT_TABLES = { version: '2026-11-24', fuente: ESCALA_FUENTE, monotributo: ESCALA, autonomos: AUTONOMOS, iibb: IIBB_SIMPLIFICADO, iibbFuente: IIBB_FUENTE };
+  function tablesOf(state) { const t = state && state.fiscalTables; return t ? { ...DEFAULT_TABLES, ...t, iibb: t.iibb || DEFAULT_TABLES.iibb, iibbFuente: t.iibbFuente || DEFAULT_TABLES.iibbFuente } : DEFAULT_TABLES; }
 
   const isIso = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
   function dayBefore(iso) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return C.isoDate(d); }
@@ -61,7 +81,7 @@
     if (!u || typeof u !== 'object') return 'El paquete está vacío.';
     if (!isIso(u.vigenteDesde)) return 'Falta la fecha desde la que rige.';
     if (!u.fuente) return 'Falta la fuente de los valores.';
-    if (!u.monotributo && !u.autonomos) return 'El paquete no trae valores.';
+    if (!u.monotributo && !u.autonomos && !u.iibb) return 'El paquete no trae valores.';
     if (u.monotributo) {
       const cats = u.monotributo.map(r => r.categoria);
       if (cats.join('') !== 'ABCDEFGHIJK') return 'La escala de monotributo tiene que traer las categorías A a K en orden.';
@@ -69,6 +89,11 @@
       for (let i = 1; i < u.monotributo.length; i++) if (u.monotributo[i].tope12m <= u.monotributo[i - 1].tope12m) return 'Los topes tienen que ir de menor a mayor.';
     }
     if (u.autonomos) for (const r of u.autonomos) if (!r.categoria || !(typeof r.mensual === 'number' && r.mensual > 0)) return 'Valor inválido en autónomos.';
+    if (u.iibb) for (const t of u.iibb) {
+      if (!PROVINCIAS.some(p => p.codigo === t.provincia)) return 'Provincia desconocida en Ingresos Brutos: ' + t.provincia + '.';
+      if ((t.filas || []).map(r => r.categoria).join('') !== 'ABCDEFGHIJK') return 'Ingresos Brutos de ' + t.provincia + ': tienen que venir las categorías A a K en orden.';
+      for (const r of t.filas) if (!(typeof r.servicios === 'number' && r.servicios >= 0) || !(typeof (r.productos == null ? r.servicios : r.productos) === 'number')) return 'Valor inválido en Ingresos Brutos de ' + t.provincia + ', categoría ' + r.categoria + '.';
+    }
     return null;
   }
 
@@ -86,7 +111,13 @@
       version: u.version || u.vigenteDesde, fuente: u.fuente,
       monotributo: u.monotributo ? mergeRows(cur.monotributo, u.monotributo, u.vigenteDesde) : cur.monotributo,
       autonomos: u.autonomos ? mergeRows(cur.autonomos, u.autonomos, u.vigenteDesde) : cur.autonomos,
+      iibb: cur.iibb || [], iibbFuente: u.iibb ? u.fuente : cur.iibbFuente,
     };
+    for (const t of u.iibb || []) {
+      const otras = next.iibb.filter(r => r.provincia !== t.provincia);
+      const deEsta = next.iibb.filter(r => r.provincia === t.provincia);
+      next.iibb = [...otras, ...mergeRows(deEsta, t.filas.map(r => ({ provincia: t.provincia, categoria: r.categoria, servicios: r.servicios, productos: r.productos == null ? r.servicios : r.productos })), u.vigenteDesde)];
+    }
     return { ok: true, state: { ...state, fiscalTables: next, log: [...(state.log || []), { at: now, what: 'Valores fiscales actualizados: rigen desde ' + u.vigenteDesde + ' (' + u.fuente + ')' }] } };
   }
 
@@ -138,9 +169,38 @@
     return socio.actividadFiscal === 'servicios' ? c.cuotaServicios : c.cuotaProductos;
   }
 
+  // Ingresos Brutos simplificado de la tabla de la provincia, o null si no hay tabla para esa fecha.
+  function iibbTabla(socio, fecha, state) {
+    if (!socio || !socio.provincia || !socio.categoria) return null;
+    const rows = (tablesOf(state).iibb || []).filter(r => r.provincia === socio.provincia && r.categoria === socio.categoria);
+    if (!rows.length) return null;
+    let r = rows.find(x => x.vigenteDesde <= fecha && (x.vigenteHasta === null || x.vigenteHasta >= fecha));
+    if (!r) {
+      const prim = rows.reduce((m, x) => (!m || x.vigenteDesde < m.vigenteDesde ? x : m), null);
+      r = fecha < prim.vigenteDesde ? prim : rows.reduce((m, x) => (!m || x.vigenteHasta > m.vigenteHasta ? x : m), null);
+    }
+    return socio.actividadFiscal === 'servicios' ? r.servicios : r.productos;
+  }
+  function hasIibbTable(provincia, state) { return (tablesOf(state).iibb || []).some(r => r.provincia === provincia); }
+
+  // Ingresos Brutos mensual fijo del socio: de la tabla si existe; si no, lo que cargó a mano.
+  function cuotaIIBB(socio, fecha, state) {
+    if (!socio || !['unificado', 'fijo'].includes(socio.regimenIIBB)) return null;
+    const t = iibbTabla(socio, fecha, state);
+    return t != null ? t : (socio.cuotaIIBBMensual == null ? null : socio.cuotaIIBBMensual);
+  }
+
+  // Lo que se paga por mes de monotributo: cuota nacional + Ingresos Brutos si está unificado (se paga junto, en ARCA).
+  function pagoMensualMonotributo(socio, fecha, state) {
+    const c = cuotaMonotributo(socio, fecha, state);
+    if (c == null) return null;
+    if (socio.regimenIIBB === 'unificado') { const ib = cuotaIIBB(socio, fecha, state); return ib == null ? null : C.round2(c + ib); }
+    return c;
+  }
+
   /* ---------- Socios ---------- */
   function blankSocio(name) {
-    return { id: C.uid('soc'), name: C.cleanName(name), participacion: null, categoria: null, actividadFiscal: 'productos', regimenIIBB: 'local', alicuotaIIBB: null, cuotaIIBBMensual: null, facturacionPrevia: [] };
+    return { id: C.uid('soc'), name: C.cleanName(name), participacion: null, categoria: null, actividadFiscal: 'productos', regimenIIBB: 'local', provincia: null, alicuotaIIBB: null, cuotaIIBBMensual: null, facturacionPrevia: [] };
   }
 
   function normalizeSocio(p) { return { ...blankSocio(p.name), ...p }; }
@@ -153,6 +213,12 @@
     if ('categoria' in patch) { if (patch.categoria && !ESCALA.some(e => e.categoria === patch.categoria)) return { ok: false, error: 'Categoría desconocida.' }; n.categoria = patch.categoria || null; }
     if (patch.actividadFiscal) n.actividadFiscal = patch.actividadFiscal === 'servicios' ? 'servicios' : 'productos';
     if (patch.regimenIIBB) { if (!IIBB[patch.regimenIIBB]) return { ok: false, error: 'Régimen de Ingresos Brutos desconocido.' }; n.regimenIIBB = patch.regimenIIBB; }
+    if ('provincia' in patch) {
+      const pr = PROVINCIAS.find(x => x.codigo === patch.provincia);
+      if (patch.provincia && !pr) return { ok: false, error: 'Provincia desconocida.' };
+      if (pr && n.regimenIIBB === 'unificado' && !pr.unificado) return { ok: false, error: pr.nombre + ' no tiene Monotributo Unificado: elegí «Cuota fija» o «Porcentaje».' };
+      n.provincia = patch.provincia || null;
+    }
     if ('alicuotaIIBB' in patch) {
       if (patch.alicuotaIIBB === '' || patch.alicuotaIIBB == null) n.alicuotaIIBB = null;
       else { const v = Number(String(patch.alicuotaIIBB).replace('%', '').replace(',', '.')); if (!Number.isFinite(v) || v < 0 || v > 20) return { ok: false, error: 'El porcentaje de Ingresos Brutos tiene que estar entre 0 y 20.' }; n.alicuotaIIBB = v / 100; }
@@ -253,6 +319,6 @@
     return ['Monotributo', 'IVA', 'Ingresos Brutos', 'Ganancias', 'Autónomos', 'Impuesto al cheque'];
   }
 
-  return { REGIMENES, IIBB, ESCALA, ESCALA_FUENTE, AUTONOMOS, DEFAULT_TABLES, tablesOf, validateUpdate, applyTablesUpdate, tablesStatus, regimenDe, usesIva, isMonotributo, accountsHaveOwner, escalaVigente, categoria, cuotaMonotributo,
+  return { PROVINCIAS, IIBB_FUENTE, iibbTabla, hasIibbTable, cuotaIIBB, pagoMensualMonotributo, REGIMENES, IIBB, ESCALA, ESCALA_FUENTE, AUTONOMOS, DEFAULT_TABLES, tablesOf, validateUpdate, applyTablesUpdate, tablesStatus, regimenDe, usesIva, isMonotributo, accountsHaveOwner, escalaVigente, categoria, cuotaMonotributo,
     blankSocio, normalizeSocio, setSocio, participationIssue, setAccountOwner, socioOfAccount, facturacion12m, alertasMonotributo, taxOptions };
 });
