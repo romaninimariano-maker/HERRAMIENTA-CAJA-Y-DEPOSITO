@@ -135,6 +135,31 @@
   }
   function articleMoves(state, articleId) { return moves(state).filter(m => m.articleId === articleId).sort((a, b) => b.date.localeCompare(a.date)); }
 
+  /* ---------- Ventas y devoluciones ---------- */
+  // El remito con artículos descuenta stock; anularlo lo devuelve.
+  function applyRemito(state, remito) {
+    let s = state;
+    for (const it of remito.items || []) if (it.articleId) s = addMove(s, { articleId: it.articleId, date: remito.date, qty: -it.qty, kind: 'venta', refId: remito.id, note: 'Remito ' + remito.number }).state;
+    return s;
+  }
+  function revertRemito(state, remito, date) {
+    let s = state;
+    for (const it of remito.items || []) if (it.articleId) s = addMove(s, { articleId: it.articleId, date: date || remito.date, qty: it.qty, kind: 'anulacion', refId: remito.id, note: 'Anulación remito ' + remito.number }).state;
+    return s;
+  }
+  function returnArticles(state, { date, items, note, refId }) {
+    let s = state;
+    for (const it of items || []) {
+      const q = qtyOf(it.qty);
+      if (!q || q <= 0) continue;
+      const r = addMove(s, { articleId: it.articleId, date, qty: q, kind: 'devolucion', refId, note });
+      if (r.ok) s = r.state;
+    }
+    return s;
+  }
+  // Renglón de remito armado desde un artículo (precio de venta y costo del momento).
+  function lineFromArticle(a, qty = 1) { return { desc: a.name, qty, price: a.price == null ? '' : a.price, articleId: a.id, cost: a.cost, decimal: a.unit && a.unit !== 'unidad' }; }
+
   /* ---------- Conteo de stock ---------- */
   // Se cuenta lo que hay; la diferencia se ajusta con un motivo.
   function countDiff(state, counts) {
@@ -231,6 +256,7 @@
   return {
     TYPES, MOVE_KINDS, REASONS, addRubro, renameRubro, removeRubro,
     priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search,
+    applyRemito, revertRemito, returnArticles, lineFromArticle,
     addMove, stockOf, stockMap, articleMoves, countDiff, applyCount, summary,
     IMPORT_FIELDS, detectColumns, planImport, applyImport,
   };

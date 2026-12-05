@@ -1567,7 +1567,7 @@
   const fmtDate = iso => iso ? iso.split('-').reverse().join('/') : '—';
   const statusPill = r => h('span', { class: 'pill ' + (r.status === 'anulado' ? 'pill-bad' : 'pill-ok') }, r.status === 'anulado' ? 'Anulado' : 'Vigente');
 
-  function newDraft() { return { clientId: null, date: C.isoDate(new Date()), mode: 'rapido', units: '', total: '', lines: [{ desc: '', qty: '', price: '' }], notes: '' }; }
+  function newDraft() { const st = C.has(state, 'stock') && (state.articles || []).length; return { clientId: null, date: C.isoDate(new Date()), mode: st ? 'detalle' : 'rapido', units: '', total: '', lines: st ? [] : [{ desc: '', qty: '', price: '' }], notes: '' }; }
 
   function viewRemitos() {
     const m = remitoUI.mode;
@@ -1650,14 +1650,19 @@
     const submit = () => {
       const r = R.createRemito(state, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-      flash = null; draft = null; state = K.touchRecent(r.state, d.clientId); state = { ...state, ui: { ...state.ui, lastAlias: d.aliasAcc || null } }; save();
+      flash = null; draft = null; state = K.touchRecent(r.state, d.clientId); state = { ...state, ui: { ...state.ui, lastAlias: d.aliasAcc || null } };
+      if (C.has(state, 'stock')) state = S.applyRemito(state, r.remito);
+      save();
       remitoUI = { mode: 'detalle', id: r.remito.id, justCreated: true }; render(); scrollTop(); toast('Remito ' + r.remito.number + ' generado');
     };
+    const addArt = a => { const ex = d.lines.find(x => x.articleId === a.id); if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { d.lines = d.lines.filter(x => x.articleId || C.cleanName(x.desc) || x.qty || x.price); const ln = S.lineFromArticle(a, 1); d.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', '') }); } render(); focusLater('rem-scan'); };
     const lineRow = (l, i) => h('tr', null,
+      l.articleId ? h('td', null, h('strong', null, l.desc), (() => { const a = articleById(l.articleId); const q = a ? S.stockOf(state, a.id) : 0; const want = Number(String(l.qty).replace(',', '.')) || 0;
+        return h('div', { class: 'small ' + (want > q ? 'neg' : 'muted') }, (a ? a.code + ' · ' : '') + 'Stock: ' + qtyTxt(q) + (want > q ? ' (no alcanza: queda en negativo)' : '')); })()) :
       h('td', null, h('input', { id: 'ln-desc-' + i, type: 'text', value: l.desc, placeholder: 'Descripción', 'aria-label': 'Descripción línea ' + (i + 1), oninput: e => { l.desc = e.target.value; } })),
       h('td', { style: 'width:90px' }, h('input', { id: 'ln-qty-' + i, type: 'text', inputmode: 'numeric', value: l.qty, placeholder: 'Cant.', class: 'money', 'aria-label': 'Cantidad línea ' + (i + 1), onchange: e => { l.qty = e.target.value; render(); } })),
       h('td', { style: 'width:140px' }, h('input', { id: 'ln-price-' + i, type: 'text', inputmode: 'decimal', value: l.price, placeholder: 'Precio', class: 'money', 'aria-label': 'Precio línea ' + (i + 1), onchange: e => { l.price = e.target.value; render(); } })),
-      h('td', { class: 'r', style: 'width:44px' }, d.lines.length > 1 ? h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar línea', onclick: () => { d.lines.splice(i, 1); render(); } }, '×') : null));
+      h('td', { class: 'r', style: 'width:44px' }, d.lines.length > 1 || l.articleId ? h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar línea', onclick: () => { d.lines.splice(i, 1); render(); } }, '×') : null));
     return h('div', { class: 'page' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { remitoUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a remitos')),
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Generar remito'), h('h1', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)))),
@@ -1665,7 +1670,7 @@
       h('section', { class: 'card' }, h('h3', null, 'Cliente'),
         cli ? h('div', { class: 'row between' }, h('div', null, h('strong', null, cli.name), h('div', { class: 'muted small' }, [cli.codes.join(' · '), cli.locality, cli.phone].filter(Boolean).join(' · ') || 'Sin datos de entrega')),
                 h('button', { type: 'button', onclick: () => { d.clientId = null; render(); focusLater('rem-client'); } }, 'Cambiar'))
-            : clientPicker({ id: 'rem-client', placeholder: 'Escribí el nombre del cliente', onPick: c => { d.clientId = c.id; render(); focusLater(d.mode === 'rapido' ? 'rem-total' : 'ln-desc-0'); } })),
+            : clientPicker({ id: 'rem-client', placeholder: 'Escribí el nombre del cliente', onPick: c => { d.clientId = c.id; render(); focusLater(d.mode === 'rapido' ? 'rem-total' : C.has(state, 'stock') ? 'rem-scan' : 'ln-desc-0'); } })),
       h('section', { class: 'card' }, h('h3', null, 'Remito'),
         h('label', { class: 'field', for: 'rem-date', style: 'max-width:220px' }, 'Fecha', h('input', { id: 'rem-date', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })),
         h('div', { class: 'row', role: 'group', 'aria-label': 'Forma de carga' },
@@ -1676,7 +1681,8 @@
               h('label', { class: 'field', for: 'rem-units' }, 'Unidades', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'rem-units', type: 'text', inputmode: 'numeric', class: 'money', value: d.units, oninput: e => { d.units = e.target.value.replace(/\D/g, ''); } })),
               h('label', { class: 'field', for: 'rem-total' }, 'Importe total', h('span', { class: 'hint' }, 'Lo que paga el cliente'), h('input', { id: 'rem-total', type: 'text', inputmode: 'decimal', class: 'money', value: d.total, placeholder: '$ 0', oninput: e => { d.total = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } } })))
           : h('div', { class: 'stack' },
-              h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', null, ''))), h('tbody', null, d.lines.map(lineRow)))),
+              C.has(state, 'stock') ? scanBox({ id: 'rem-scan', placeholder: 'Escaneá o buscá el artículo (cada pasada suma 1)', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
+              d.lines.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', null, ''))), h('tbody', null, d.lines.map(lineRow)))) : h('p', { class: 'muted small' }, 'Escaneá o buscá los artículos. También podés agregar una línea libre (por ejemplo, un servicio o una bolsa).'),
               h('div', { class: 'row between' }, h('button', { type: 'button', onclick: () => { d.lines.push({ desc: '', qty: '', price: '' }); render(); focusLater('ln-desc-' + (d.lines.length - 1)); } }, '+ Agregar línea'),
                 h('span', null, lt.units + ' unidades · ', h('strong', null, C.formatMoney(lt.total))))),
         (() => { const withAlias = state.accounts.filter(a => a.alias);
@@ -1701,7 +1707,7 @@
       const go = () => {
         const res = R.annulRemito(state, r.id, { date: st.date, reason: st.reason });
         if (!res.ok) { flash = { kind: 'error', text: res.error }; render(); return; }
-        flash = null; remitoUI = { mode: 'detalle', id: r.id }; set(res.state); toast('Remito anulado');
+        flash = null; remitoUI = { mode: 'detalle', id: r.id }; set(C.has(state, 'stock') ? S.revertRemito(res.state, r, st.date) : res.state); toast((r.items || []).some(x => x.articleId) ? 'Remito anulado: la mercadería volvió al stock' : 'Remito anulado');
       };
       return h('div', { class: 'confirm' }, h('strong', null, 'Anular el remito ' + r.number),
         h('span', { class: 'small' }, 'Impacta en todo: deja de contar en ventas y deudas, y no sale del depósito. Si ya tenía pagos, esa plata queda a favor del cliente. Queda registrado cuándo y por qué.'),
@@ -2343,6 +2349,9 @@
         !u ? h('button', { type: 'button', id: 'cli-devol', onclick: () => { clientUI = { ...clientUI, ret: { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } }; render(); } }, 'Registrar devolución') : null),
       u ? h('div', { class: 'card flat', style: 'background:var(--surface-2)' }, h('strong', null, 'Devolución de mercadería'),
         h('p', { class: 'small muted' }, policy === 'saldo' ? 'Tu negocio no devuelve dinero: el importe queda como saldo a favor para la próxima compra.' : policy === 'dinero' ? 'Tu negocio devuelve el dinero.' : 'Elegí si queda a favor o se devuelve la plata.'),
+        C.has(state, 'stock') && (state.articles || []).length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { class: 'small', style: 'font-weight:600' }, '¿Qué devolvió? (vuelve al stock)'),
+          scanBox({ id: 'ret-scan', placeholder: 'Escaneá o buscá el artículo', type: 'producto', onArticle: a => { u.items = u.items || []; const ex = u.items.find(x => x.articleId === a.id); if (ex) ex.qty++; else u.items.push({ articleId: a.id, qty: 1 }); u.amount = C.formatMoney(u.items.reduce((t, x) => t + x.qty * ((articleById(x.articleId) || {}).price || 0), 0)).replace('$ ', ''); render(); focusLater('ret-scan'); } }),
+          (u.items || []).length ? h('div', { class: 'chips' }, u.items.map((x, i) => h('span', { class: 'chip' }, x.qty + ' × ' + ((articleById(x.articleId) || {}).name || ''), h('button', { type: 'button', 'aria-label': 'Quitar', onclick: () => { u.items.splice(i, 1); render(); } }, '×')))) : null) : null,
         h('div', { class: 'grid2' },
           h('label', { class: 'field', for: 'ret-amount' }, 'Importe de lo devuelto', h('input', { id: 'ret-amount', type: 'text', inputmode: 'decimal', class: 'money', value: u.amount, oninput: e => { u.amount = e.target.value; } })),
           h('label', { class: 'field', for: 'ret-reason' }, 'Motivo', h('input', { id: 'ret-reason', type: 'text', value: u.reason, placeholder: 'Talle, color, falla…', oninput: e => { u.reason = e.target.value; } }))),
@@ -2351,7 +2360,7 @@
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ret-save', onclick: () => {
           const r = X.registerReturn(state, { date: u.date, clientId: c.id, amount: u.amount, reason: u.reason, refund: u.refund, accountId: u.accountId });
           if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-          flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state); toast(u.refund ? 'Devolución registrada' : 'Saldo a favor registrado');
+          flash = null; clientUI = { mode: 'ficha', id: c.id }; set((u.items || []).length ? S.returnArticles(r.state, { date: u.date, items: u.items, note: 'Devolución de ' + c.name }) : r.state); toast((u.refund ? 'Devolución registrada' : 'Saldo a favor registrado') + ((u.items || []).length ? '. Volvió al stock.' : ''));
         } }, 'Registrar'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; render(); } }, 'Cancelar'))) : null);
   }
 

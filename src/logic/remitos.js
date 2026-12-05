@@ -167,9 +167,12 @@
       const price = C.parseMoney(l.price);
       if (!desc && !l.qty && (l.price == null || l.price === '')) continue;
       if (!desc) return { ok: false, error: 'Falta la descripción en una línea del detalle.' };
-      if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) return { ok: false, error: 'La cantidad de «' + desc + '» tiene que ser un número entero.' };
+      if (!Number.isFinite(qty) || qty <= 0 || (!l.decimal && !Number.isInteger(qty))) return { ok: false, error: 'La cantidad de «' + desc + '» tiene que ser un número entero.' };
       if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
-      out.push({ desc, qty, price });
+      const it = { desc, qty, price };
+      // Renglón del stock: queda unido al artículo, con su costo de ese día (para la rentabilidad bruta).
+      if (l.articleId) { it.articleId = l.articleId; it.cost = l.cost == null || l.cost === '' ? null : Number(l.cost); }
+      out.push(it);
     }
     return { ok: true, lines: out };
   }

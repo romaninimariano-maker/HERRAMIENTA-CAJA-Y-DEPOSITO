@@ -79,3 +79,23 @@ test('importar artículos: crea rubros y proveedores, actualiza por código', ()
   assert.strictEqual(s.articles.length, 2);
   assert.strictEqual(s.articles[0].price, 19000);
 });
+
+test('remito con artículos: descuenta stock con el costo del día; anular lo devuelve; devolución suma', () => {
+  const R = require('../src/logic/remitos.js');
+  const K = require('../src/logic/clients.js');
+  let s = base();
+  const a = S.addArticle(s, { name: 'Remera', cost: 10000, markup: 80, initialQty: 10 }); s = a.state;
+  s = K.addClient(s, { name: 'Ana Inventada' }).state;
+  const line = S.lineFromArticle(s.articles[0], 3);
+  const r = R.createRemito(s, { date: '2026-12-02', clientId: s.clients[0].id, lines: [line, { desc: 'Bolsa', qty: 1, price: 500 }] });
+  assert.ok(r.ok, r.error);
+  assert.strictEqual(r.remito.total, 54500);
+  assert.strictEqual(r.remito.items[0].cost, 10000);
+  assert.strictEqual(r.remito.items[1].articleId, undefined);
+  s = S.applyRemito(r.state, r.remito);
+  assert.strictEqual(S.stockOf(s, a.article.id), 7);
+  s = S.revertRemito(s, r.remito, '2026-12-03');
+  assert.strictEqual(S.stockOf(s, a.article.id), 10);
+  s = S.returnArticles(s, { date: '2026-12-04', items: [{ articleId: a.article.id, qty: 1 }], note: 'Talle' });
+  assert.strictEqual(S.stockOf(s, a.article.id), 11);
+});
