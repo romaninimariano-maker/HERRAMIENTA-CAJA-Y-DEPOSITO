@@ -126,7 +126,7 @@ test('anular: motivo obligatorio, una sola vez, no antes del remito', () => {
   assert.equal(R.totals(r.state.remitos).total, 0);
 });
 
-test('filtrar y unir clientas reasigna remitos', () => {
+test('filtrar y unir clientes reasigna remitos', () => {
   let s = base();
   s = K.addClient(s, { name: 'Ana Pérez', codes: ['1'] }).state;
   s = K.addClient(s, { name: 'PEREZ ANA', codes: ['2'] }, { force: true }).state;

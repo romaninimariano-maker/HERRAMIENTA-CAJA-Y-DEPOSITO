@@ -51,7 +51,7 @@
     return { paid, due: r2(Math.max(remito.total - paid, 0)) };
   }
 
-  // Remitos con saldo de una clienta, del más viejo al más nuevo.
+  // Remitos con saldo de un cliente, del más viejo al más nuevo.
   function unpaidRemitos(state, clientId, paidMap = paidByRemito(state)) {
     return state.remitos.filter(r => r.clientId === clientId && r.status === 'vigente')
       .map(r => ({ remito: r, ...remitoBalance(state, r, paidMap) }))
@@ -72,7 +72,7 @@
     return { allocations, leftover: left };
   }
 
-  /* ---------- Cuenta corriente de la clienta ---------- */
+  /* ---------- Cuenta corriente del cliente ---------- */
   function clientAccount(state, clientId) {
     const paidMap = paidByRemito(state);
     const rems = state.remitos.filter(r => r.clientId === clientId);
@@ -104,7 +104,7 @@
   // Cobro: entra plata a una cuenta y se reparte entre remitos; puede incluir envío y dejar saldo a favor.
   function registerCobro(state, { date, clientId, accountId, amount, shipping, pending, settleDate, fee, notes, allocations }) {
     const cli = state.clients.find(c => c.id === clientId);
-    if (!cli) return { ok: false, error: 'Elegí la clienta.' };
+    if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     if (!acc(state, accountId)) return { ok: false, error: 'Elegí la cuenta donde entró la plata.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
     const total = money(amount);
@@ -141,17 +141,17 @@
   // Usar el saldo a favor para pagar remitos (no mueve plata).
   function applyCredit(state, { date, clientId }) {
     const ca = clientAccount(state, clientId);
-    if (ca.credit <= 0) return { ok: false, error: 'La clienta no tiene saldo a favor.' };
+    if (ca.credit <= 0) return { ok: false, error: 'El cliente no tiene saldo a favor.' };
     const al = autoAllocate(state, clientId, ca.credit);
     const used = r2(ca.credit - al.leftover);
-    if (used <= 0) return { ok: false, error: 'La clienta no tiene remitos pendientes.' };
+    if (used <= 0) return { ok: false, error: 'El cliente no tiene remitos pendientes.' };
     return addMovement(state, { type: 'aplicacion', date, clientId, amount: used, allocations: al.allocations, notes: 'Uso de saldo a favor' });
   }
 
   // Devolución de mercadería: genera saldo a favor (o devuelve plata si la política lo permite).
   function registerReturn(state, { date, clientId, amount, reason, remitoId, refund, accountId }) {
     const cli = state.clients.find(c => c.id === clientId);
-    if (!cli) return { ok: false, error: 'Elegí la clienta.' };
+    if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     const a = money(amount);
     if (a == null || a <= 0) return { ok: false, error: 'Poné el importe de lo que devolvió.' };
     const policy = (state.policy && state.policy.refunds) || 'saldo';

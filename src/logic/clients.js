@@ -1,5 +1,5 @@
 /*
- * Cadelo — clientas: alta, edición, búsqueda, repetidas, unión e importación.
+ * Cadelo — clientes: alta, edición, búsqueda, repetidas, unión e importación.
  * Funciones puras. Sin pantallas.
  */
 (function (root, factory) {
@@ -12,8 +12,24 @@
 
   const FIELDS = ['name', 'phone', 'email', 'address', 'locality', 'schedule', 'notes'];
 
+  // Código propio de Cadelo, correlativo (C-0001). Los códigos de sistemas externos van en "codes".
+  function formatCode(n) { return 'C-' + String(n).padStart(4, '0'); }
+  function withCode(state, client) {
+    const n = (state.clientSeq || 0) + 1;
+    return { state: { ...state, clientSeq: n }, client: { ...client, code: formatCode(n) } };
+  }
+  // A los clientes que todavía no tienen código propio (datos de antes) se les asigna uno, en orden de alta.
+  function ensureCodes(state) {
+    const missing = state.clients.filter(c => !c.code);
+    if (!missing.length) return state;
+    let seq = state.clientSeq || state.clients.reduce((m, c) => Math.max(m, c.code ? Number(c.code.slice(2)) || 0 : 0), 0);
+    const ids = new Map();
+    for (const c of missing) { seq++; ids.set(c.id, formatCode(seq)); }
+    return { ...state, clientSeq: seq, clients: state.clients.map(c => ids.has(c.id) ? { ...c, code: ids.get(c.id) } : c) };
+  }
+
   function blankClient(data, today) {
-    const c = { id: C.uid('cli'), name: '', codes: [], phone: '', email: '', address: '', locality: '', schedule: '', notes: '', createdAt: today || C.isoDate(new Date()) };
+    const c = { id: C.uid('cli'), code: null, name: '', codes: [], phone: '', email: '', address: '', locality: '', schedule: '', notes: '', createdAt: today || C.isoDate(new Date()) };
     for (const f of FIELDS) if (data && data[f] != null) c[f] = f === 'name' ? C.cleanName(data[f]) : String(data[f]).trim();
     if (data && data.codes) c.codes = uniqCodes(data.codes);
     return c;
@@ -61,7 +77,7 @@
 
   function pairKey(a, b) { return [a, b].sort().join('|'); }
 
-  // Grupos de posibles repetidas, sin las que el usuario ya marcó como distintas.
+  // Grupos de posibles repetidos, sin las que el usuario ya marcó como distintas.
   function findDuplicates(clients, notDuplicates = []) {
     const skip = new Set(notDuplicates);
     const out = [];
@@ -113,7 +129,7 @@
     return out.sort((x, y) => (x.level === y.level ? 0 : x.level === 'alta' ? -1 : 1));
   }
 
-  // Clientas parecidas a un nombre que se quiere crear.
+  // Clientes parecidas a un nombre que se quiere crear.
   function similarTo(clients, name) {
     const out = [];
     for (const c of clients) { const s = similarity(c.name, name); if (s) out.push({ client: c, ...s }); }
@@ -124,43 +140,43 @@
 
   function addClient(state, data, { force = false } = {}) {
     const name = C.cleanName(data && data.name);
-    if (!name) return { ok: false, error: 'Escribí el nombre de la clienta.' };
+    if (!name) return { ok: false, error: 'Escribí el nombre del cliente.' };
     const codes = uniqCodes((data && data.codes) || []);
     const clash = codes.find(k => state.clients.some(c => c.codes.includes(k)));
-    if (clash) return { ok: false, error: 'Ya hay una clienta con el código ' + clash + '.' };
+    if (clash) return { ok: false, error: 'Ya hay un cliente con el código ' + clash + '.' };
     if (!force) {
       const sim = similarTo(state.clients, name);
-      if (sim.length) return { ok: false, needsConfirm: true, similar: sim, error: 'Hay clientas con un nombre parecido.' };
+      if (sim.length) return { ok: false, needsConfirm: true, similar: sim, error: 'Hay clientes con un nombre parecido.' };
     }
-    const c = blankClient({ ...data, name, codes });
-    return { ok: true, state: { ...state, clients: [...state.clients, c] }, client: c };
+    const w = withCode(state, blankClient({ ...data, name, codes }));
+    return { ok: true, state: { ...w.state, clients: [...w.state.clients, w.client] }, client: w.client };
   }
 
   function updateClient(state, id, patch) {
     const cur = state.clients.find(c => c.id === id);
-    if (!cur) return { ok: false, error: 'No encontré esa clienta.' };
+    if (!cur) return { ok: false, error: 'No encontré esa cliente.' };
     const next = { ...cur };
     for (const f of FIELDS) if (patch[f] != null) next[f] = f === 'name' ? C.cleanName(patch[f]) : String(patch[f]).trim();
     if (!next.name) return { ok: false, error: 'El nombre no puede quedar vacío.' };
     if (patch.codes) {
       next.codes = uniqCodes(patch.codes);
       const clash = next.codes.find(k => state.clients.some(c => c.id !== id && c.codes.includes(k)));
-      if (clash) return { ok: false, error: 'El código ' + clash + ' ya es de otra clienta.' };
+      if (clash) return { ok: false, error: 'El código ' + clash + ' ya es de otra cliente.' };
     }
     if (next.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.email)) return { ok: false, error: 'El mail no parece válido.' };
     return { ok: true, state: { ...state, clients: state.clients.map(c => c.id === id ? next : c) } };
   }
 
   function removeClient(state, id) {
-    if (!state.clients.some(c => c.id === id)) return { ok: false, error: 'No encontré esa clienta.' };
+    if (!state.clients.some(c => c.id === id)) return { ok: false, error: 'No encontré esa cliente.' };
     return { ok: true, state: { ...state, clients: state.clients.filter(c => c.id !== id), recentClients: (state.recentClients || []).filter(x => x !== id) } };
   }
 
-  // Une dos clientas: queda "keep" con los códigos de las dos y completa lo que le falte.
+  // Une dos clientes: queda "keep" con los códigos de las dos y completa lo que le falte.
   function mergeClients(state, keepId, dropId, { name } = {}) {
     const keep = state.clients.find(c => c.id === keepId);
     const drop = state.clients.find(c => c.id === dropId);
-    if (!keep || !drop || keepId === dropId) return { ok: false, error: 'No encontré esas clientas.' };
+    if (!keep || !drop || keepId === dropId) return { ok: false, error: 'No encontré esas clientes.' };
     const merged = { ...keep, codes: uniqCodes([...keep.codes, ...drop.codes]) };
     for (const f of FIELDS) if (!merged[f] && drop[f]) merged[f] = drop[f];
     if (keep.notes && drop.notes && keep.notes !== drop.notes) merged.notes = keep.notes + ' · ' + drop.notes;
@@ -212,7 +228,7 @@
         if (qt.every(t => words.includes(t))) score += 2;
       }
       if (qDigits.length >= 3) {
-        if (c.codes.some(k => k.replace(/\D/g, '').replace(/^0+/, '').startsWith(qDigits.replace(/^0+/, '')) || k === query.trim())) score = Math.max(score, 12);
+        if ([...c.codes, c.code || ''].some(k => k && (k.replace(/\D/g, '').replace(/^0+/, '').startsWith(qDigits.replace(/^0+/, '')) || k.toLowerCase() === query.trim().toLowerCase()))) score = Math.max(score, 12);
         if (c.phone && c.phone.replace(/\D/g, '').includes(qDigits)) score = Math.max(score, 11);
       }
       if (score) {
@@ -266,6 +282,7 @@
 
   function applyClientImport(state, plan) {
     let clients = state.clients.slice();
+    let seq = state.clientSeq || 0;
     const byCode = new Map();
     clients.forEach(c => c.codes.forEach(k => byCode.set(k, c.id)));
     const byKey = new Map(clients.map(c => [sortedKey(c.name), c.id]));
@@ -279,13 +296,14 @@
           return n;
         });
       } else {
-        const c = blankClient({ name: it.name, codes: it.code ? [it.code] : [], phone: it.phone, email: it.email, address: it.address, locality: it.locality });
+        const w = withCode({ clientSeq: seq }, blankClient({ name: it.name, codes: it.code ? [it.code] : [], phone: it.phone, email: it.email, address: it.address, locality: it.locality }));
+        seq = w.state.clientSeq; const c = w.client;
         clients.push(c);
         if (it.code) byCode.set(it.code, c.id);
         byKey.set(sortedKey(c.name), c.id);
       }
     }
-    return { ok: true, state: { ...state, clients } };
+    return { ok: true, state: { ...state, clients, clientSeq: seq } };
   }
 
   function clientByCode(state, code) {
@@ -294,7 +312,7 @@
   }
 
   return {
-    FIELDS, IMPORT_FIELDS,
+    FIELDS, IMPORT_FIELDS, formatCode, ensureCodes,
     similarity, findDuplicates, similarTo, pairKey,
     addClient, updateClient, removeClient, mergeClients, markNotDuplicate, touchRecent,
     search, detectClientColumns, planClientImport, applyClientImport, clientByCode,

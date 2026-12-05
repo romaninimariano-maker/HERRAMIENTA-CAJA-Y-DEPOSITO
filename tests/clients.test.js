@@ -14,7 +14,7 @@ function withClients(names) {
   return s;
 }
 
-test('alta de clienta: nombre obligatorio, código único, aviso de parecidas', () => {
+test('alta de cliente: nombre obligatorio, código único, aviso de parecidas', () => {
   let s = withClients([['Pérez, Ana', '001']]);
   assert.equal(K.addClient(s, { name: '  ' }).ok, false);
   assert.equal(K.addClient(s, { name: 'Otra', codes: ['001'] }).ok, false);
@@ -45,7 +45,7 @@ test('buscar duplicados y recordar los "no son la misma"', () => {
   assert.equal(d.length, 1);
 });
 
-test('unir clientas: quedan los dos códigos y se completan datos', () => {
+test('unir clientes: quedan los dos códigos y se completan datos', () => {
   let s = withClients([['Pérez, Ana', '001'], ['ANA PEREZ', '077']]);
   const [a, b] = s.clients;
   s = K.updateClient(s, b.id, { phone: '11 5555-0000', email: 'ana@ejemplo.com' }).state;
@@ -100,7 +100,7 @@ const SAMPLE = [
   ['Sistema X v1', null, 'Usuario ADMIN'],
 ];
 
-test('importar clientas: detecta títulos, saltea vacías y pie', () => {
+test('importar clientes: detecta títulos, saltea vacías y pie', () => {
   const det = K.detectClientColumns(SAMPLE);
   assert.ok(det.ok);
   assert.equal(det.headerRow, 5);
@@ -127,7 +127,7 @@ test('fechas de Excel y de texto', () => {
   assert.equal(T.cellDate('hola'), null);
 });
 
-test('mismo mail o teléfono cuenta como posible repetida', () => {
+test('mismo mail o teléfono cuenta como posible repetido', () => {
   let s = withClients(['Ana Pérez', 'Anita P', 'Carla Ruiz', 'Carlita']);
   s = K.updateClient(s, s.clients[0].id, { email: 'ana@ejemplo.com' }).state;
   s = K.updateClient(s, s.clients[1].id, { email: 'ANA@ejemplo.com' }).state;
@@ -135,4 +135,21 @@ test('mismo mail o teléfono cuenta como posible repetida', () => {
   s = K.updateClient(s, s.clients[3].id, { phone: '+54 9 11 4444 5555' }).state;
   const d = K.findDuplicates(s.clients);
   assert.deepEqual(d.map(x => x.reason).sort(), ['Mismo mail', 'Mismo teléfono']);
+});
+
+test('código propio automático: correlativo, al crear, al importar y para los clientes de antes', () => {
+  let s = C.emptyState('2026-12-01');
+  s = K.addClient(s, { name: 'Ana Pérez', codes: ['0000000195'] }).state;
+  s = K.addClient(s, { name: 'Lucía Gómez' }).state;
+  assert.deepEqual(s.clients.map(c => c.code), ['C-0001', 'C-0002']);
+  assert.deepEqual(s.clients[0].codes, ['0000000195'], 'el código del sistema externo se conserva');
+  const det = K.detectClientColumns(SAMPLE);
+  s = K.applyClientImport(s, K.planClientImport(s, SAMPLE, det.headerRow, det.columns)).state;
+  assert.equal(s.clients[s.clients.length - 1].code, 'C-0005');
+  assert.equal(K.search(s.clients, 'C-0002')[0].name, 'Lucía Gómez');
+  // Datos de antes, sin código propio
+  const viejo = { ...s, clientSeq: 0, clients: s.clients.map(c => ({ ...c, code: null })) };
+  const nuevo = K.ensureCodes(viejo);
+  assert.equal(new Set(nuevo.clients.map(c => c.code)).size, nuevo.clients.length);
+  assert.equal(nuevo.clientSeq, nuevo.clients.length);
 });

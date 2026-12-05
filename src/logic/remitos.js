@@ -11,7 +11,7 @@
 })(typeof self !== 'undefined' ? self : this, function (C, T, K) {
   'use strict';
 
-  const ANNUL_REASONS = ['Cancelado por la clienta', 'Error de carga', 'Sin stock', 'La clienta no lo quiso al recibirlo'];
+  const ANNUL_REASONS = ['Cancelado por el cliente', 'Error de carga', 'Sin stock', 'El cliente no lo quiso al recibirlo'];
 
   /* ---------- Números de remito ---------- */
 
@@ -65,8 +65,8 @@
   const IMPORT_FIELDS = {
     date: { label: 'Fecha', required: true, exact: ['fecha', 'fecha remito', 'fecha comprobante', 'fecha de emision'], contains: ['fecha'] },
     number: { label: 'Número de remito', required: true, exact: ['remito', 'numero', 'nro', 'comprobante', 'numero remito', 'nro remito', 'numero de remito', 'n remito'], contains: ['remito', 'comprobante', 'numero'], exclude: ['cliente'] },
-    clientName: { label: 'Nombre de la clienta', required: true, exact: ['descripcion cliente', 'clienta', 'nombre', 'razon social', 'nombre cliente', 'denominacion'], contains: ['descripcion cliente', 'razon social', 'nombre cliente', 'clienta', 'nombre', 'denominacion'] },
-    clientCode: { label: 'Código de clienta', exact: ['cliente', 'cod cliente', 'codigo cliente', 'codigo', 'nro cliente'], contains: ['codigo cliente', 'cod cliente', 'nro cliente'] },
+    clientName: { label: 'Nombre del cliente', required: true, exact: ['descripcion cliente', 'clienta', 'nombre', 'razon social', 'nombre cliente', 'denominacion'], contains: ['descripcion cliente', 'razon social', 'nombre cliente', 'clienta', 'nombre', 'denominacion'] },
+    clientCode: { label: 'Código de cliente', exact: ['cliente', 'cod cliente', 'codigo cliente', 'codigo', 'nro cliente'], contains: ['codigo cliente', 'cod cliente', 'nro cliente'] },
     units: { label: 'Unidades', exact: ['cantidad', 'unidades', 'cant', 'articulos', 'prendas'], contains: ['cantidad', 'unidades', 'articulos'] },
     total: { label: 'Importe total', required: true, exact: ['total', 'importe', 'importe total', 'monto', 'total final'], contains: ['total', 'importe', 'monto'], exclude: ['sin imp', 'sin iva', 'neto', 'impuesto'] },
   };
@@ -89,7 +89,7 @@
       if (!number) { ignored.push({ row: r.rowNumber, reason: 'Sin número' }); continue; }
       if (!date) { ignored.push({ row: r.rowNumber, number, reason: 'Fecha que no se entiende' }); continue; }
       if (total == null || total <= 0) { ignored.push({ row: r.rowNumber, number, reason: 'Importe vacío o en cero' }); continue; }
-      if (!clientName && !clientCode) { ignored.push({ row: r.rowNumber, number, reason: 'Sin clienta' }); continue; }
+      if (!clientName && !clientCode) { ignored.push({ row: r.rowNumber, number, reason: 'Sin cliente' }); continue; }
       const key = C.normalizeText(number);
       if (seenInFile.has(key)) { ignored.push({ row: r.rowNumber, number, reason: 'Repetido dentro del archivo' }); continue; }
       seenInFile.add(key);
@@ -176,7 +176,7 @@
 
   function createRemito(state, { date, clientId, units, total, lines, notes, today = C.isoDate(new Date()) }) {
     const cli = state.clients.find(c => c.id === clientId);
-    if (!cli) return { ok: false, error: 'Elegí la clienta.' };
+    if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
     const cl = cleanLines(lines);
     if (!cl.ok) return cl;
@@ -237,7 +237,7 @@
     return { count: remitos.length, vigentes: v.length, units: v.reduce((s, r) => s + (r.units || 0), 0), total: C.round2(v.reduce((s, r) => s + r.total, 0)) };
   }
 
-  // Si se unen dos clientas, sus remitos pasan a la que queda.
+  // Si se unen dos clientes, sus remitos pasan a la que queda.
   function reassignClient(state, fromId, toId) {
     const to = state.clients.find(c => c.id === toId);
     if (!to) return state;

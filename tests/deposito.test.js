@@ -29,7 +29,7 @@ function ready(s, id, patch = {}) {
   return r.state;
 }
 
-test('armar envío: misma clienta, sin remitos repetidos ni anulados', () => {
+test('armar envío: misma cliente, sin remitos repetidos ni anulados', () => {
   const { s, ana, r1, r2, r3 } = setup();
   assert.equal(D.createShipment(s, { clientId: ana, remitoIds: [r1, r3] }).ok, false);
   const r = D.createShipment(s, { clientId: ana, remitoIds: [r1, r2] });

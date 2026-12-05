@@ -37,7 +37,7 @@
     if (!remitoIds || !remitoIds.length) return { ok: false, error: 'Elegí al menos un remito.' };
     const rems = remitoIds.map(id => state.remitos.find(r => r.id === id));
     if (rems.some(r => !r)) return { ok: false, error: 'No encontré alguno de los remitos.' };
-    if (rems.some(r => r.clientId !== clientId)) return { ok: false, error: 'Todos los remitos del envío tienen que ser de la misma clienta.' };
+    if (rems.some(r => r.clientId !== clientId)) return { ok: false, error: 'Todos los remitos del envío tienen que ser de la misma cliente.' };
     if (rems.some(r => r.status !== 'vigente')) return { ok: false, error: 'Hay un remito anulado: no puede salir.' };
     const busy = rems.find(r => activeShipmentOf(state, r.id));
     if (busy) return { ok: false, error: 'El remito ' + busy.number + ' ya está en otro envío.' };
@@ -60,7 +60,7 @@
     if (patch.courierCost != null && patch.courierCost !== '') { const a = C.parseMoney(patch.courierCost); if (a == null || a < 0) return { ok: false, error: 'El costo del envío no se entiende.' }; next.courierCost = a; }
     if (patch.remitoIds) {
       const rems = patch.remitoIds.map(rid => state.remitos.find(r => r.id === rid));
-      if (!rems.length || rems.some(r => !r || r.clientId !== sh.clientId)) return { ok: false, error: 'Los remitos tienen que ser de la misma clienta.' };
+      if (!rems.length || rems.some(r => !r || r.clientId !== sh.clientId)) return { ok: false, error: 'Los remitos tienen que ser de la misma cliente.' };
       const busy = rems.find(r => { const o = activeShipmentOf(state, r.id); return o && o.id !== id; });
       if (busy) return { ok: false, error: 'El remito ' + busy.number + ' ya está en otro envío.' };
     }
@@ -87,7 +87,7 @@
     const inf = shipmentInfo(state, sh);
     const out = [];
     if (inf.remitos.some(r => r.status !== 'vigente')) out.push('Hay un remito anulado en el envío.');
-    if (inf.remitos.some(r => r.clientId !== sh.clientId)) out.push('Hay remitos de otra clienta.');
+    if (inf.remitos.some(r => r.clientId !== sh.clientId)) out.push('Hay remitos de otra cliente.');
     if (inf.due > 0 && !sh.collect) out.push('Falta pagar ' + C.formatMoney(inf.due) + '. Cobralo en Caja o marcá «Cobra en destino».');
     if (!sh.method) out.push('Elegí cómo sale (medio de envío o retiro).');
     if (!sh.preparedBy) out.push('Falta quién lo preparó.');
@@ -159,7 +159,7 @@
         if (!z && (r.price === '' || r.price == null)) continue;
         if (!z) return { ok: false, error: 'Falta el nombre de una zona.' };
         if (p == null || p < 0) return { ok: false, error: 'Falta el precio de la zona ' + z + '.' };
-        if (rates.some(x => C.normalizeText(x.zone) === C.normalizeText(z))) return { ok: false, error: 'La zona ' + z + ' está repetida.' };
+        if (rates.some(x => C.normalizeText(x.zone) === C.normalizeText(z))) return { ok: false, error: 'La zona ' + z + ' está repetido.' };
         rates.push({ zone: z, price: p });
       }
       next.rates = rates;
@@ -167,7 +167,7 @@
     return { ok: true, state: { ...state, couriers: state.couriers.map(x => x.id === id ? next : x) } };
   }
 
-  // Precio según la zona de la clienta; si no está en el tarifario, el precio general o null (preguntar).
+  // Precio según la zona del cliente; si no está en el tarifario, el precio general o null (preguntar).
   function rateFor(courier, locality) {
     if (!courier) return null;
     const z = C.normalizeText(locality);

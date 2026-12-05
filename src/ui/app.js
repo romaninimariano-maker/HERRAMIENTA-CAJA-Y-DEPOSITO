@@ -14,6 +14,7 @@
 
   /* ---------- Estado y guardado ---------- */
   let state = load();
+  try { state = window.CadeloClients.ensureCodes(state); } catch (e) { /* nada */ }
   let storageOk = true;
   let downloads = null;
   let flash = null; // { kind, text } mensaje de error del paso
@@ -261,12 +262,12 @@
             value: a.opening == null ? '' : C.formatMoney(a.opening).replace('$ ', ''),
             onchange: e => apply(C.setOpening(state, a.id, e.target.value)) }))));
       return h('div', { class: 'stack' },
-        h('label', { class: 'field', for: 'open-date', style: 'max-width:260px' }, 'Fecha de arranque',
-          h('input', { id: 'open-date', type: 'date', value: state.openingDate, onchange: e => set({ ...state, openingDate: e.target.value || state.openingDate }) })),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, t('openingBalance')))),
           h('tbody', null, rows),
           h('tfoot', null, h('tr', null, h('td', null, 'Total'), h('td', { class: 'r' }, h('span', { class: 'amount' }, C.formatMoney(C.totalOpening(state)))))))),
+        h('label', { class: 'field', for: 'open-date', style: 'max-width:260px' }, 'Fecha de arranque',
+          h('input', { id: 'open-date', type: 'date', value: state.openingDate, onchange: e => set({ ...state, openingDate: e.target.value || state.openingDate }) })),
         h('p', { class: 'muted small' }, 'Se carga una sola vez. Después cada mes arranca con lo que quedó del anterior. Podés escribir 150.000, 150000 o 150 mil.'),
         state.business.fiscal === 'monotributo' ? h('div', { class: 'stack' }, h('strong', null, 'Lo facturado en los últimos 12 meses (opcional)'),
           h('p', { class: 'muted small' }, 'Sirve para que el aviso de tope de monotributo funcione desde el primer día. Si no lo sabés, dejalo vacío: el aviso te va a decir que todavía está incompleto.'),
@@ -287,7 +288,7 @@
             return h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(on), onclick: () => set({ ...state, shipping: C.toggleInList(state.shipping, name) }) }, name);
           })),
           listEditor('shipping', null, 'Otro medio: Uber Flash, cadete…', null, true)),
-        listEditor('pickupPoints', 'Puntos de retiro', 'Por ejemplo: Local Caballito, Flores', 'Lugares donde las clientas pueden retirar.'));
+        listEditor('pickupPoints', 'Puntos de retiro', 'Por ejemplo: Local Caballito, Flores', 'Lugares donde los clientes pueden retirar.'));
     },
     proveedores() {
       return listEditor('suppliers', 'Proveedores y marcas de mercadería', 'Por ejemplo: Indu, Billú, Skin', 'Sirve para ver en qué se va la plata de las compras.');
@@ -304,7 +305,7 @@
     },
     alertas() {
       const rows = [
-        ['overdueDays', 'Avisarme cuando una clienta está ' + t('overdue').toLowerCase() + ' después de', [7, 15, 30]],
+        ['overdueDays', 'Avisarme cuando un cliente está ' + t('overdue').toLowerCase() + ' después de', [7, 15, 30]],
         ['storedOrderDays', 'Pedidos guardados sin retirar: avisarme a los', [15, 30, 45]],
         ['exchangeDays', 'Cambios pendientes de resolver: avisarme a los', [3, 7, 15]],
       ];
@@ -413,7 +414,7 @@
   const MODULES = [
     { id: 'inicio', label: 'Inicio' },
     { id: 'tablero', label: 'Tablero' },
-    { id: 'clientas', label: 'Clientas' },
+    { id: 'clientes', label: 'Clientes' },
     { id: 'remitos', label: 'Remitos' },
     { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', ships: true },
@@ -421,9 +422,9 @@
     { id: 'configuracion', label: 'Configuración' },
   ];
   const SOON = {
-    clientas: ['Importar clientas desde cualquier Excel', 'Detectar clientas repetidas y unirlas', 'Ficha con dirección, teléfono y horarios', 'Buscador automático: escribís unas letras y aparece'],
+    clientes: ['Importar clientes desde cualquier Excel', 'Detectar clientes repetidos y unirlas', 'Ficha con dirección, teléfono y horarios', 'Buscador automático: escribís unas letras y aparece'],
     remitos: ['Importar remitos desde cualquier Excel, sin duplicar', 'Aviso si falta un número', 'Generar remitos propios con tu logo, numeración automática', 'Anular un remito y que impacte en todo'],
-    caja: ['Cobros: un pago para varios remitos, señas, separar el envío', 'Compras, pagos, retiros de socios, pasar plata entre cuentas', t('cashCount') + ' y cierre de semana', t('receivables') + ' por clienta y antigüedad'],
+    caja: ['Cobros: un pago para varios remitos, señas, separar el envío', 'Compras, pagos, retiros de socios, pasar plata entre cuentas', t('cashCount') + ' y cierre de semana', t('receivables') + ' por cliente y antigüedad'],
     deposito: ['Armar envíos con pasos de control', 'Bloqueo si no está pago o no coinciden las unidades', 'Pedidos pendientes con aviso de días'],
     logistica: ['Hoja de ruta para mandar por WhatsApp', 'Mensajeros con tarifario por zona', 'Liquidación de la moto, que pasa sola a Caja'],
   };
@@ -440,7 +441,7 @@
     const nav = MODULES.filter(m => !(m.ships && state.business.ships === false)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientas: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const body = views[route] ? views[route]() : viewSoon(MODULES.find(m => m.id === route));
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
@@ -455,7 +456,7 @@
 
   // Al entrar a una sección desde el menú, vuelve a su pantalla principal.
   function resetModule(id) {
-    if (id === 'clientas') clientUI = { mode: 'list' };
+    if (id === 'clientes') clientUI = { mode: 'list' };
     if (id === 'remitos') remitoUI = { mode: 'list' };
     if (id === 'caja') cajaUI = { tab: 'resumen' };
     if (id === 'deposito') depUI = { tab: 'pendientes' };
@@ -477,7 +478,7 @@
   function viewHome() {
     const b = state.business;
     const actions = [
-      ['Buscar una clienta', state.clients.length + ' clientas cargadas', () => { clientUI = { mode: 'list' }; focusPickerSoon = true; location.hash = '#clientas'; }],
+      ['Buscar un cliente', state.clients.length + ' clientes cargados', () => { clientUI = { mode: 'list' }; focusPickerSoon = true; location.hash = '#clientes'; }],
       ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
       ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
       ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
@@ -506,7 +507,7 @@
     const late = d.list.filter(x => x.bucket !== 'al dia');
     const dowT = (t0.getDay() + 6) % 7; const lastSun = new Date(t0); lastSun.setDate(t0.getDate() - dowT - 1);
     const alerts = [
-      late.length ? ['warn', late.length + (late.length === 1 ? ' clienta debe' : ' clientas deben') + ' hace más de ' + d.overdueDays + ' días.', '#caja', () => { cajaUI = { tab: 'deudores' }; }] : null,
+      late.length ? ['warn', late.length + (late.length === 1 ? ' cliente debe' : ' clientes deben') + ' hace más de ' + d.overdueDays + ' días.', '#caja', () => { cajaUI = { tab: 'deudores' }; }] : null,
       b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
       gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
@@ -520,7 +521,7 @@
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Tablero'), h('h1', null, 'Cómo está el negocio hoy')),
         h('button', { type: 'button', id: 'eye', 'aria-pressed': String(hidden), onclick: () => set({ ...state, ui: { ...state.ui, hideAmounts: !hidden } }) }, hidden ? 'Mostrar montos' : 'Ocultar montos')),
       alerts.length ? h('section', { class: 'stack', style: 'gap:8px' }, alerts.map(([k, txt, href, fn]) => h('a', { class: 'msg ' + k + ' alert-link', href, onclick: () => { if (fn) fn(); } }, txt, h('span', { 'aria-hidden': 'true' }, ' →')))) : h('div', { class: 'msg info' }, 'Sin alertas. Todo en orden.'),
-      h('div', { class: 'stats' }, statMoney('Plata en cuentas', b.total), statMoney(t('receivables'), d.total), statMoney(state.business.language === 'tecnico' ? 'Saldos acreedores de clientas' : 'Saldos a favor de clientas', C.round2(credit)), statMoney('Ventas del mes', sum.ventas), statMoney('Cobrado del mes', sum.cobrado), statMoney('Egresos del mes', sum.egresos)),
+      h('div', { class: 'stats' }, statMoney('Plata en cuentas', b.total), statMoney(t('receivables'), d.total), statMoney(state.business.language === 'tecnico' ? 'Saldos acreedores de clientes' : 'Saldos a favor de clientes', C.round2(credit)), statMoney('Ventas del mes', sum.ventas), statMoney('Cobrado del mes', sum.cobrado), statMoney('Egresos del mes', sum.egresos)),
       h('section', { class: 'card' }, h('h3', null, t('accounts')),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', null, 'Tipo'), h('th', { class: 'r' }, 'Saldo'), h('th', { class: 'r' }, 'A acreditar'))),
@@ -539,7 +540,7 @@
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
     const pol = (state.policy && state.policy.refunds) || 'saldo';
-    sections.push(h('section', { class: 'card', id: 'cfg-devoluciones' }, h('h2', null, 'Devoluciones'), h('p', { class: 'muted small' }, 'Cuando una clienta devuelve mercadería, ¿qué hace tu negocio?'),
+    sections.push(h('section', { class: 'card', id: 'cfg-devoluciones' }, h('h2', null, 'Devoluciones'), h('p', { class: 'muted small' }, 'Cuando un cliente devuelve mercadería, ¿qué hace tu negocio?'),
       h('div', { class: 'choice-grid' }, [['saldo', 'Queda saldo a favor', 'No se devuelve plata: se usa en la próxima compra.'], ['dinero', 'Se devuelve la plata', 'Sale de la cuenta que elijas.'], ['ambas', 'Depende del caso', 'Se elige en cada devolución.']].map(([k, l, d]) =>
         h('button', { type: 'button', class: 'choice', 'aria-pressed': String(pol === k), onclick: () => set({ ...state, policy: { ...state.policy, refunds: k } }) }, h('strong', null, l), h('span', null, d))))));
     return h('div', { class: 'page' },
@@ -558,20 +559,20 @@
           : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'wipe'; render(); } }, 'Borrar todos los datos'))));
   }
 
-  /* ---------- Clientas ---------- */
+  /* ---------- Clientes ---------- */
   let clientUI = { mode: 'list' }; // list | ficha | nueva | importar | repetidas
   let focusPickerSoon = false;
   let listLimit = 60;
 
-  // Buscador reutilizable: escribís unas letras y aparecen las clientas. Maneja su propio DOM
+  // Buscador reutilizable: escribís unas letras y aparecen los clientes. Maneja su propio DOM
   // para no perder lo que se está escribiendo.
   function clientPicker({ id, placeholder, onPick, allowCreate = true, autofocus = false }) {
     const wrap = h('div', { class: 'picker' });
-    const input = h('input', { id, type: 'search', autocomplete: 'off', placeholder: placeholder || 'Buscar clienta: nombre, código o teléfono', 'aria-label': 'Buscar clienta', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id + '-list' });
+    const input = h('input', { id, type: 'search', autocomplete: 'off', placeholder: placeholder || 'Buscar cliente: nombre, código o teléfono', 'aria-label': 'Buscar cliente', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id + '-list' });
     const list = h('ul', { class: 'picker-list', id: id + '-list', role: 'listbox', hidden: true });
     const note = h('div', { class: 'picker-note', hidden: true });
     let items = []; let hi = 0;
-    function statusOf(c) { return c.codes.length ? 'Cód. ' + c.codes.join(' · ') : (c.locality || c.phone || ''); }
+    function statusOf(c) { return [c.code, c.locality].filter(Boolean).join(' · '); }
     function paint() {
       const q = input.value;
       const res = K.search(state.clients, q, { recent: state.recentClients || [] });
@@ -583,8 +584,8 @@
         !q && items.length ? h('li', { class: 'picker-head', role: 'presentation' }, 'Usadas hace poco') : null,
         items.map((it, i) => h('li', { role: 'option', 'aria-selected': String(i === hi), class: 'picker-item' + (it.kind === 'create' ? ' create' : ''),
           onmousedown: e => { e.preventDefault(); choose(i); }, onmousemove: () => { if (hi !== i) { hi = i; paint(); } } },
-          it.kind === 'client' ? [h('span', { class: 'pi-name' }, it.c.name), h('span', { class: 'pi-meta' }, statusOf(it.c))] : [h('span', { class: 'pi-name' }, '＋ Crear «' + it.name + '» como clienta nueva')])),
-        q && !items.length ? h('li', { class: 'picker-empty', role: 'presentation' }, 'No hay clientas con ese nombre.') : null].flat(Infinity).filter(Boolean));
+          it.kind === 'client' ? [h('span', { class: 'pi-name' }, it.c.name), h('span', { class: 'pi-meta' }, statusOf(it.c))] : [h('span', { class: 'pi-name' }, '＋ Crear «' + it.name + '» como cliente nuevo')])),
+        q && !items.length ? h('li', { class: 'picker-empty', role: 'presentation' }, 'No hay clientes con ese nombre.') : null].flat(Infinity).filter(Boolean));
       const open = items.length > 0 || !!q;
       list.hidden = !open; input.setAttribute('aria-expanded', String(open));
     }
@@ -592,14 +593,14 @@
       const it = items[i]; if (!it) return;
       if (it.kind === 'client') { close(); input.value = ''; onPick(it.c); return; }
       const r = K.addClient(state, { name: it.name });
-      if (r.ok) { close(); input.value = ''; state = K.touchRecent(r.state, r.client.id); save(); toast('Clienta creada'); onPick(r.client, true); return; }
+      if (r.ok) { close(); input.value = ''; state = K.touchRecent(r.state, r.client.id); save(); toast('Cliente creado'); onPick(r.client, true); return; }
       if (r.needsConfirm) {
         note.hidden = false; list.hidden = true;
-        note.replaceChildren(h('strong', null, '¿No será alguna de estas?'),
+        note.replaceChildren(h('strong', null, '¿No será alguno de estos?'),
           h('div', { class: 'chips' }, r.similar.slice(0, 4).map(sm => h('button', { type: 'button', class: 'chip toggle', onclick: () => { note.hidden = true; input.value = ''; onPick(sm.client); } }, 'Sí, es ' + sm.client.name))),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => {
             const r2 = K.addClient(state, { name: it.name }, { force: true });
-            if (r2.ok) { note.hidden = true; input.value = ''; state = K.touchRecent(r2.state, r2.client.id); save(); toast('Clienta creada'); onPick(r2.client, true); }
+            if (r2.ok) { note.hidden = true; input.value = ''; state = K.touchRecent(r2.state, r2.client.id); save(); toast('Cliente creado'); onPick(r2.client, true); }
           } }, 'No, crear «' + it.name + '»'), h('button', { type: 'button', class: 'ghost', onclick: () => { note.hidden = true; input.focus(); } }, 'Cancelar')));
         return;
       }
@@ -631,57 +632,69 @@
     const sorted = state.clients.slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' },
-        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Clientas'), h('h1', null, state.clients.length ? state.clients.length + ' clientas' : 'Tus clientas')),
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Clientes'), h('h1', null, state.clients.length ? state.clients.length + ' clientes' : 'Tus clientes')),
         h('div', { class: 'row' },
           h('button', { type: 'button', id: 'btn-import', onclick: () => { clientUI = { mode: 'importar', step: 'archivo' }; flash = null; render(); } }, 'Importar desde Excel'),
-          h('button', { type: 'button', class: 'primary', id: 'btn-new', onclick: () => { focusLater('client-search'); toast('Escribí el nombre y elegí «Crear»'); } }, 'Nueva clienta'))),
+          h('button', { type: 'button', class: 'primary', id: 'btn-new', onclick: () => { focusLater('client-search'); toast('Escribí el nombre y elegí «Crear»'); } }, 'Nuevo cliente'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       h('div', { class: 'card' },
         h('label', { class: 'field', for: 'client-search' }, 'Buscar o crear', h('span', { class: 'hint' }, 'Escribí unas letras del nombre, en cualquier orden. También busca por código o teléfono.')),
         clientPicker({ id: 'client-search', onPick: (c, created) => created ? openClient(c) : openClient(c) })),
-      dups.length ? h('div', { class: 'msg warn row between' }, h('span', null, h('strong', null, dups.length + (dups.length === 1 ? ' posible repetida' : ' posibles repetidas')), ' · Clientas que parecen ser la misma persona.'),
+      dups.length ? h('div', { class: 'msg warn row between' }, h('span', null, h('strong', null, dups.length + (dups.length === 1 ? ' posible repetido' : ' posibles repetidos')), ' · Clientes que parecen ser la misma persona.'),
         h('button', { type: 'button', id: 'btn-dups', onclick: () => { clientUI = { mode: 'repetidas', i: 0 }; render(); } }, 'Revisar')) : null,
       state.clients.length === 0
-        ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no tenés clientas'),
+        ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no tenés clientes'),
             h('p', null, 'Importalas desde un Excel de tu sistema, o creá la primera escribiendo su nombre en el buscador. También se van a crear solas cuando generes remitos.'))
         : h('div', { class: 'card', style: 'padding:8px 12px' }, h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
             h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Zona'))),
             h('tbody', null, sorted.slice(0, listLimit).map(c => h('tr', { tabindex: '0', onclick: () => openClient(c), onkeydown: e => { if (e.key === 'Enter') openClient(c); } },
-              h('td', null, h('strong', null, c.name)), h('td', { class: 'num small muted' }, c.codes.join(' · ') || '—'), h('td', { class: 'small' }, c.phone || h('span', { class: 'muted' }, '—')), h('td', { class: 'small' }, c.locality || h('span', { class: 'muted' }, '—'))))))),
+              h('td', null, h('strong', null, c.name)), h('td', { class: 'num small muted' }, [c.code, ...c.codes].filter(Boolean).join(' · ') || '—'), h('td', { class: 'small' }, c.phone || h('span', { class: 'muted' }, '—')), h('td', { class: 'small' }, c.locality || h('span', { class: 'muted' }, '—'))))))),
           sorted.length > listLimit ? h('div', { class: 'row', style: 'padding:8px' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (sorted.length - listLimit) + ' restantes)')) : null));
   }
 
   function viewClientCard() {
     const c = state.clients.find(x => x.id === clientUI.id);
     if (!c) { clientUI = { mode: 'list' }; return viewClients(); }
+    // Los cambios se guardan con el botón "Guardar cambios", no solos.
+    if (!clientUI.draft || clientUI.draftFor !== c.id) clientUI = { ...clientUI, draftFor: c.id, dirty: false, draft: Object.fromEntries(K.FIELDS.map(f => [f, c[f] || ''])) };
+    const d = clientUI.draft;
     const field = (f, label, hint, attrs) => h('label', { class: 'field', for: 'cli-' + f }, label, hint ? h('span', { class: 'hint' }, hint) : null,
-      h('input', { id: 'cli-' + f, type: 'text', value: c[f] || '', ...(attrs || {}), onchange: e => { if (apply(K.updateClient(state, c.id, { [f]: e.target.value }))) toast('Guardado'); } }));
+      h('input', { id: 'cli-' + f, type: 'text', value: d[f] || '', ...(attrs || {}), oninput: e => { d[f] = e.target.value; if (!clientUI.dirty) { clientUI.dirty = true; render(); } } }));
+    const saveDraft = () => { const r = K.updateClient(state, c.id, d); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return false; } flash = null; clientUI = { ...clientUI, dirty: false, draft: null, leaving: false }; set(r.state); toast('Cambios guardados'); return true; };
+    const discard = () => { clientUI = { ...clientUI, dirty: false, draft: null, leaving: false }; flash = null; render(); };
+    const goBack = () => { if (clientUI.dirty) { clientUI = { ...clientUI, leaving: true }; render(); return; } clientUI = { mode: 'list' }; flash = null; confirming = null; render(); };
+    const saveBar = clientUI.dirty ? h('div', { class: 'savebar' }, h('span', null, clientUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : 'Tenés cambios sin guardar.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-save', onclick: () => { const leaving = clientUI.leaving; if (saveDraft() && leaving) { clientUI = { mode: 'list' }; render(); } } }, 'Guardar cambios'),
+        h('button', { type: 'button', id: 'cli-cancel', onclick: () => { const leaving = clientUI.leaving; discard(); if (leaving) { clientUI = { mode: 'list' }; render(); } } }, clientUI.leaving ? 'Salir sin guardar' : 'Cancelar'))) : null;
     const addCode = () => {
       const inp = document.getElementById('cli-newcode'); const v = inp.value.trim(); if (!v) return;
       if (apply(K.updateClient(state, c.id, { codes: [...c.codes, v] }))) focusLater('cli-newcode');
     };
     return h('div', { class: 'page' },
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; flash = null; confirming = null; render(); } }, '← Volver a clientas')),
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha de la clienta'), h('h1', null, c.name))),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: goBack }, '← Volver a clientes')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha del cliente · ' + (c.code || '')), h('h1', null, c.name))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      saveBar,
       h('section', { class: 'card' }, h('h3', null, 'Datos'),
         h('div', { class: 'grid2' }, field('name', 'Nombre'), field('phone', 'Teléfono', 'Para WhatsApp', { inputmode: 'tel' }), field('email', 'Email', null, { inputmode: 'email' }))),
       h('section', { class: 'card' }, h('h3', null, 'Entrega'),
         h('div', { class: 'grid2' }, field('address', 'Dirección', 'Calle, número, piso'), field('locality', 'Localidad o zona', 'Sirve para la tarifa del mensajero')),
         field('schedule', 'Horarios e indicaciones', 'Por ejemplo: de 14 a 18, tocar timbre B')),
       h('section', { class: 'card' }, h('h3', null, 'Códigos de cliente'),
-        h('p', { class: 'muted small' }, 'El número con que figura en tu sistema de remitos. Si la unís con una repetida, quedan los dos.'),
+        h('p', null, 'Código en Cadelo: ', h('strong', { class: 'num' }, c.code || '—')),
+        h('p', { class: 'muted small' }, 'Códigos de otros sistemas (por ejemplo, el de tu sistema de remitos). Si lo unís con un repetido, quedan todos.'),
         c.codes.length ? h('div', { class: 'chips' }, c.codes.map(k => h('span', { class: 'chip num' }, k,
           h('button', { type: 'button', 'aria-label': 'Quitar código ' + k, onclick: () => apply(K.updateClient(state, c.id, { codes: c.codes.filter(x => x !== k) })) }, '×')))) : h('p', { class: 'muted small' }, 'Sin código.'),
         h('div', { class: 'inline-add' }, h('input', { id: 'cli-newcode', type: 'text', placeholder: 'Agregar código', 'aria-label': 'Agregar código', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addCode(); } } }), h('button', { type: 'button', onclick: addCode }, 'Agregar'))),
       h('section', { class: 'card' }, h('h3', null, 'Notas'), field('notes', 'Notas internas', 'Solo las ven ustedes')),
+      saveBar ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: saveDraft }, 'Guardar cambios'), h('button', { type: 'button', onclick: discard }, 'Cancelar')) : null,
       clientAccountCard(c),
       clientPurchases(c),
       h('section', { class: 'card' },
         confirming === 'del-' + c.id
           ? h('div', { class: 'confirm' }, h('strong', null, '¿Borrar a ' + c.name + '?'), h('span', { class: 'small' }, 'No se puede deshacer.'),
-              h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (R.clientRemitos(state, c.id).length) { flash = { kind: 'error', text: 'No se puede borrar: tiene remitos. Si está repetida, unila con la otra desde «Posibles repetidas».' }; render(); return; } if (apply(K.removeClient(state, c.id))) { clientUI = { mode: 'list' }; render(); toast('Clienta borrada'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar')))
-          : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'del-' + c.id; render(); } }, 'Borrar clienta'))));
+              h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (R.clientRemitos(state, c.id).length) { flash = { kind: 'error', text: 'No se puede borrar: tiene remitos. Si está repetido, unila con la otra desde «Posibles repetidos».' }; render(); return; } if (apply(K.removeClient(state, c.id))) { clientUI = { mode: 'list' }; render(); toast('Cliente borrado'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar')))
+          : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'del-' + c.id; render(); } }, 'Borrar cliente'))));
   }
 
   /* ----- Importar desde Excel ----- */
@@ -695,15 +708,15 @@
 
   function viewClientImport() {
     const u = clientUI;
-    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a clientas'));
-    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Importar clientas'), h('h1', null, 'Desde un Excel')));
+    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a clientes'));
+    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Importar clientes'), h('h1', null, 'Desde un Excel')));
     const err = flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null;
     if (u.step === 'archivo') {
       return h('div', { class: 'page' }, back, head, err,
         h('section', { class: 'card' },
           h('p', null, 'Subí la planilla de clientes tal cual la baja tu sistema: .xls, .xlsx o .csv. No hace falta acomodarla: Cadelo encuentra los títulos y saltea encabezados, filas vacías y totales.'),
           h('div', { class: 'row' }, h('span', { class: 'btn file-btn primary', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Elegir archivo',
-            h('input', { id: 'import-file', type: 'file', accept: '.xls,.xlsx,.csv,.ods', 'aria-label': 'Elegir archivo de clientas', onchange: async e => {
+            h('input', { id: 'import-file', type: 'file', accept: '.xls,.xlsx,.csv,.ods', 'aria-label': 'Elegir archivo de clientes', onchange: async e => {
               const f = e.target.files && e.target.files[0]; if (!f) return;
               try {
                 const rows = await readSheet(f);
@@ -733,30 +746,30 @@
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Email'))),
             h('tbody', null, plan.items.slice(0, 6).map(it => h('tr', null, h('td', null, it.name), h('td', { class: 'num small' }, it.code || '—'), h('td', { class: 'small' }, it.phone || '—'), h('td', { class: 'small' }, it.email || '—')))))),
-          h('div', { class: 'msg info' }, h('strong', null, plan.summary.total + ' clientas encontradas. '),
-            plan.summary.added + ' nuevas', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban y se completan sus datos' : '', plan.summary.same ? ' · ' + plan.summary.same + ' ya estaban iguales' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas sin nombre se ignoran' : '', '.'),
+          h('div', { class: 'msg info' }, h('strong', null, plan.summary.total + ' clientes encontrados. '),
+            plan.summary.added + ' nuevos', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban y se completan sus datos' : '', plan.summary.same ? ' · ' + plan.summary.same + ' ya estaban iguales' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas sin nombre se ignoran' : '', '.'),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'do-import', disabled: !plan.summary.added && !plan.summary.updated, onclick: () => {
             const r = K.applyClientImport(state, plan); set(r.state);
             const d = K.findDuplicates(state.clients, state.notDuplicates).length;
             clientUI = { mode: 'importar', step: 'listo', summary: plan.summary, dups: d }; render(); scrollTop();
-          } }, 'Importar ' + (plan.summary.added + plan.summary.updated) + ' clientas'))) : h('div', { class: 'msg error' }, plan.error));
+          } }, 'Importar ' + (plan.summary.added + plan.summary.updated) + ' clientes'))) : h('div', { class: 'msg error' }, plan.error));
     }
     // listo
     return h('div', { class: 'page' }, back, head,
       h('section', { class: 'card' }, h('h3', null, '¡Importación lista!'),
-        h('p', null, u.summary.added + ' clientas nuevas' + (u.summary.updated ? ', ' + u.summary.updated + ' actualizadas' : '') + '.'),
-        u.dups ? h('div', { class: 'msg warn' }, 'Encontramos ' + u.dups + ' posibles repetidas: clientas que parecen ser la misma persona cargada dos veces.') : null,
+        h('p', null, u.summary.added + ' clientes nuevos' + (u.summary.updated ? ', ' + u.summary.updated + ' actualizados' : '') + '.'),
+        u.dups ? h('div', { class: 'msg warn' }, 'Encontramos ' + u.dups + ' posibles repetidos: clientes que parecen ser la misma persona cargada dos veces.') : null,
         h('div', { class: 'row' },
           u.dups ? h('button', { type: 'button', class: 'primary', id: 'go-dups', onclick: () => { clientUI = { mode: 'repetidas', i: 0 }; render(); } }, 'Revisar repetidas') : null,
-          h('button', { type: 'button', onclick: () => { clientUI = { mode: 'list' }; render(); } }, 'Ver clientas'))));
+          h('button', { type: 'button', onclick: () => { clientUI = { mode: 'list' }; render(); } }, 'Ver clientes'))));
   }
 
   /* ----- Repetidas ----- */
   function viewDuplicates() {
     const dups = K.findDuplicates(state.clients, state.notDuplicates);
-    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; render(); } }, '← Volver a clientas'));
-    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Posibles repetidas'), h('h1', null, '¿Son la misma clienta?')));
-    if (!dups.length) return h('div', { class: 'page' }, back, head, h('div', { class: 'empty' }, h('h3', null, 'No quedan repetidas para revisar'), h('p', null, 'Todas tus clientas son distintas. Si aparece alguna nueva, te avisamos acá.')));
+    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; render(); } }, '← Volver a clientes'));
+    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Posibles repetidos'), h('h1', null, '¿Son el mismo cliente?')));
+    if (!dups.length) return h('div', { class: 'page' }, back, head, h('div', { class: 'empty' }, h('h3', null, 'No quedan repetidos para revisar'), h('p', null, 'Todos tus clientes son distintos. Si aparece alguna nueva, te avisamos acá.')));
     const i = Math.min(clientUI.i || 0, dups.length - 1);
     const d = dups[i];
     const card = c => h('div', { class: 'card dup-card' },
@@ -766,17 +779,20 @@
         h('dt', null, 'Teléfono'), h('dd', null, c.phone || '—'),
         h('dt', null, 'Email'), h('dd', null, c.email || '—'),
         h('dt', null, 'Zona'), h('dd', null, c.locality || '—')));
-    const merge = (keep, drop) => { const res = K.mergeClients(state, keep.id, drop.id); if (res.ok) res.state = R.reassignClient(res.state, drop.id, keep.id); if (apply(res)) toast('Unidas: quedó «' + keep.name + '» con los dos códigos'); };
+    const merge = (keep, drop) => { const res = K.mergeClients(state, keep.id, drop.id); if (res.ok) res.state = R.reassignClient(res.state, drop.id, keep.id); if (apply(res)) toast('Unidos: quedó «' + keep.name + '» con los dos códigos'); };
     return h('div', { class: 'page' }, back, head,
       h('div', { class: 'row between' }, h('span', { class: 'muted' }, (i + 1) + ' de ' + dups.length), h('span', { class: 'tag' }, d.reason)),
       h('div', { class: 'grid2' }, card(d.a), card(d.b)),
       h('section', { class: 'card' },
-        h('h3', null, d.a.name === d.b.name ? 'Sí, es la misma' : 'Sí, es la misma. ¿Con qué nombre se queda?'),
+        h('h3', null, d.a.name === d.b.name ? 'Sí, es el mismo' : 'Sí, es el mismo. ¿Con qué nombre se queda?'),
         d.a.name === d.b.name
           ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'keep-a', onclick: () => merge(d.a, d.b) }, 'Sí, unirlas'))
           : h('div', { class: 'row' },
               h('button', { type: 'button', class: 'primary', id: 'keep-a', onclick: () => merge(d.a, d.b) }, d.a.name),
               h('button', { type: 'button', class: 'primary', id: 'keep-b', onclick: () => merge(d.b, d.a) }, d.b.name)),
+        h('div', { class: 'inline-add' },
+          h('input', { id: 'dup-name', type: 'text', placeholder: 'O escribí el nombre correcto', 'aria-label': 'Nombre correcto', value: clientUI.dupName || '', oninput: e => { clientUI.dupName = e.target.value; } }),
+          h('button', { type: 'button', id: 'dup-merge-name', onclick: () => { const nm = C.cleanName(clientUI.dupName); if (!nm) { flash = { kind: 'error', text: 'Escribí el nombre.' }; render(); return; } const res = K.mergeClients(state, d.a.id, d.b.id, { name: nm }); if (res.ok) res.state = R.reassignClient(res.state, d.b.id, d.a.id); clientUI.dupName = ''; if (apply(res)) toast('Unidos con el nombre «' + nm + '»'); } }, 'Unir con este nombre')),
         h('div', { class: 'row', style: 'border-top:1px solid var(--line);padding-top:12px' },
           h('button', { type: 'button', id: 'not-dup', onclick: () => { set(K.markNotDuplicate(state, d.a.id, d.b.id).state); } }, 'No, son distintas'),
           h('button', { type: 'button', class: 'ghost', id: 'skip-dup', onclick: () => { clientUI = { mode: 'repetidas', i: (i + 1) % dups.length }; render(); } }, 'Saltear por ahora'))));
@@ -818,12 +834,12 @@
             h('p', null, 'Importalos desde el Excel de tu sistema, o generá el primero con tu logo y numeración automática.'))
         : h('div', { class: 'card', style: 'padding:14px' },
             h('div', { class: 'row', style: 'gap:8px' },
-              h('input', { id: 'rem-q', type: 'search', placeholder: 'Buscar por número o clienta', value: remFilter.q, style: 'flex:1 1 220px;width:auto', 'aria-label': 'Buscar remitos',
+              h('input', { id: 'rem-q', type: 'search', placeholder: 'Buscar por número o cliente', value: remFilter.q, style: 'flex:1 1 220px;width:auto', 'aria-label': 'Buscar remitos',
                 oninput: e => { remFilter = { ...remFilter, q: e.target.value }; render(); } }),
               ['todos', 'vigente', 'anulado'].map(st => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(remFilter.status === st), onclick: () => { remFilter = { ...remFilter, status: st }; render(); } }, st === 'todos' ? 'Todos' : st === 'vigente' ? 'Vigentes' : 'Anulados'))),
             h('div', { class: 'row between small muted' }, h('span', null, plural(list.length, 'remito', 'remitos') + ' · ' + plural(tot.units, 'unidad', 'unidades')), h('span', null, 'Total vigente: ', money(tot.total))),
             h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-              h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Estado'))),
+              h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Estado'))),
               h('tbody', null, list.slice(0, remLimit).map(r => h('tr', { tabindex: '0', onclick: () => openRemito(r.id), onkeydown: e => { if (e.key === 'Enter') openRemito(r.id); } },
                 h('td', { class: 'num small' }, fmtDate(r.date)), h('td', { class: 'num small' }, r.number), h('td', null, clientNameOf(r)),
                 h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, statusPill(r))))))),
@@ -853,10 +869,10 @@
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { remitoUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a remitos')),
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Generar remito'), h('h1', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      h('section', { class: 'card' }, h('h3', null, 'Clienta'),
+      h('section', { class: 'card' }, h('h3', null, 'Cliente'),
         cli ? h('div', { class: 'row between' }, h('div', null, h('strong', null, cli.name), h('div', { class: 'muted small' }, [cli.codes.join(' · '), cli.locality, cli.phone].filter(Boolean).join(' · ') || 'Sin datos de entrega')),
                 h('button', { type: 'button', onclick: () => { d.clientId = null; render(); focusLater('rem-client'); } }, 'Cambiar'))
-            : clientPicker({ id: 'rem-client', placeholder: 'Escribí el nombre de la clienta', onPick: c => { d.clientId = c.id; render(); focusLater(d.mode === 'rapido' ? 'rem-total' : 'ln-desc-0'); } })),
+            : clientPicker({ id: 'rem-client', placeholder: 'Escribí el nombre del cliente', onPick: c => { d.clientId = c.id; render(); focusLater(d.mode === 'rapido' ? 'rem-total' : 'ln-desc-0'); } })),
       h('section', { class: 'card' }, h('h3', null, 'Remito'),
         h('label', { class: 'field', for: 'rem-date', style: 'max-width:220px' }, 'Fecha', h('input', { id: 'rem-date', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })),
         h('div', { class: 'row', role: 'group', 'aria-label': 'Forma de carga' },
@@ -865,7 +881,7 @@
         d.mode === 'rapido'
           ? h('div', { class: 'grid2' },
               h('label', { class: 'field', for: 'rem-units' }, 'Unidades', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'rem-units', type: 'text', inputmode: 'numeric', class: 'money', value: d.units, oninput: e => { d.units = e.target.value.replace(/\D/g, ''); } })),
-              h('label', { class: 'field', for: 'rem-total' }, 'Importe total', h('span', { class: 'hint' }, 'Lo que paga la clienta'), h('input', { id: 'rem-total', type: 'text', inputmode: 'decimal', class: 'money', value: d.total, placeholder: '$ 0', oninput: e => { d.total = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } } })))
+              h('label', { class: 'field', for: 'rem-total' }, 'Importe total', h('span', { class: 'hint' }, 'Lo que paga el cliente'), h('input', { id: 'rem-total', type: 'text', inputmode: 'decimal', class: 'money', value: d.total, placeholder: '$ 0', oninput: e => { d.total = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } } })))
           : h('div', { class: 'stack' },
               h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', null, ''))), h('tbody', null, d.lines.map(lineRow)))),
               h('div', { class: 'row between' }, h('button', { type: 'button', onclick: () => { d.lines.push({ desc: '', qty: '', price: '' }); render(); focusLater('ln-desc-' + (d.lines.length - 1)); } }, '+ Agregar línea'),
@@ -889,7 +905,7 @@
         flash = null; remitoUI = { mode: 'detalle', id: r.id }; set(res.state); toast('Remito anulado');
       };
       return h('div', { class: 'confirm' }, h('strong', null, 'Anular el remito ' + r.number),
-        h('span', { class: 'small' }, 'Impacta en todo: deja de contar en ventas y deudas, y no sale del depósito. Si ya tenía pagos, esa plata queda a favor de la clienta. Queda registrado cuándo y por qué.'),
+        h('span', { class: 'small' }, 'Impacta en todo: deja de contar en ventas y deudas, y no sale del depósito. Si ya tenía pagos, esa plata queda a favor del cliente. Queda registrado cuándo y por qué.'),
         h('div', { class: 'chips' }, R.ANNUL_REASONS.map(m => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(st.reason === m), onclick: () => { remitoUI = { ...remitoUI, annul: { ...st, reason: m } }; render(); } }, m))),
         h('div', { class: 'grid2' },
           h('label', { class: 'field', for: 'an-reason' }, 'Motivo', h('input', { id: 'an-reason', type: 'text', value: st.reason, oninput: e => { st.reason = e.target.value; remitoUI.annul = st; } })),
@@ -907,7 +923,7 @@
         h('section', { class: 'card' },
           h('dl', { class: 'kv' },
             h('dt', null, 'Fecha'), h('dd', null, fmtDate(r.date)),
-            h('dt', null, 'Clienta'), h('dd', null, cli ? h('a', { href: '#clientas', onclick: () => { clientUI = { mode: 'ficha', id: cli.id }; } }, cli.name) : r.clientName),
+            h('dt', null, 'Cliente'), h('dd', null, cli ? h('a', { href: '#clientes', onclick: () => { clientUI = { mode: 'ficha', id: cli.id }; } }, cli.name) : r.clientName),
             h('dt', null, 'Unidades'), h('dd', { class: 'num' }, r.units == null ? '—' : String(r.units)),
             h('dt', null, 'Total'), h('dd', null, money(r.total)),
             r.status === 'vigente' ? (() => { const b = X.remitoBalance(state, r); return [h('dt', null, 'Pagado'), h('dd', null, money(b.paid)), h('dt', null, 'Falta'), h('dd', null, b.due ? h('strong', null, money(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago'))]; })() : null,
@@ -952,7 +968,7 @@
     g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText('Fecha: ' + fmtDate(r.date), W - pad, y + 106);
     g.textAlign = 'left';
     y = 230; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y, W - pad * 2, 2);
-    y += 52; g.fillStyle = '#566a67'; g.font = F('600', 22); g.fillText('CLIENTA', pad, y);
+    y += 52; g.fillStyle = '#566a67'; g.font = F('600', 22); g.fillText('CLIENTE', pad, y);
     y += 42; g.fillStyle = '#142624'; g.font = F('700', 34); g.fillText(cli ? cli.name : r.clientName, pad, y);
     if (cli && (cli.address || cli.locality)) { y += 40; g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText([cli.address, cli.locality].filter(Boolean).join(' · '), pad, y); }
     y += 60; g.fillStyle = '#eaf0ee'; g.fillRect(pad, y, W - pad * 2, 52);
@@ -1000,8 +1016,8 @@
     if (u.step === 'archivo') {
       return h('div', { class: 'page' }, back, head, err,
         h('section', { class: 'card' },
-          h('p', null, 'Subí el listado de remitos tal cual lo baja tu sistema (.xls, .xlsx o .csv). Hace falta que tenga fecha, número, clienta e importe total; si trae unidades y código de clienta, mejor.'),
-          h('p', { class: 'muted small' }, 'Los remitos que ya estaban no se duplican. Las clientas se unen por código; si alguna no existe, se crea sola.'),
+          h('p', null, 'Subí el listado de remitos tal cual lo baja tu sistema (.xls, .xlsx o .csv). Hace falta que tenga fecha, número, cliente e importe total; si trae unidades y código de cliente, mejor.'),
+          h('p', { class: 'muted small' }, 'Los remitos que ya estaban no se duplican. Los clientes se unen por código; si alguna no existe, se crea sola.'),
           h('div', { class: 'row' }, h('span', { class: 'btn file-btn', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Elegir archivo',
             h('input', { id: 'rem-file', type: 'file', accept: '.xls,.xlsx,.csv,.ods', 'aria-label': 'Elegir archivo de remitos', onchange: async e => {
               const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -1031,9 +1047,9 @@
           Object.entries(R.IMPORT_FIELDS).map(([f, spec]) => fieldRow(f, spec))),
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Resumen'),
           h('div', { class: 'stats' },
-            stat('Nuevos', plan.summary.added), stat('Ya estaban', plan.summary.existing), stat('Con cambios', plan.summary.changed), stat('Clientas nuevas', plan.summary.newClients), stat('Filas ignoradas', plan.summary.ignored)),
+            stat('Nuevos', plan.summary.added), stat('Ya estaban', plan.summary.existing), stat('Con cambios', plan.summary.changed), stat('Clientes nuevos', plan.summary.newClients), stat('Filas ignoradas', plan.summary.ignored)),
           nuevos.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-            h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'))),
+            h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'))),
             h('tbody', null, nuevos.slice(0, 6).map(it => h('tr', null, h('td', { class: 'num small' }, fmtDate(it.date)), h('td', { class: 'num small' }, it.number), h('td', null, it.clientName || it.clientCode), h('td', { class: 'r num' }, it.units == null ? '—' : String(it.units)), h('td', { class: 'r' }, money(it.total))))))) : null,
           nuevos.length > 6 ? h('p', { class: 'muted small' }, '… y ' + (nuevos.length - 6) + ' más. Total de los nuevos: ' + C.formatMoney(plan.summary.totalNew) + '.') : null,
           cambios.length ? h('div', { class: 'msg warn' }, h('strong', null, cambios.length + ' remitos ya cargados vienen con otro importe o unidades. '), 'Se actualizan y queda el historial del cambio. Por ejemplo: ' + cambios.slice(0, 3).map(c => c.number + ' (' + C.formatMoney(c.prevTotal) + ' → ' + C.formatMoney(c.total) + ')').join(', ') + '.') : null,
@@ -1046,7 +1062,7 @@
     const gaps = R.missingNumbers(state);
     return h('div', { class: 'page' }, back, head,
       h('section', { class: 'card' }, h('h3', null, '¡Importación lista!'),
-        h('p', null, u.summary.added + ' remitos nuevos' + (u.summary.changed ? ', ' + u.summary.changed + ' actualizados' : '') + (u.created ? ', ' + u.created + ' clientas creadas' : '') + '.'),
+        h('p', null, u.summary.added + ' remitos nuevos' + (u.summary.changed ? ', ' + u.summary.changed + ' actualizados' : '') + (u.created ? ', ' + u.created + ' clientes creados' : '') + '.'),
         gaps.length ? h('div', { class: 'msg warn' }, 'Faltan números de remito en la secuencia. Los vas a ver en el listado.') : h('div', { class: 'msg info' }, 'La numeración está completa: no falta ningún remito.'),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => { remitoUI = { mode: 'list' }; render(); } }, 'Ver remitos'))));
   }
@@ -1136,14 +1152,14 @@
             s.comisiones ? row('Comisiones de cobro', s.comisiones) : null))),
           h('div', { class: 'stack' }, h('strong', null, 'Compras por proveedor'),
             Object.keys(s.bySupplier).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(s.bySupplier).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v)))) : h('p', { class: 'muted small' }, 'Sin compras en el período.'),
-            state.business.ships !== false ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientas', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
+            state.business.ships !== false ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientes', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
               h('tr', null, h('td', null, h('strong', null, 'Resultado')), h('td', { class: 'r' }, h('strong', { class: s.envios.resultado < 0 ? 'neg' : '' }, money(s.envios.resultado))))))] : null))),
       h('section', { class: 'card' }, h('h3', null, 'Cortes semanales (lunes a domingo)'),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Cobrado'), h('th', { class: 'r' }, 'Egresos'), h('th', { class: 'r' }, 'Retiros'), h('th', { class: 'r' }, 'Neto'))),
           h('tbody', null, cuts.map(c => h('tr', null, h('td', { class: 'num small' }, fmtDate(c.from) + ' – ' + fmtDate(c.to)), h('td', { class: 'r' }, money(c.cobrado)), h('td', { class: 'r' }, money(c.egresos)), h('td', { class: 'r' }, money(c.retiros)), h('td', { class: 'r' }, money(c.neto)))))))));
   }
-  // Planilla para el contador: movimientos, ventas, deudores, saldos y clientas del período.
+  // Planilla para el contador: movimientos, ventas, deudores, saldos y clientes del período.
   async function exportExcel() {
     if (!window.XLSX) { toast('No se pudo cargar el generador de Excel. Recargá la página.'); return; }
     if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
@@ -1154,16 +1170,16 @@
     const mv = (state.movements || []).filter(m => m.date >= f && m.date <= to).sort((a, b) => a.date.localeCompare(b.date));
     add('Movimientos', mv.map(m => ({ Fecha: fmtDate(m.date), Tipo: X.TYPES[m.type] || m.type, Detalle: describe(m), Cuenta: m.type === 'transferencia' ? accName(m.fromAccountId) + ' → ' + accName(m.toAccountId) : m.accountId ? accName(m.accountId) : '', Importe: signedAmount(m) || m.amount, Comision: m.fee || 0, Acreditado: m.type === 'cobro' ? (m.settled ? 'Sí' : 'No, el ' + fmtDate(m.settleDate)) : '' })));
     const rems = state.remitos.filter(r => r.date >= f && r.date <= to).sort((a, b) => a.date.localeCompare(b.date));
-    add('Remitos', rems.map(r => { const b = X.remitoBalance(state, r); return { Fecha: fmtDate(r.date), Numero: r.number, Clienta: clientNameOf(r), Unidades: r.units, Total: r.total, Neto: r.neto, IVA: r.iva, Pagado: b.paid, Falta: b.due, Estado: r.status === 'anulado' ? 'Anulado' : 'Vigente' }; }));
+    add('Remitos', rems.map(r => { const b = X.remitoBalance(state, r); return { Fecha: fmtDate(r.date), Numero: r.number, Cliente: clientNameOf(r), Unidades: r.units, Total: r.total, Neto: r.neto, IVA: r.iva, Pagado: b.paid, Falta: b.due, Estado: r.status === 'anulado' ? 'Anulado' : 'Vigente' }; }));
     const d = X.debtors(state, today());
-    add('Deudores', d.list.map(x => ({ Clienta: (clientById(x.clientId) || {}).name || '', Debe: x.debt, Remitos: x.remitos, Dias: x.days })));
+    add('Deudores', d.list.map(x => ({ Cliente: (clientById(x.clientId) || {}).name || '', Debe: x.debt, Remitos: x.remitos, Dias: x.days })));
     const s2 = X.periodSummary(state, f, to);
     add('Resumen', [
       { Concepto: 'Período', Valor: fmtDate(f) + ' al ' + fmtDate(to) }, { Concepto: 'Ventas (remitos vigentes)', Valor: s2.ventas }, { Concepto: 'Cobrado', Valor: s2.cobrado },
       ...Object.entries(X.FAMILIES).map(([k, v]) => ({ Concepto: v.label, Valor: s2.byFamily[k] })),
       { Concepto: 'Retiros de socios', Valor: s2.retiros }, { Concepto: 'Aportes de socios', Valor: s2.aportes }, { Concepto: 'Comisiones', Valor: s2.comisiones }, { Concepto: 'Neto de caja', Valor: s2.neto },
       ...X.balances(state).list.map(x => ({ Concepto: 'Saldo hoy: ' + x.account.name, Valor: x.balance }))]);
-    add('Clientas', state.clients.map(c => ({ Nombre: c.name, Codigos: c.codes.join(' / '), Telefono: c.phone, Email: c.email, Direccion: c.address, Zona: c.locality })));
+    add('Clientes', state.clients.map(c => ({ Nombre: c.name, Codigos: c.codes.join(' / '), Telefono: c.phone, Email: c.email, Direccion: c.address, Zona: c.locality })));
     const out = XL.write(wb, { bookType: 'xlsx', type: 'array' });
     try { await downloads.save({ filename: 'cadelo-' + (C.normalizeText(state.business.name).replace(/ /g, '-') || 'negocio') + '-' + f + '-a-' + to + '.xlsx', data: new Blob([out]) }); toast('Excel descargado'); }
     catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar el Excel.'); }
@@ -1189,11 +1205,11 @@
       toast('Cobro registrado: ' + C.formatMoney(mv.amount) + (mv.toCredit ? ' (' + C.formatMoney(mv.toCredit) + ' quedan a favor)' : ''));
     };
     return h('div', { class: 'stack', style: 'gap:16px' },
-      h('section', { class: 'card' }, h('h3', null, 'Clienta'),
+      h('section', { class: 'card' }, h('h3', null, 'Cliente'),
         cli ? h('div', { class: 'row between' }, h('div', null, h('strong', null, cli.name),
                 h('div', { class: 'small' }, 'Debe ', money(ca.debt), ca.credit ? [' · A favor ', money(ca.credit)] : null)),
               h('button', { type: 'button', onclick: () => { f.clientId = null; render(); focusLater('cob-client'); } }, 'Cambiar'))
-          : clientPicker({ id: 'cob-client', placeholder: 'Escribí el nombre de la clienta', allowCreate: false, onPick: c => { f.clientId = c.id; render(); focusLater('cob-amount'); } }),
+          : clientPicker({ id: 'cob-client', placeholder: 'Escribí el nombre del cliente', allowCreate: false, onPick: c => { f.clientId = c.id; render(); focusLater('cob-amount'); } }),
         cli && unpaid.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Remito'), h('th', null, 'Fecha'), h('th', { class: 'r' }, 'Falta'), h('th', { class: 'r' }, 'Con este pago'))),
           h('tbody', null, unpaid.map(u => { const al = preview.allocations.find(a => a.remitoId === u.remito.id);
@@ -1215,7 +1231,7 @@
             h('label', { class: 'field', for: 'cob-settle' }, 'Fecha en que se acredita', h('input', { id: 'cob-settle', type: 'date', value: f.settleDate, onchange: e => { f.settleDate = e.target.value; } })),
             h('label', { class: 'field', for: 'cob-fee' }, 'Comisión o retención', h('span', { class: 'hint' }, 'Lo que te descuentan'), h('input', { id: 'cob-fee', type: 'text', inputmode: 'decimal', class: 'money', value: f.fee, oninput: e => { f.fee = e.target.value; } }))) : null),
         h('label', { class: 'field', for: 'cob-notes' }, 'Nota', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cob-notes', type: 'text', value: f.notes, oninput: e => { f.notes = e.target.value; } })),
-        total > 0 ? h('div', { class: 'msg info' }, 'Se imputan ', h('strong', null, C.formatMoney(Math.max(total - ship, 0) - preview.leftover)), ' a remitos', ship ? ', ' + C.formatMoney(ship) + ' al envío' : '', preview.leftover > 0 ? [' y ', h('strong', null, C.formatMoney(preview.leftover)), ' quedan a favor de la clienta'] : '', f.pending ? '. La plata entra a la cuenta cuando se acredite.' : '.') : null,
+        total > 0 ? h('div', { class: 'msg info' }, 'Se imputan ', h('strong', null, C.formatMoney(Math.max(total - ship, 0) - preview.leftover)), ' a remitos', ship ? ', ' + C.formatMoney(ship) + ' al envío' : '', preview.leftover > 0 ? [' y ', h('strong', null, C.formatMoney(preview.leftover)), ' quedan a favor del cliente'] : '', f.pending ? '. La plata entra a la cuenta cuando se acredite.' : '.') : null,
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cob-save', onclick: submit }, 'Registrar cobro'))) : null);
   }
 
@@ -1328,19 +1344,19 @@
   function cajaDeudores() {
     const d = X.debtors(state, today());
     const cr = X.creditors(state);
-    const bucketPill = b => h('span', { class: 'pill ' + (b === 'al dia' ? 'pill-ok' : b === 'atrasada' ? 'pill-warn' : 'pill-bad') }, b === 'al dia' ? 'Al día' : b === 'atrasada' ? t('overdue') : 'Muy atrasada');
-    const go = id => { clientUI = { mode: 'ficha', id }; location.hash = '#clientas'; };
+    const bucketPill = b => h('span', { class: 'pill ' + (b === 'al dia' ? 'pill-ok' : b === 'atrasada' ? 'pill-warn' : 'pill-bad') }, b === 'al dia' ? 'Al día' : b === 'atrasada' ? t('overdue') : 'Muy atrasado');
+    const go = id => { clientUI = { mode: 'ficha', id }; location.hash = '#clientes'; };
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('section', { class: 'card' }, h('h3', null, t('receivables')),
         h('div', { class: 'stats' }, statMoney('Total', d.total), statMoney('Hasta ' + d.overdueDays + ' días', d.buckets['al dia']), statMoney('De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada), statMoney('Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'])),
         d.list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'))),
+          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'))),
           h('tbody', null, d.list.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
             h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.debt)), h('td', { class: 'r num' }, String(x.remitos)), h('td', { class: 'r num' }, String(x.days)), h('td', null, bucketPill(x.bucket))); })))) : h('p', { class: 'muted' }, 'Nadie te debe plata.')),
       h('section', { class: 'card' }, h('h3', null, t('credit')),
         cr.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'A favor'))),
-          h('tbody', null, cr.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId) }, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.credit))); })))) : h('p', { class: 'muted' }, 'Ninguna clienta tiene saldo a favor.')));
+          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'A favor'))),
+          h('tbody', null, cr.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId) }, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.credit))); })))) : h('p', { class: 'muted' }, 'Ningún cliente tiene saldo a favor.')));
   }
 
   /* ----- Impuestos ----- */
@@ -1410,7 +1426,7 @@
             : h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'reopen'; render(); } }, 'Reabrir la última semana')) : null)));
   }
 
-  /* ----- Cuenta corriente en la ficha de la clienta ----- */
+  /* ----- Cuenta corriente en la ficha del cliente ----- */
   function clientAccountCard(c) {
     const ca = X.clientAccount(state, c.id);
     const u = clientUI.ret;
@@ -1468,12 +1484,12 @@
     const q = depUI.q || '';
     const shown = q ? list.filter(p => C.normalizeText(clientNameOf(p.remito) + ' ' + p.remito.number).includes(C.normalizeText(q))) : list;
     return h('div', { class: 'stack', style: 'gap:16px' },
-      old.length ? h('div', { class: 'msg warn' }, h('strong', null, plural(old.length, 'pedido lleva', 'pedidos llevan') + ' más de ' + lim + ' días guardados. '), 'Conviene contactar a la clienta.') : null,
+      old.length ? h('div', { class: 'msg warn' }, h('strong', null, plural(old.length, 'pedido lleva', 'pedidos llevan') + ' más de ' + lim + ' días guardados. '), 'Conviene contactar al cliente.') : null,
       h('section', { class: 'card', style: 'padding:14px' },
         h('div', { class: 'row between' }, h('span', { class: 'muted small' }, plural(list.length, 'remito sin entregar', 'remitos sin entregar') + ' · ' + plural(list.reduce((s2, p) => s2 + (p.remito.units || 0), 0), 'unidad', 'unidades')),
-          h('input', { id: 'dep-q', type: 'search', placeholder: 'Buscar clienta o remito', value: q, style: 'width:auto;flex:0 1 260px', 'aria-label': 'Buscar pendientes', oninput: e => { depUI = { ...depUI, q: e.target.value }; render(); } })),
+          h('input', { id: 'dep-q', type: 'search', placeholder: 'Buscar cliente o remito', value: q, style: 'width:auto;flex:0 1 260px', 'aria-label': 'Buscar pendientes', oninput: e => { depUI = { ...depUI, q: e.target.value }; render(); } })),
         list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', null, 'Remito'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Pago'), h('th', null, 'Envío'))),
+          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', null, 'Remito'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Pago'), h('th', null, 'Envío'))),
           h('tbody', null, shown.slice(0, 200).map(p => h('tr', null,
             h('td', null, clientNameOf(p.remito)), h('td', { class: 'num small' }, p.remito.number), h('td', { class: 'r num' }, p.remito.units == null ? '—' : String(p.remito.units)),
             h('td', { class: 'r' }, h('span', { class: p.days > lim ? 'pill pill-bad' : 'num' }, String(p.days))),
@@ -1486,7 +1502,7 @@
     const list = (state.shipments || []).filter(s => s.status !== 'cancelado').sort((a, b) => ['armando', 'listo', 'en_camino', 'entregado'].indexOf(a.status) - ['armando', 'listo', 'en_camino', 'entregado'].indexOf(b.status) || b.number.localeCompare(a.number));
     return h('section', { class: 'card', style: 'padding:14px' },
       list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-        h('thead', null, h('tr', null, h('th', null, 'Envío'), h('th', null, 'Clienta'), h('th', null, 'Cómo sale'), h('th', { class: 'r' }, 'Remitos'), h('th', null, 'Estado'))),
+        h('thead', null, h('tr', null, h('th', null, 'Envío'), h('th', null, 'Cliente'), h('th', null, 'Cómo sale'), h('th', { class: 'r' }, 'Remitos'), h('th', null, 'Estado'))),
         h('tbody', null, list.slice(0, 200).map(sh => { const c = clientById(sh.clientId); return h('tr', { tabindex: '0', onclick: () => { depUI = { tab: 'envios', shipId: sh.id }; render(); scrollTop(); } },
           h('td', { class: 'num small' }, sh.number), h('td', null, c ? c.name : '—'), h('td', { class: 'small' }, sh.method || h('span', { class: 'muted' }, 'Sin definir')), h('td', { class: 'r num' }, String(sh.remitoIds.length)), h('td', null, shipPill(sh))); })))) : h('div', { class: 'empty' }, h('p', null, 'Todavía no armaste envíos. Empezá desde «Pendientes de entrega».')));
   }
@@ -1514,7 +1530,7 @@
           h('tbody', null, inf.remitos.map(r => { const b = X.remitoBalance(state, r); return h('tr', null, h('td', { class: 'num small' }, r.number), h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)),
             h('td', null, r.status === 'anulado' ? h('span', { class: 'pill pill-bad' }, 'Anulado') : b.due ? h('span', { class: 'pill pill-warn' }, 'Debe ' + C.formatMoney(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago')),
             h('td', { class: 'r' }, editable && sh.remitoIds.length > 1 ? h('button', { type: 'button', class: 'icon', onclick: () => up({ remitoIds: sh.remitoIds.filter(x => x !== r.id) }) }, 'Sacar') : null)); })))),
-        editable && others.length ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Otros pedidos de la clienta:'), others.map(p => h('button', { type: 'button', class: 'chip toggle', onclick: () => up({ remitoIds: [...sh.remitoIds, p.remito.id] }) }, '+ ' + p.remito.number))) : null),
+        editable && others.length ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Otros pedidos del cliente:'), others.map(p => h('button', { type: 'button', class: 'chip toggle', onclick: () => up({ remitoIds: [...sh.remitoIds, p.remito.id] }) }, '+ ' + p.remito.number))) : null),
       h('section', { class: 'card' }, h('h3', null, 'Cómo sale'),
         h('div', { class: 'chips' }, methods.map(m => h('button', { type: 'button', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(sh.method === m), onclick: () => up({ method: m }) }, m)))),
       h('section', { class: 'card' }, h('h3', null, 'Preparación y control'),
@@ -1530,19 +1546,19 @@
         inf.due > 0 ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', null, 'Falta pagar ', h('strong', null, C.formatMoney(inf.due)), '.'),
           h('div', { class: 'row' }, h('button', { type: 'button', id: 'sh-collect', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(!!sh.collect), onclick: () => up({ collect: !sh.collect }) }, 'Cobra en destino'),
             h('button', { type: 'button', onclick: () => { cobroForm = newCobro(sh.clientId); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); } }, 'Registrar el pago en Caja'))) : h('p', null, h('span', { class: 'pill pill-ok' }, 'Pagado'), ' Puede salir.'),
-        pickup ? null : h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Costo del envío para la clienta'),
+        pickup ? null : h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Costo del envío para el cliente'),
           h('div', { class: 'chips' }, [['sin_cargo', 'No se cobra'], ['incluido', 'Ya lo pagó con la transferencia'], ['bonificado', 'Bonificado'], ['destino', 'Cobrar en destino']].map(([k, l]) =>
             h('button', { type: 'button', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(sh.shipCharge === k), onclick: () => up({ shipCharge: k }) }, l))),
           sh.shipCharge === 'destino' ? h('label', { class: 'field', for: 'sh-shipamt', style: 'max-width:240px' }, 'Importe del envío', h('input', { id: 'sh-shipamt', type: 'text', inputmode: 'decimal', class: 'money', disabled: !editable, value: sh.shipAmount ? C.formatMoney(sh.shipAmount).replace('$ ', '') : '', onchange: e => up({ shipAmount: e.target.value }) })) : null),
-        sh.extraCharge ? h('div', { class: 'msg warn' }, 'Por una entrega fallida, la clienta tiene que pagar ' + C.formatMoney(sh.extraCharge) + ' más.') : null,
+        sh.extraCharge ? h('div', { class: 'msg warn' }, 'Por una entrega fallida, el cliente tiene que pagar ' + C.formatMoney(sh.extraCharge) + ' más.') : null,
         inf.toCollect > 0 ? h('div', { class: 'msg info' }, 'El mensajero tiene que cobrar ', h('strong', null, C.formatMoney(inf.toCollect)), ' en destino.') : null),
-      sh.attempts.length ? h('section', { class: 'card' }, h('h3', null, 'Intentos de entrega'), sh.attempts.map(a => h('div', { class: 'small' }, fmtDate(a.date) + ' · ' + (a.result === 'entregado' ? 'Entregado' : 'No entregado: ' + a.reason + (a.chargeClient ? ' (lo paga la clienta)' : ''))))) : null,
+      sh.attempts.length ? h('section', { class: 'card' }, h('h3', null, 'Intentos de entrega'), sh.attempts.map(a => h('div', { class: 'small' }, fmtDate(a.date) + ' · ' + (a.result === 'entregado' ? 'Entregado' : 'No entregado: ' + a.reason + (a.chargeClient ? ' (lo paga el cliente)' : ''))))) : null,
       sh.status === 'armando' ? h('section', { class: 'card' },
         bl.length ? h('div', { class: 'msg warn' }, h('strong', null, 'Todavía no puede salir:'), h('ul', { style: 'margin:6px 0 0;padding-left:18px' }, bl.map(x => h('li', null, x)))) : h('div', { class: 'msg info' }, 'Todo controlado.'),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-ready', disabled: bl.length > 0, onclick: () => { if (apply(D.markReady(state, sh.id))) toast('Listo para salir'); } }, 'Marcar listo para salir'),
           h('button', { type: 'button', class: 'danger', onclick: () => { if (apply(D.cancelShipment(state, sh.id))) { depUI = { tab: 'envios' }; render(); toast('Envío cancelado'); } } }, 'Cancelar envío'))) : null,
       sh.status === 'listo' ? h('section', { class: 'card' },
-        pickup ? [h('p', null, 'Cuando la clienta lo retire, marcalo como entregado.'), inf.toCollect ? h('p', { class: 'small muted' }, 'Si paga al retirar, registrá el cobro en Caja.') : null,
+        pickup ? [h('p', null, 'Cuando el cliente lo retire, marcalo como entregado.'), inf.toCollect ? h('p', { class: 'small muted' }, 'Si paga al retirar, registrá el cobro en Caja.') : null,
             h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-pickup', onclick: () => { if (apply(D.dispatch(state, sh.id, { date: today(), delivered: true }))) toast('Entregado'); } }, 'Entregado en el local'))]
           : onRoute ? [h('p', null, 'Sale en moto: armá la hoja de ruta en Logística.'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => { logUI = { tab: 'hoja' }; location.hash = '#logistica'; } }, 'Ir a la hoja de ruta'))]
           : [h('p', null, 'Confirmá la salida. Si el envío tiene costo, pasa a Caja como gasto de envío.'),
@@ -1621,7 +1637,7 @@
         h('div', { class: 'row' }, couriers.map(c => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(c.id === courierId), onclick: () => { logUI = { ...u, courierId: c.id }; render(); } }, c.name)),
           h('input', { id: 'rt-date', type: 'date', value: date, style: 'width:auto', 'aria-label': 'Fecha', onchange: e => { logUI = { ...u, date: e.target.value }; } })),
         ready.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Bolsas'), h('th', { class: 'r' }, 'Cobrar'), h('th', { class: 'r' }, 'Pago al mensajero'))),
+          h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Bolsas'), h('th', { class: 'r' }, 'Cobrar'), h('th', { class: 'r' }, 'Pago al mensajero'))),
           h('tbody', null, rows),
           h('tfoot', null, h('tr', null, h('td', null, ''), h('td', null, 'Total'), h('td', null, ''), h('td', { class: 'r' }, money(C.round2(tot))), h('td', { class: 'r' }, money(C.round2(pay))))))) : h('p', { class: 'muted' }, 'No hay envíos listos para salir. Marcalos como listos en Depósito.'),
         ready.length ? h('div', { class: 'msg info' }, 'El mensajero cobra ', h('strong', null, C.formatMoney(C.round2(tot))), ', se queda con su pago de ', h('strong', null, C.formatMoney(C.round2(pay))), ' y trae ', h('strong', null, C.formatMoney(C.round2(tot - pay))), '.') : null,
@@ -1714,7 +1730,7 @@
       open.length > 1 ? h('div', { class: 'chips' }, open.map(r => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(r.id === rt.id), onclick: () => { logUI = { tab: 'rendir', routeId: r.id }; render(); } }, r.number + ' · ' + fmtDate(r.date)))) : null,
       h('section', { class: 'card' }, h('h3', null, 'Rendición ' + rt.number + ' · ' + ((courierById(rt.courierId) || {}).name || '')),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Cobrar'), h('th', null, 'Resultado'))),
+          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Cobrar'), h('th', null, 'Resultado'))),
           h('tbody', null, sum.shipments.map(sh => { const c = clientById(sh.clientId); const rr = res[sh.id] || { result: 'entregado' }; const inf = D.shipmentInfo(state, sh);
             return h('tr', null, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, inf.toCollect ? money(inf.toCollect) : '—'),
               h('td', null, h('div', { class: 'chips' },
@@ -1722,7 +1738,7 @@
                 h('button', { type: 'button', class: 'chip toggle', id: 'fail-' + sh.id, 'aria-pressed': String(rr.result === 'fallido'), onclick: () => setRes(sh.id, { result: 'fallido' }) }, 'No se entregó')),
                 rr.result === 'fallido' ? h('div', { class: 'row', style: 'margin-top:6px' },
                   h('input', { type: 'text', placeholder: 'Motivo', value: rr.reason || '', 'aria-label': 'Motivo', style: 'flex:1 1 160px;width:auto', onchange: e => setRes(sh.id, { reason: e.target.value }) }),
-                  h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!!rr.chargeClient), onclick: () => setRes(sh.id, { chargeClient: !rr.chargeClient }) }, 'El costo lo paga la clienta')) : null)); })))),
+                  h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(!!rr.chargeClient), onclick: () => setRes(sh.id, { chargeClient: !rr.chargeClient }) }, 'El costo lo paga el cliente')) : null)); })))),
         h('table', { class: 'list' }, h('tbody', null,
           h('tr', null, h('td', null, 'Cobró en destino'), h('td', { class: 'r' }, money(C.round2(collect)))),
           h('tr', null, h('td', null, 'Su pago (se lo queda)'), h('td', { class: 'r' }, money(sum.courierPay))),

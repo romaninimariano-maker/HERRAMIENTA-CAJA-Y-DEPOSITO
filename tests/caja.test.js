@@ -60,7 +60,7 @@ test('seña o pago de más: queda saldo a favor y después se aplica', () => {
   assert.equal(X.balances(r.state).list.find(b => b.account.id === efe).balance, 155000);
 });
 
-test('cobro a acreditar: la clienta queda pagada pero la plata entra cuando se acredita', () => {
+test('cobro a acreditar: el cliente queda pagada pero la plata entra cuando se acredita', () => {
   const { s: s0, lu, mp } = setup();
   const r = X.registerCobro(s0, { date: '2026-11-12', clientId: lu, accountId: mp, amount: 40000, fee: 2400, pending: true, settleDate: '2026-12-12' });
   assert.ok(r.ok);

@@ -12,7 +12,7 @@ function base(fiscal, socios) {
   s = C.addAccount(s, { type: 'billetera', name: 'Billetera B' }).state;
   const p = socios === 'socios' ? [F.blankSocio('Socia Uno'), F.blankSocio('Socio Dos')] : [F.blankSocio('Yo')];
   s = { ...s, partners: p };
-  s = K.addClient(s, { name: 'Clienta' }).state;
+  s = K.addClient(s, { name: 'Cliente' }).state;
   return s;
 }
 const cobro = (s, acc, amount, date) => X.registerCobro(s, { date, clientId: s.clients[0].id, accountId: acc, amount }).state;

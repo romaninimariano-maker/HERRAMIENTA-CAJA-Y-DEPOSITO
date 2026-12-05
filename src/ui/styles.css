@@ -198,7 +198,7 @@ table.list tfoot td { font-weight: 700; border-top: 2px solid var(--line); borde
 .soon-box { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
 .soon-box ul { margin: 0; padding-left: 20px; color: var(--muted); }
 
-/* ---------- Clientas ---------- */
+/* ---------- Clientes ---------- */
 .picker { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .picker-list { list-style: none; margin: 0; padding: 4px; position: absolute; top: 46px; left: 0; right: 0; z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 340px; overflow-y: auto; }
 .picker-item { display: flex; justify-content: space-between; gap: 12px; padding: 9px 10px; border-radius: 7px; cursor: pointer; }
@@ -242,3 +242,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .pill-info { background: var(--surface-2); color: var(--fg); }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
 input:disabled { opacity: 0.6; }
+
+/* El texto de ayuda desaparece apenas se toca el campo */
+input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
+.savebar { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 6; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--warn-soft); color: var(--fg); border: 1.5px solid var(--warn); border-radius: 10px; padding: 10px 14px; }
