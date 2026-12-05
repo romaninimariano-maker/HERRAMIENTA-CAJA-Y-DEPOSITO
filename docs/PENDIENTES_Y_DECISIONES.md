@@ -45,8 +45,9 @@ _Última actualización: 5/12/2026_
 5. **Nombre de la empresa** y nombre de cada producto.
 6. **Usuarios y permisos:** cuántas personas por negocio, qué roles y qué ve cada uno.
 7. **Cifrado de punta a punta, detalle:** cómo compartir la clave entre usuarios del mismo negocio, cómo funciona sin señal y cómo se arma el prototipo.
-7b. **Negocios sin mercadería física (servicios):** no necesitan Depósito ni Logística, solo Caja. Al terminar las pruebas, decidir cómo separarlo: módulos que se apagan, una sub-herramienta, o **Caja como tercer producto** que se vende solo. Revisar también si para ellos el "remito" pasa a ser otro comprobante (venta, orden, servicio).
-8. **Stock semanal:** cargar el stock inicial y final de cada semana para detectar faltantes o sobrantes. Puede ir acá o en Rentabilidad Real.
+7b. **Stock para servicios** (mecánico, gasista, reparación de equipos): ver cómo funciona un stock de repuestos y materiales que se usan en cada trabajo (no se revenden en un remito). Diseñarlo junto con el stock de productos, para tener los dos tipos desde el arranque.
+7c. **Control de envío de productos digitales** (para Cadelo Caja sola, emprendedores digitales que no despachan): ver si hace falta algo para controlar la entrega de lo digital.
+8. **Stock semanal:** queda cubierto por el conteo de stock del escalón Stock (se cuenta, se ve la diferencia y se ajusta con motivo).
 
 ### Para consultar afuera
 9. **Contador:** categoría fiscal propia (monotributo, responsable inscripto o sociedad) según la facturación esperada; Ingresos Brutos.
@@ -84,6 +85,14 @@ _Última actualización: 5/12/2026_
 9c. **Pensada primero para la computadora:** el uso principal va a ser desde la compu, sin dejar de funcionar bien en el celular.
 9e. **Buscador de clientas automático** en toda la app: se escriben unas letras y aparecen las coincidencias (nombre en cualquier orden, sin importar mayúsculas ni acentos, también por código o teléfono). Si no existe, se crea en el momento; antes avisa si hay una parecida para no duplicar. Pensado para quien carga todo a mano.
 9d. **Lenguaje a elección: sencillo o técnico.** Cada usuario elige cómo se le muestran los textos (por ejemplo, "plata que te deben" o "cuentas por cobrar"). Cambia solo las palabras y las explicaciones, nunca los cálculos. Se puede cambiar en cualquier momento.
+
+9f. **Cadelo en escalones que se suman** (05/12/2026), un solo desarrollo:
+   - **1. Caja** (sola): cuentas, cobros, pagos, gastos fijos, sueldos, socios, proveedores, clientes y cuenta corriente. Alcanza, por ejemplo, para un emprendedor digital sin depósito, sin stock y sin despachos.
+   - **2. Caja + Depósito y Logística:** suma remitos (importados o creados), preparación, control, envíos, mensajeros y hoja de ruta. Los renglones del remito pueden ir sin detalle (solo total y unidades) o libres (descripción, cantidad y precio, o elegidos de una lista simple de productos), sin contar stock.
+   - **3. + Stock:** el stock es la madre. Artículo por artículo: a quién se le compra, cantidades, precio de costo y ahí mismo se arma el precio de venta; de ahí sale la rentabilidad bruta. Compras suman, remitos restan, conteo de stock con ajuste y motivo.
+   - **Depósito y Logística no se vende solo:** siempre se suma a Caja.
+   - El remito es siempre el mismo; solo cambia de dónde salen los renglones. Sumar Stock más adelante no rompe los remitos viejos.
+9g. **Lo habilitamos nosotros según el contrato,** no lo elige el usuario: si compró Cadelo Caja, solo le aparece Caja. Lo no contratado se puede ver bloqueado y, al tocarlo, aparece "¿Querés sumar Stock? Contactate con…". Se puede ir habilitando más después.
 
 ### Caja
 10. **Medios de cobro:** banco, billeteras (Mercado Pago, etc.), efectivo, tarjetas, cheques y eCheq.
@@ -129,7 +138,7 @@ _Última actualización: 5/12/2026_
 38e. **Carga por voz:** se evalúa más adelante.
 
 ### Para más adelante (previsto, no ahora)
-39. Módulo de Stock.
+39. Módulo de Stock: ahora es el escalón 3 (decisión 9f).
 40. Unión con Rentabilidad Real.
 41. IVA y facturación completa.
 42. Link para que el mensajero marque entregas.
