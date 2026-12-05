@@ -56,6 +56,7 @@ _Última actualización: 5/12/2026_
 7a. **Para más adelante en Stock:** escanear el código con la cámara del teléfono (hoy funciona con pistola) e imprimir etiquetas con código de barras. Y en el escalón 2 (sin stock), la "lista simple de productos" para elegir renglones del remito (todavía no está hecha).
 7b. ✅ (hecho: órdenes de trabajo, etapa 13) **Stock para servicios** (mecánico, gasista, reparación de equipos): ver cómo funciona un stock de repuestos y materiales que se usan en cada trabajo (no se revenden en un remito). Diseñarlo junto con el stock de productos, para tener los dos tipos desde el arranque.
 7c. **Control de envío de productos digitales** (para Cadelo Caja sola, emprendedores digitales que no despachan): ver si hace falta algo para controlar la entrega de lo digital.
+7d. **Reporte "Resultado del mes" (ganancia neta)** (05/12/2026): a la ganancia bruta (ventas menos costo de lo vendido) restarle lo que salió de Caja en gastos fijos, sueldos, envíos e impuestos. Es lo que calcula Rentabilidad Real, pero armado solo con el detalle de Cadelo, sin cargar totales a mano. Definir cómo se ven los retiros de ganancias (no son gasto) y el período.
 8. **Stock semanal:** queda cubierto por el conteo de stock del escalón Stock (se cuenta, se ve la diferencia y se ajusta con motivo).
 
 ### Para consultar afuera
