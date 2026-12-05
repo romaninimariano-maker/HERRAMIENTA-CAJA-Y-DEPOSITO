@@ -100,11 +100,11 @@ test('alertas configurables', () => {
   assert.equal(C.setAlert(s, 'otra', '5').ok, false);
 });
 
-test('pasos: si no despacha, se saltea envíos; obligatorios antes de terminar', () => {
+test('pasos: envíos siempre presente; obligatorios antes de terminar', () => {
   let s = C.emptyState('2026-12-01');
   assert.ok(C.stepsFor(s).some(x => x.id === 'envios'));
   s = { ...s, business: { ...s.business, ships: false } };
-  assert.ok(!C.stepsFor(s).some(x => x.id === 'envios'));
+  assert.ok(C.stepsFor(s).some(x => x.id === 'envios'), 'aunque entregue en el momento, igual tiene envíos y retiros');
   assert.equal(C.canFinishSetup(s), false);
   s = { ...s, business: { name: 'El Baúl', fiscal: 'monotributo', socios: 'solo', language: 'sencillo', ships: true, logo: null } };
   assert.equal(C.canFinishSetup(s), false, 'falta el socio');
@@ -130,4 +130,29 @@ test('respaldo: ida y vuelta, y rechaza archivos ajenos', () => {
   assert.equal(old.state.business.fiscal, 'ri');
   assert.equal(old.state.business.socios, 'solo');
   assert.equal(old.state.partners.length, 1);
+});
+
+test('editar cuentas: tipo y alias de transferencia', () => {
+  let s = C.emptyState('2026-12-01');
+  s = C.addAccount(s, { type: 'banco', name: 'Banco' }).state;
+  const id = s.accounts[1].id;
+  s = C.setAccountType(s, id, 'billetera').state;
+  assert.equal(s.accounts[1].type, 'billetera');
+  assert.equal(C.setAccountType(s, 'acc_efectivo', 'banco').ok, false);
+  s = C.setAccountAlias(s, id, 'mi.negocio.mp').state;
+  assert.equal(s.accounts[1].alias, 'mi.negocio.mp');
+  assert.equal(C.setAccountAlias(s, id, 'no vale').ok, false);
+  assert.ok(C.setAccountAlias(s, id, '0000003100012345678901').ok, 'CVU de 22 números');
+});
+
+test('gastos fijos: lista sin repetidos e importe estimado', () => {
+  let s = C.emptyState('2026-12-01');
+  s = C.addFixedCost(s, { name: 'Alquiler', amount: '450.000' }).state;
+  assert.equal(s.fixedCosts[0].amount, 450000);
+  assert.equal(C.addFixedCost(s, { name: 'alquiler' }).ok, false);
+  s = C.addFixedCost(s, { name: 'Luz', amount: '' }).state;
+  assert.equal(s.fixedCosts[1].amount, null);
+  s = C.setFixedCost(s, s.fixedCosts[1].id, { amount: '30 mil' }).state;
+  assert.equal(s.fixedCosts[1].amount, 30000);
+  assert.equal(C.removeFixedCost(s, s.fixedCosts[0].id).state.fixedCosts.length, 1);
 });

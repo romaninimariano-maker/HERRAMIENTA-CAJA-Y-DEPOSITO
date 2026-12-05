@@ -153,6 +153,7 @@
       ui: { hideAmounts: false },
       clients: [],
       clientSeq: 0,
+      fixedCosts: [],
       recentClients: [],
       notDuplicates: [],
       mergedClients: {},
@@ -202,6 +203,42 @@
     if (state.accounts.some(a => a.id !== id && sameName(a.name, n))) return { ok: false, error: 'Ya tenés una cuenta con ese nombre.' };
     return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === id ? { ...a, name: n } : a) } };
   }
+
+  function setAccountType(state, id, type) {
+    const acc = state.accounts.find(a => a.id === id);
+    if (!acc) return { ok: false, error: 'No encontré esa cuenta.' };
+    if (acc.fixed) return { ok: false, error: 'La cuenta Efectivo no se puede cambiar.' };
+    if (!ACCOUNT_TYPES[type] || type === 'efectivo') return { ok: false, error: 'Elegí qué tipo de cuenta es.' };
+    return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === id ? { ...a, type } : a) } };
+  }
+
+  // Alias de transferencia de la cuenta (o CBU/CVU), para mostrarlo en los remitos.
+  function setAccountAlias(state, id, alias) {
+    const acc = state.accounts.find(a => a.id === id);
+    if (!acc) return { ok: false, error: 'No encontré esa cuenta.' };
+    const v = String(alias || '').trim();
+    if (v && !/^[A-Za-z0-9.\-]{6,20}$/.test(v) && !/^\d{22}$/.test(v)) return { ok: false, error: 'El alias tiene entre 6 y 20 letras, números, puntos o guiones (o un CBU/CVU de 22 números).' };
+    return { ok: true, state: { ...state, accounts: state.accounts.map(a => a.id === id ? { ...a, alias: v || null } : a) } };
+  }
+
+  /* ---------- Gastos fijos de la empresa (lista precargada, como Rentabilidad Real) ---------- */
+  const FIXED_CATALOG = ['Alquiler', 'Luz', 'Gas', 'Agua', 'Internet', 'Teléfono', 'Sueldos de empleados', 'Contador', 'Sistemas', 'Publicidad', 'Packaging', 'Seguros', 'Transporte', 'Mantenimiento'];
+
+  function addFixedCost(state, { name, amount }) {
+    const n = cleanName(name);
+    if (!n) return { ok: false, error: 'Escribí el nombre del gasto.' };
+    if ((state.fixedCosts || []).some(f => sameName(f.name, n))) return { ok: false, error: 'Ese gasto ya está en la lista.' };
+    const a = amount === '' || amount == null ? null : parseMoney(amount);
+    if (amount !== '' && amount != null && (a == null || a < 0)) return { ok: false, error: 'El importe no se entiende.' };
+    const fc = { id: uid('gf'), name: n, amount: a };
+    return { ok: true, fixedCost: fc, state: { ...state, fixedCosts: [...(state.fixedCosts || []), fc] } };
+  }
+  function setFixedCost(state, id, { amount }) {
+    const a = amount === '' || amount == null ? null : parseMoney(amount);
+    if (amount !== '' && amount != null && (a == null || a < 0)) return { ok: false, error: 'El importe no se entiende.' };
+    return { ok: true, state: { ...state, fixedCosts: (state.fixedCosts || []).map(f => f.id === id ? { ...f, amount: a } : f) } };
+  }
+  function removeFixedCost(state, id) { return { ok: true, state: { ...state, fixedCosts: (state.fixedCosts || []).filter(f => f.id !== id) } }; }
 
   function removeAccount(state, id) {
     const acc = state.accounts.find(a => a.id === id);
@@ -272,8 +309,9 @@
     { id: 'despacho', title: 'Cómo entregás', required: true },
     { id: 'cuentas', title: 'Dónde tenés la plata', required: true },
     { id: 'saldos', title: 'Con cuánto arrancás', required: false },
+    { id: 'gastos', title: 'Gastos fijos', required: false },
     { id: 'equipo', title: 'Quiénes trabajan', required: false },
-    { id: 'envios', title: 'Envíos y retiros', required: false, onlyIfShips: true },
+    { id: 'envios', title: 'Envíos y retiros', required: false },
     { id: 'proveedores', title: 'Proveedores y marcas', required: false },
     { id: 'remitos', title: 'Numeración de remitos', required: false },
     { id: 'alertas', title: 'Avisos', required: false },
@@ -341,7 +379,7 @@
     SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
     parseMoney, formatMoney, round2, usesIva, splitIva, term,
     emptyState, isoDate, uid, normalizeText, cleanName,
-    addAccount, renameAccount, removeAccount, setOpening, totalOpening,
+    addAccount, renameAccount, removeAccount, setAccountType, setAccountAlias, FIXED_CATALOG, addFixedCost, setFixedCost, removeFixedCost, setOpening, totalOpening,
     addToList, removeFromList, toggleInList,
     setNumbering, formatRemitoNumber, setAlert,
     stepsFor, stepComplete, canFinishSetup, finishSetup,

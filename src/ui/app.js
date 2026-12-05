@@ -223,10 +223,10 @@
       return h('div', { class: 'stack' },
         h('div', { class: 'choice-grid' },
           h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === true), onclick: () => set({ ...state, business: { ...state.business, ships: true } }) },
-            h('strong', null, 'Sí, preparo y entrego pedidos'), h('span', null, 'Moto, correo, retiro en el local. Se activan Depósito y Logística.')),
+            h('strong', null, 'Preparo pedidos y los entrego después'), h('span', null, 'Moto, correo, transporte o retiro más tarde.')),
           h('button', { type: 'button', class: 'choice', 'aria-pressed': String(cur === false), onclick: () => set({ ...state, business: { ...state.business, ships: false } }) },
-            h('strong', null, 'No, vendo y entrego en el momento'), h('span', null, 'Solo Caja. Depósito y Logística quedan apagados.'))),
-        h('p', { class: 'muted small' }, 'Lo podés cambiar después.'));
+            h('strong', null, 'Vendo y entrego en el momento'), h('span', null, 'El cliente se lleva la mercadería al pagar.'))),
+        h('p', { class: 'muted small' }, 'En los dos casos quedan activos Depósito y Logística: la mercadería sale igual y queda registrada. Esto solo define qué te proponemos primero. Lo podés cambiar después.'));
     },
     cuentas() {
       const typeBtns = Object.entries(C.ACCOUNT_TYPES).filter(([k]) => k !== 'efectivo').map(([k, v]) =>
@@ -238,12 +238,13 @@
       return h('div', { class: 'stack' },
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', null, 'Tipo'), h('th', { class: 'r' }, ''))),
-          h('tbody', null, state.accounts.map(a => h('tr', null,
-            h('td', null, h('strong', null, a.name)),
+          h('tbody', null, state.accounts.map(a => acctEdit && acctEdit.id === a.id ? h('tr', null, h('td', { colspan: '3' }, accountEditor(a))) : h('tr', null,
+            h('td', null, h('strong', null, a.name), a.alias ? h('div', { class: 'small muted' }, 'Alias: ' + a.alias) : null),
             h('td', { class: 'muted' }, C.ACCOUNT_TYPES[a.type] ? C.ACCOUNT_TYPES[a.type].label : a.type,
               F.accountsHaveOwner(state) ? h('div', { class: 'chips', style: 'margin-top:6px' }, h('span', { class: 'small', style: 'align-self:center' }, 'A nombre de:'), state.partners.map(p => h('button', { type: 'button', id: 'own-' + a.id + '-' + p.id, class: 'chip toggle', 'aria-pressed': String(a.titularId === p.id), onclick: () => apply(F.setAccountOwner(state, a.id, a.titularId === p.id ? null : p.id)) }, p.name))) : null),
-            h('td', { class: 'r' }, a.fixed ? h('span', { class: 'tag' }, 'Fija') :
-              h('button', { type: 'button', class: 'icon danger', 'aria-label': 'Quitar ' + a.name, onclick: () => apply(C.removeAccount(state, a.id)) }, 'Quitar'))))))),
+            h('td', { class: 'r' }, h('div', { class: 'row', style: 'gap:6px;justify-content:flex-end' },
+              h('button', { type: 'button', class: 'icon', id: 'acc-edit-' + a.id, 'aria-label': 'Editar ' + a.name, onclick: () => { acctEdit = { id: a.id, name: a.name, type: a.type, alias: a.alias || '' }; flash = null; render(); } }, 'Editar'),
+              a.fixed ? h('span', { class: 'tag' }, 'Fija') : h('button', { type: 'button', class: 'icon danger', 'aria-label': 'Quitar ' + a.name, onclick: () => apply(C.removeAccount(state, a.id)) }, 'Quitar')))))))),
         h('div', { class: 'stack' },
           h('span', { class: 'small', style: 'font-weight:600' }, 'Agregar una cuenta: ¿de qué tipo es?'),
           h('div', { class: 'chips' }, typeBtns),
@@ -273,6 +274,22 @@
           h('p', { class: 'muted small' }, 'Sirve para que el aviso de tope de monotributo funcione desde el primer día. Si no lo sabés, dejalo vacío: el aviso te va a decir que todavía está incompleto.'),
           h('div', { class: 'grid2' }, state.partners.map((p, i) => h('label', { class: 'field', for: 'fac-' + i }, p.name + ': facturó en 12 meses',
             h('input', { id: 'fac-' + i, type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: (p.facturacionPrevia || []).length ? C.formatMoney(p.facturacionPrevia.reduce((a, x) => a + x, 0)).replace('$ ', '') : '', onchange: e => apply(F.setSocio(state, p.id, { facturacion12m: e.target.value })) }))))) : null);
+    },
+    gastos() {
+      const fcs = state.fixedCosts || [];
+      const has = n => fcs.some(f => C.normalizeText(f.name) === C.normalizeText(n));
+      const addCustom = () => { const inp = document.getElementById('gf-new'); if (apply(C.addFixedCost(state, { name: inp.value }))) focusLater('gf-new'); };
+      return h('div', { class: 'stack' },
+        h('span', { style: 'font-weight:600' }, 'Tocá los que tenés:'),
+        h('div', { class: 'chips' }, C.FIXED_CATALOG.map(n => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(has(n)), onclick: () => { const f = fcs.find(x => C.normalizeText(x.name) === C.normalizeText(n)); apply(f ? C.removeFixedCost(state, f.id) : C.addFixedCost(state, { name: n })); } }, n))),
+        h('div', { class: 'inline-add' }, h('input', { id: 'gf-new', type: 'text', placeholder: 'Otro gasto fijo', 'aria-label': 'Otro gasto fijo', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addCustom(); } } }), h('button', { type: 'button', onclick: addCustom }, 'Agregar')),
+        fcs.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Gasto'), h('th', { class: 'r' }, 'Cuánto es por mes (aprox.)'), h('th', null, ''))),
+          h('tbody', null, fcs.map((f, i) => h('tr', null, h('td', null, f.name),
+            h('td', { class: 'r', style: 'width:46%' }, h('input', { id: 'gf-amt-' + i, type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: f.amount == null ? '' : C.formatMoney(f.amount).replace('$ ', ''), 'aria-label': 'Importe de ' + f.name, onchange: e => apply(C.setFixedCost(state, f.id, { amount: e.target.value })) })),
+            h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar ' + f.name, onclick: () => apply(C.removeFixedCost(state, f.id)) }, '×'))))),
+          h('tfoot', null, h('tr', null, h('td', null, 'Total por mes'), h('td', { class: 'r' }, h('span', { class: 'amount' }, C.formatMoney(fcs.reduce((t, f) => t + (f.amount || 0), 0)))), h('td', null, ''))))) : null,
+        h('p', { class: 'muted small' }, 'Es una lista para no olvidarte de nada: cuando pagues uno en Caja, el importe aparece solo y lo podés cambiar. En el resumen cuenta recién cuando lo pagás.'));
     },
     equipo() {
       return h('div', { class: 'stack' },
@@ -321,6 +338,23 @@
     },
   };
 
+  let acctEdit = null;
+  function accountEditor(a) {
+    const e = acctEdit;
+    const save = () => {
+      let st = state, r;
+      if (!a.fixed && e.name !== a.name) { r = C.renameAccount(st, a.id, e.name); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } st = r.state; }
+      if (!a.fixed && e.type !== a.type) { r = C.setAccountType(st, a.id, e.type); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } st = r.state; }
+      r = C.setAccountAlias(st, a.id, e.alias); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } st = r.state;
+      acctEdit = null; flash = null; set(st); toast('Cuenta guardada');
+    };
+    return h('div', { class: 'card flat', style: 'background:var(--surface-2)' },
+      a.fixed ? h('strong', null, 'Efectivo') : h('label', { class: 'field', for: 'ae-name' }, 'Nombre', h('input', { id: 'ae-name', type: 'text', value: e.name, oninput: ev => { e.name = ev.target.value; } })),
+      a.fixed ? null : h('div', { class: 'chips' }, Object.entries(C.ACCOUNT_TYPES).filter(([k]) => k !== 'efectivo').map(([k, v]) => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(e.type === k), onclick: () => { e.type = k; render(); } }, v.label))),
+      a.fixed ? null : h('label', { class: 'field', for: 'ae-alias' }, 'Alias para transferir', h('span', { class: 'hint' }, 'Opcional. Sale en los remitos para que te paguen'), h('input', { id: 'ae-alias', type: 'text', value: e.alias, placeholder: 'mi.negocio.banco', oninput: ev => { e.alias = ev.target.value; } })),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ae-save', onclick: save }, 'Guardar cambios'), h('button', { type: 'button', onclick: () => { acctEdit = null; render(); } }, 'Cancelar')));
+  }
+
   function listEditor(key, title, placeholder, hint, compact) {
     const id = 'add-' + key;
     const add = () => {
@@ -354,6 +388,7 @@
     proveedores: '¿A quién le comprás mercadería?',
     remitos: 'Cadelo genera tus remitos con número automático y correlativo.',
     alertas: '¿Cuándo querés que te avisemos? Cada negocio pone sus tiempos.',
+    gastos: '¿Qué gastos fijos tiene tu negocio todos los meses?',
   };
 
   /* ---------- Pantallas ---------- */
@@ -432,13 +467,13 @@
   function currentRoute() {
     const r = (location.hash || '#inicio').slice(1);
     const m = MODULES.find(x => x.id === r);
-    if (!m || (m.ships && state.business.ships === false)) return 'inicio';
+    if (!m) return 'inicio';
     return r;
   }
 
   function viewShell() {
     const route = currentRoute();
-    const nav = MODULES.filter(m => !(m.ships && state.business.ships === false)).map(m =>
+    const nav = MODULES.map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
     const views = { inicio: viewHome, tablero: viewBoard, configuracion: viewConfig, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
@@ -482,13 +517,18 @@
       ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
       ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
       ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
-      b.ships !== false ? ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { tab: 'pendientes' }; location.hash = '#deposito'; render(); }] : null,
+      ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { tab: 'pendientes' }; location.hash = '#deposito'; render(); }],
     ];
     return h('div', { class: 'page' },
       h('div', { class: 'hello' }, logoBox('logo'),
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'muted', style: 'text-transform:capitalize' }, longDate()), h('h1', null, greeting() + ', ' + (b.name || 'bienvenido') + '.'))),
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#tablero', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver tablero →')),
+      !state.clients.length && !state.remitos.length ? h('section', { class: 'card' }, h('h2', null, 'Traé tus datos'),
+        h('p', { class: 'muted' }, 'Si ya venías trabajando con otro sistema o con planillas, empezá por acá. Si no, saltealo: los clientes y remitos se van creando a medida que cargás.'),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'primary', id: 'home-imp-cli', onclick: () => { clientUI = { mode: 'importar', step: 'archivo' }; location.hash = '#clientes'; render(); } }, '1. Importar clientes'),
+          h('button', { type: 'button', id: 'home-imp-rem', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; location.hash = '#remitos'; render(); } }, '2. Importar remitos'))) : null,
       h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
         h('div', { class: 'quick' }, actions.filter(Boolean).map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
       h('div', { class: 'msg info' }, 'Versión demo: los datos se guardan en este navegador. Descargá un respaldo cada tanto desde Configuración.'));
@@ -511,8 +551,8 @@
       b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
       gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
-      state.business.ships !== false && D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
-      state.business.ships !== false && (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
+      D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
+      (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
       ...F.alertasMonotributo(state, td).map(a => [a.nivel === 'atencion' ? 'warn' : 'info', state.business.language === 'tecnico' ? a.tecnico : a.sencillo, '#caja', () => { cajaUI = { tab: 'impuestos' }; }]),
     ].filter(Boolean);
@@ -1152,7 +1192,7 @@
             s.comisiones ? row('Comisiones de cobro', s.comisiones) : null))),
           h('div', { class: 'stack' }, h('strong', null, 'Compras por proveedor'),
             Object.keys(s.bySupplier).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(s.bySupplier).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v)))) : h('p', { class: 'muted small' }, 'Sin compras en el período.'),
-            state.business.ships !== false ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientes', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
+            true ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientes', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
               h('tr', null, h('td', null, h('strong', null, 'Resultado')), h('td', { class: 'r' }, h('strong', { class: s.envios.resultado < 0 ? 'neg' : '' }, money(s.envios.resultado))))))] : null))),
       h('section', { class: 'card' }, h('h3', null, 'Cortes semanales (lunes a domingo)'),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
@@ -1222,7 +1262,7 @@
           h('label', { class: 'field', for: 'cob-amount' }, 'Importe que pagó', h('input', { id: 'cob-amount', type: 'text', inputmode: 'decimal', class: 'money', value: f.amount, placeholder: '$ 0', oninput: e => { f.amount = e.target.value; }, onchange: () => render() })),
           h('label', { class: 'field', for: 'cob-date' }, 'Fecha', h('input', { id: 'cob-date', type: 'date', value: f.date, onchange: e => { f.date = e.target.value; } }))),
         h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿A qué cuenta entró?'), accountChips(f.accountId, id => { f.accountId = id; render(); }, 'cob-acc')),
-        state.business.ships !== false ? h('div', { class: 'stack', style: 'gap:6px' },
+        true ? h('div', { class: 'stack', style: 'gap:6px' },
           h('button', { type: 'button', class: 'chip toggle', id: 'cob-ship-toggle', 'aria-pressed': String(f.hasShipping), onclick: () => { f.hasShipping = !f.hasShipping; render(); if (f.hasShipping) focusLater('cob-ship'); } }, 'Incluye envío'),
           f.hasShipping ? h('label', { class: 'field', for: 'cob-ship', style: 'max-width:260px' }, 'Parte del envío', h('input', { id: 'cob-ship', type: 'text', inputmode: 'decimal', class: 'money', value: f.shipping, placeholder: '$ 8.000', oninput: e => { f.shipping = e.target.value; }, onchange: () => render() })) : null) : null,
         h('div', { class: 'stack', style: 'gap:6px' },
@@ -1258,6 +1298,9 @@
         h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: 'Proveedor', 'aria-label': 'Proveedor', oninput: e => { f.detail = e.target.value; } })) : null,
       f.kind === 'pago' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Tipo de gasto'),
         h('div', { class: 'chips' }, Object.entries(X.FAMILIES).filter(([k]) => k !== 'compra').map(([k, v]) => h('button', { type: 'button', id: 'fam-' + k, class: 'chip toggle', 'aria-pressed': String(f.family === k), onclick: () => { f.family = k; render(); } }, v.label))),
+        f.family === 'fijos' && (state.fixedCosts || []).length ? (() => { const st = X.fixedCostsStatus(state, (f.date || today()).slice(0, 7)); const falta = st.filter(x => x.pending);
+          return h('div', { class: 'stack', style: 'gap:6px' }, h('div', { class: 'chips' }, st.map(x => h('button', { type: 'button', id: 'gf-pay-' + x.id, class: 'chip toggle', 'aria-pressed': String(f.detail === x.name), onclick: () => { f.detail = x.name; if (x.amount != null) f.amount = C.formatMoney(x.amount).replace('$ ', ''); render(); focusLater('mov-amount'); } }, (x.pending ? '' : '✓ ') + x.name))),
+            falta.length ? h('p', { class: 'small muted' }, 'Falta pagar este mes: ' + falta.map(x => x.name + (x.amount ? ' (' + C.formatMoney(x.amount) + ')' : '')).join(', ') + '.') : h('p', { class: 'small muted' }, 'Ya pagaste todos los gastos fijos de este mes.')); })() : null,
         f.family === 'sueldos' ? pick(state.people, f.personId, x => { f.personId = x.id; f.detail = (f.detail || 'Sueldo') ; f.detail = 'Sueldo ' + x.name; render(); }, 'Cargá las personas que trabajan en Configuración.') : null,
         f.family === 'envios' && state.shipping.length ? pick(state.shipping, null, x => { f.detail = x.name; render(); }, '') : null,
         f.family === 'impuestos' ? h('div', { class: 'chips' }, [...F.taxOptions(state), 'SIRCREB (retención del banco)'].map(x => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(f.detail === x), onclick: () => { f.detail = x; autoTax(f); render(); } }, x))) : null,

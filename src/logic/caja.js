@@ -340,7 +340,16 @@
     return { ok: true, state: { ...state, closedUntil: until < (state.openingDate || '') ? null : until, log: [...(state.log || []), { at: new Date().toISOString(), what: 'Reapertura desde ' + date }] } };
   }
 
+  // Gastos fijos del mes: cuánto se pagó de cada uno (por nombre) y cuáles faltan.
+  function fixedCostsStatus(state, month) {
+    return (state.fixedCosts || []).map(f => {
+      const paid = r2(movs(state).filter(m => m.type === 'egreso' && m.family === 'fijos' && m.date.slice(0, 7) === month && C.normalizeText(m.detail) === C.normalizeText(f.name)).reduce((t, m) => t + m.amount, 0));
+      return { ...f, paid, pending: paid === 0 };
+    });
+  }
+
   return {
+    fixedCostsStatus,
     FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
     registerCobro, settleCobro, applyCredit, registerReturn, registerEgreso, registerPartner, registerTransfer, deleteMovement,
     balances, periodSummary, weeks, weeklyCuts, debtors, creditors, cashCount, closeUntil, reopenFrom, daysBetween,

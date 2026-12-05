@@ -166,3 +166,13 @@ test('semana cerrada: no se puede cargar ni borrar hasta reabrir', () => {
   assert.equal(s.closedUntil, '2026-11-08');
   assert.ok(X.deleteMovement(s, id).ok);
 });
+
+test('gastos fijos del mes: pagados y pendientes', () => {
+  let { s, banco } = setup();
+  s = C.addFixedCost(s, { name: 'Alquiler', amount: 150000 }).state;
+  s = C.addFixedCost(s, { name: 'Luz', amount: 20000 }).state;
+  s = X.registerEgreso(s, { date: '2026-11-10', family: 'fijos', detail: 'Alquiler', accountId: banco, amount: 150000 }).state;
+  const st = X.fixedCostsStatus(s, '2026-11');
+  assert.deepEqual(st.map(x => [x.name, x.paid, x.pending]), [['Alquiler', 150000, false], ['Luz', 0, true]]);
+  assert.equal(X.fixedCostsStatus(s, '2026-12')[0].pending, true);
+});
