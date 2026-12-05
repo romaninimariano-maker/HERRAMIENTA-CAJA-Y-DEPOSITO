@@ -2,6 +2,8 @@
 
 Notas tomadas durante la prueba completa de la demo. Para revisar área por área y decidir qué se corrige.
 
+**Estado (05/12/2026):** áreas A a G corregidas y publicadas. Quedan para más adelante: la nota 23 (pedidos → remito o factura), la parte guiada de la nota 8 (hoy solo está el atajo "Traé tus datos"), la nota 15 con usuarios reales (hoy es una clave en el aparato), el envío automático de la nota 25 (versión en línea) y los módulos nuevos del área H.
+
 ## A. Toda la app
 - **1.** El texto de ayuda de los campos desaparece apenas se toca el campo (en todos los campos).
 - **4.** La tecla Tab sigue el orden natural de carga (hoy en "Con cuánto arrancás" salta primero a la fecha). Revisar todas las pantallas.

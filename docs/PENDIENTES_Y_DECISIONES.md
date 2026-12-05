@@ -13,9 +13,11 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 | 5 | Depósito y Logística: envíos con control y bloqueos, mensajeros y tarifario, hoja de ruta, rendición de la moto | ✅ Lista |
 | 6 | Tablero con alertas y exportar a Excel para el contador | ✅ Lista |
 
-**Próximo paso:** pruebas de Mariano y Carolina con casos reales, y lista de ajustes.
+| 7 | Correcciones de la prueba del 05/12 (áreas A a G de `docs/NOTAS_PRUEBA_05-12-2026.md`), con menú Reportes y clave para ver los números | ✅ Lista |
 
-_Última actualización: 1/12/2026_
+**Próximo paso:** módulos nuevos (Proveedores, Compras y Stock, Sueldos) y lo que quedó para más adelante de la prueba: pedidos → remito o factura (nota 23), arranque guiado con importación (nota 8), permisos por usuario (nota 15, versión en línea), envío automático de remitos (nota 25, versión en línea).
+
+_Última actualización: 5/12/2026_
 
 ## ⏳ Pendientes
 
