@@ -9,13 +9,14 @@
   const D = window.CadeloDeposito;
   const F = window.CadeloFiscal;
   const P = window.CadeloReportes;
+  const PV = window.CadeloProveedores;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
 
   /* ---------- Estado y guardado ---------- */
   let state = load();
-  try { state = window.CadeloClients.ensureCodes(state); } catch (e) { /* nada */ }
+  try { state = window.CadeloClients.ensureCodes(state); state = window.CadeloProveedores.ensureSuppliers(state); } catch (e) { /* nada */ }
   let storageOk = true;
   let downloads = null;
   let flash = null; // { kind, text } mensaje de error del paso
@@ -98,7 +99,7 @@
         if (!f) return;
         const r = C.parseBackup(await f.text());
         if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-        flash = null; set(r.state); toast('Respaldo restaurado'); if (onDone) onDone();
+        flash = null; set(PV.ensureSuppliers(K.ensureCodes(r.state))); toast('Respaldo restaurado'); if (onDone) onDone();
       },
     });
   }
@@ -309,7 +310,14 @@
         listEditor('pickupPoints', 'Puntos de retiro', 'Por ejemplo: Local Caballito, Flores', 'Lugares donde los clientes pueden retirar.'));
     },
     proveedores() {
-      return listEditor('suppliers', 'Proveedores y marcas de mercadería', 'Por ejemplo: Indu, Billú, Skin', 'Sirve para ver en qué se va la plata de las compras.');
+      const add = () => { const inp = document.getElementById('add-suppliers'); const r = PV.addSupplier(state, { name: inp.value }); if (apply(r)) focusLater('add-suppliers'); };
+      return h('div', { class: 'stack' },
+        h('span', { style: 'font-weight:600' }, 'Proveedores y marcas', h('span', { class: 'muted small', style: 'font-weight:450' }, ' · Es opcional. Después completás sus datos en Proveedores, o los importás desde Excel.')),
+        (state.suppliers || []).length ? h('div', { class: 'chips' }, state.suppliers.map(x => h('span', { class: 'chip' }, x.name,
+          h('button', { type: 'button', 'aria-label': 'Quitar ' + x.name, onclick: () => apply(PV.removeSupplier(state, x.id)) }, '×')))) : null,
+        h('div', { class: 'inline-add' },
+          h('input', { id: 'add-suppliers', type: 'text', placeholder: 'Por ejemplo: la textil, la imprenta', 'aria-label': 'Nuevo proveedor', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); add(); } } }),
+          h('button', { type: 'button', onclick: add }, 'Agregar')));
     },
     remitos() {
       const n = state.remitoNumbering;
@@ -386,7 +394,7 @@
     saldos: '¿Con cuánta plata arranca cada cuenta hoy? Si no lo sabés ahora, lo completás después.',
     equipo: '¿Quiénes trabajan con vos? Sirve para saber quién preparó, controló o cobró.',
     envios: '¿Cómo entregás y dónde pueden retirar?',
-    proveedores: '¿A quién le comprás mercadería?',
+    proveedores: '¿A quién le comprás mercadería o servicios?',
     remitos: 'Cadelo genera tus remitos con número automático y correlativo.',
     alertas: '¿Cuándo querés que te avisemos? Cada negocio pone sus tiempos.',
     gastos: '¿Qué gastos fijos tiene tu negocio todos los meses?',
@@ -454,6 +462,7 @@
     { id: 'reportes', label: 'Reportes' },
     { id: 'tablero', label: 'Tablero', hidden: true },
     { id: 'clientes', label: 'Clientes' },
+    { id: 'proveedores', label: 'Proveedores' },
     { id: 'remitos', label: 'Remitos', needs: 'deposito' },
     { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', needs: 'deposito' },
@@ -483,7 +492,7 @@
     const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.upsell || lockedFeatures().length)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const mod = MODULES.find(m => m.id === route);
     const body = mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
     return h('div', { class: 'shell' },
@@ -505,6 +514,7 @@
     if (id === 'deposito') depUI = { tab: 'pendientes' };
     if (id === 'logistica') logUI = { tab: 'hoja' };
     if (id === 'reportes') repUI = { view: null };
+    if (id === 'proveedores') provUI = { mode: 'list' };
     flash = null; confirming = null;
     if (currentRoute() === id) render();
   }
@@ -549,6 +559,242 @@
   }
   let welcomePlans = false;
 
+  /* ---------- Buscador genérico (proveedores, artículos) ---------- */
+  function picker({ id, placeholder, label, search, name, meta, onPick, onCreate, createText }) {
+    const wrap = h('div', { class: 'picker' });
+    const input = h('input', { id, type: 'search', autocomplete: 'off', placeholder, 'aria-label': label || placeholder, role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id + '-list' });
+    const list = h('ul', { class: 'picker-list', id: id + '-list', role: 'listbox', hidden: true });
+    let items = []; let hi = 0;
+    function paint() {
+      const q = input.value;
+      const res = search(q);
+      items = res.map(x => ({ kind: 'item', x }));
+      const nm = C.cleanName(q);
+      if (onCreate && nm && !res.some(x => C.normalizeText(name(x)) === C.normalizeText(nm))) items.push({ kind: 'create', name: nm });
+      hi = Math.min(hi, Math.max(items.length - 1, 0));
+      list.replaceChildren(...items.map((it, i) => h('li', { role: 'option', 'aria-selected': String(i === hi), class: 'picker-item' + (it.kind === 'create' ? ' create' : ''),
+        onmousedown: e => { e.preventDefault(); choose(i); }, onmousemove: () => { if (hi !== i) { hi = i; paint(); } } },
+        it.kind === 'item' ? [h('span', { class: 'pi-name' }, name(it.x)), h('span', { class: 'pi-meta' }, meta ? meta(it.x) : '')] : [h('span', { class: 'pi-name' }, (createText || '＋ Crear «{n}»').replace('{n}', it.name))])),
+        ...(q && !items.length ? [h('li', { class: 'picker-empty', role: 'presentation' }, 'No hay resultados.')] : []));
+      const open = items.length > 0 || !!q;
+      list.hidden = !open; input.setAttribute('aria-expanded', String(open));
+    }
+    function choose(i) {
+      const it = items[i]; if (!it) return;
+      close(); input.value = '';
+      if (it.kind === 'item') onPick(it.x); else onCreate(it.name);
+    }
+    function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); }
+    input.addEventListener('input', () => { hi = 0; paint(); });
+    input.addEventListener('focus', paint);
+    input.addEventListener('blur', () => setTimeout(close, 120));
+    input.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) paint(); hi = Math.min(hi + 1, items.length - 1); paint(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(hi - 1, 0); paint(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (list.hidden) paint(); choose(hi); }
+      else if (e.key === 'Escape') { close(); }
+    });
+    wrap.append(input, list);
+    return wrap;
+  }
+
+  /* ---------- Importar desde Excel (genérico) ---------- */
+  // cfg: { ui, setUi(u), title, noun, fields, detect, plan, applyPlan, cols: [[label, key]], onBack, onDone }
+  function importWizard(cfg) {
+    const u = cfg.ui;
+    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: cfg.onBack }, '← Volver'));
+    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, cfg.title), h('h1', null, 'Desde un Excel')));
+    const err = flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null;
+    if (u.step === 'archivo') {
+      return h('div', { class: 'page' }, back, head, err,
+        h('section', { class: 'card' },
+          h('p', null, 'Subí la planilla tal cual la baja tu sistema: .xls, .xlsx o .csv. Cadelo encuentra los títulos y saltea encabezados, filas vacías y totales.'),
+          h('div', { class: 'row' }, h('span', { class: 'btn file-btn primary', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Elegir archivo',
+            h('input', { id: 'import-file', type: 'file', accept: '.xls,.xlsx,.csv,.ods', 'aria-label': 'Elegir archivo', onchange: async e => {
+              const f = e.target.files && e.target.files[0]; if (!f) return;
+              try {
+                const rows = await readSheet(f);
+                const det = cfg.detect(rows);
+                if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
+                flash = null; cfg.setUi({ step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }); render();
+              } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
+            } }))),
+          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')));
+    }
+    if (u.step === 'columnas') {
+      const plan = cfg.plan(u.rows, u.headerRow, u.columns);
+      const fieldRow = (f, spec) => h('div', { class: 'stack', style: 'gap:6px' },
+        h('span', { style: 'font-weight:600' }, spec.label, spec.required ? ' *' : h('span', { class: 'muted small', style: 'font-weight:450' }, ' (opcional)')),
+        h('div', { class: 'chips' },
+          u.headers.map(hd => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] === hd.index), onclick: () => {
+            const cols = { ...u.columns };
+            for (const k of Object.keys(cols)) if (cols[k] === hd.index) delete cols[k];
+            cols[f] = hd.index; cfg.setUi({ ...u, columns: cols }); render();
+          } }, hd.label)),
+          spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; cfg.setUi({ ...u, columns: cols }); render(); } }, 'No tiene')));
+      const n = plan.ok ? (plan.summary.added + (plan.summary.updated || 0)) : 0;
+      return h('div', { class: 'page' }, back, head, err,
+        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
+          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
+          Object.entries(cfg.fields).map(([f, spec]) => fieldRow(f, spec))),
+        plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+            h('thead', null, h('tr', null, cfg.cols.map(([l]) => h('th', null, l)))),
+            h('tbody', null, plan.items.slice(0, 6).map(it => h('tr', null, cfg.cols.map(([, k]) => h('td', { class: 'small' }, it[k] == null || it[k] === '' ? '—' : String(it[k])))))))),
+          h('div', { class: 'msg info' }, h('strong', null, plan.summary.total + ' ' + cfg.noun + ' encontrados. '),
+            plan.summary.added + ' nuevos', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban y se completan' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas se ignoran (sin nombre o repetidas)' : '', '.'),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'do-import', disabled: !n, onclick: () => {
+            const r = cfg.applyPlan(plan); set(r.state); cfg.setUi({ step: 'listo', summary: plan.summary }); render(); scrollTop();
+          } }, 'Importar ' + n + ' ' + cfg.noun))) : h('div', { class: 'msg error' }, plan.error));
+    }
+    return h('div', { class: 'page' }, back, head,
+      h('section', { class: 'card' }, h('h3', null, '¡Importación lista!'),
+        h('p', null, u.summary.added + ' ' + cfg.noun + ' nuevos' + (u.summary.updated ? ', ' + u.summary.updated + ' completados' : '') + '.'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'import-done', onclick: cfg.onDone }, 'Ver ' + cfg.noun))));
+  }
+
+  /* ---------- Proveedores ---------- */
+  let provUI = { mode: 'list' };
+  const supplierById = id => (state.suppliers || []).find(p => p.id === id);
+  const supplierSearch = q => PV.search(state, q, 10);
+  const supplierMeta = p => [p.code, PV.KINDS[p.kind], p.ctaCte ? 'Cuenta corriente' : null].filter(Boolean).join(' · ');
+  function openSupplier(p) { provUI = { mode: 'ficha', id: p.id }; flash = null; confirming = null; render(); scrollTop(); }
+  function createSupplier(name, then) {
+    const r = PV.addSupplier(state, { name });
+    if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+    flash = null; state = r.state; save(); toast('Proveedor creado'); then(r.supplier);
+  }
+  function supplierPicker(id, onPick, placeholder) {
+    return picker({ id, placeholder: placeholder || 'Buscar proveedor: nombre, código o CUIT', label: 'Buscar proveedor', search: supplierSearch, name: p => p.name, meta: supplierMeta,
+      onPick, onCreate: name => createSupplier(name, onPick), createText: '＋ Crear «{n}» como proveedor nuevo' });
+  }
+
+  function viewProveedores() {
+    if (provUI.mode === 'ficha') return viewSupplierCard();
+    if (provUI.mode === 'importar') return importWizard({ ui: provUI, setUi: u => { provUI = { mode: 'importar', ...u }; }, title: 'Importar proveedores', noun: 'proveedores', fields: PV.IMPORT_FIELDS,
+      detect: rows => PV.detectColumns(rows), plan: (rows, hr, cols) => PV.planImport(state, rows, hr, cols), applyPlan: plan => PV.applyImport(state, plan),
+      cols: [['Nombre', 'name'], ['Código', 'extCode'], ['CUIT', 'cuit'], ['Teléfono', 'phone']], onBack: () => { provUI = { mode: 'list' }; flash = null; render(); }, onDone: () => { provUI = { mode: 'list' }; render(); } });
+    const td = today();
+    const all = (state.suppliers || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const pay = PV.payables(state, td);
+    return h('div', { class: 'page' },
+      h('div', { class: 'page-head' },
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Proveedores'), h('h1', null, all.length ? all.length + ' proveedores' : 'Tus proveedores')),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', id: 'prov-import', onclick: () => { provUI = { mode: 'importar', step: 'archivo' }; flash = null; render(); } }, 'Importar desde Excel'),
+          h('button', { type: 'button', class: 'primary', id: 'prov-new', onclick: () => { focusLater('prov-search'); toast('Escribí el nombre y elegí «Crear»'); } }, 'Nuevo proveedor'))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('div', { class: 'card' },
+        h('label', { class: 'field', for: 'prov-search' }, 'Buscar o crear', h('span', { class: 'hint' }, 'Escribí unas letras del nombre. También busca por código o CUIT.')),
+        supplierPicker('prov-search', openSupplier)),
+      pay.overdue.length || pay.soon.length ? h('div', { class: 'msg warn' }, h('strong', null, 'A pagar: '),
+        pay.overdue.length ? plural(pay.overdue.length, 'factura vencida', 'facturas vencidas') + ' (' + C.formatMoney(pay.overdue.reduce((t, x) => t + x.due, 0)) + ')' : '',
+        pay.overdue.length && pay.soon.length ? ' · ' : '',
+        pay.soon.length ? plural(pay.soon.length, 'vence', 'vencen') + ' en los próximos 7 días (' + C.formatMoney(pay.soon.reduce((t, x) => t + x.due, 0)) + ')' : '', '.') : null,
+      !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no tenés proveedores'), h('p', null, 'Importalos desde un Excel o creá el primero escribiendo su nombre en el buscador. El proveedor es opcional: no hace falta para cargar gastos o artículos.'))
+        : h('div', { class: 'card', style: 'padding:8px 12px' }, h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+            h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Qué te vende'), h('th', null, 'Teléfono'), h('th', { class: 'r' }, 'Le debés'))),
+            h('tbody', null, all.map(p => { const a = PV.supplierAccount(state, p.id, td);
+              return h('tr', { tabindex: '0', onclick: () => openSupplier(p), onkeydown: e => { if (e.key === 'Enter') openSupplier(p); } },
+                h('td', null, h('strong', null, p.name)), h('td', { class: 'num small muted' }, [p.code, p.extCode].filter(Boolean).join(' · ')), h('td', { class: 'small' }, PV.KINDS[p.kind]),
+                h('td', { class: 'small' }, p.phone || h('span', { class: 'muted' }, '—')),
+                h('td', { class: 'r' }, p.ctaCte ? (a.debt ? h('span', { class: a.overdue ? 'neg' : '' }, money(a.debt)) : h('span', { class: 'muted' }, '—')) : h('span', { class: 'muted small' }, 'Paga al contado'))); }))))));
+  }
+
+  function viewSupplierCard() {
+    const p = supplierById(provUI.id);
+    if (!p) { provUI = { mode: 'list' }; return viewProveedores(); }
+    const td = today();
+    const FIELDS = ['name', 'contact', 'phone', 'email', 'cuit', 'alias', 'cbu', 'address', 'notes', 'extCode'];
+    if (!provUI.draft || provUI.draftFor !== p.id) provUI = { ...provUI, draftFor: p.id, dirty: false, draft: Object.fromEntries(FIELDS.map(f => [f, p[f] || ''])) };
+    const d = provUI.draft;
+    const field = (f, label, hint, attrs) => h('label', { class: 'field', for: 'prov-' + f }, label, hint ? h('span', { class: 'hint' }, hint) : null,
+      h('input', { id: 'prov-' + f, type: 'text', value: d[f] || '', ...(attrs || {}), oninput: e => { d[f] = e.target.value; if (!provUI.dirty) { provUI.dirty = true; render(); } } }));
+    const saveDraft = () => { const r = PV.updateSupplier(state, p.id, d); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return false; } flash = null; provUI = { ...provUI, dirty: false, draft: null, leaving: false }; set(r.state); toast('Cambios guardados'); return true; };
+    const discard = () => { provUI = { ...provUI, dirty: false, draft: null, leaving: false }; flash = null; render(); };
+    const goBack = () => { if (provUI.dirty) { provUI = { ...provUI, leaving: true }; render(); return; } provUI = { mode: 'list' }; flash = null; confirming = null; render(); };
+    const saveBar = provUI.dirty ? h('div', { class: 'savebar' }, h('span', null, provUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : 'Tenés cambios sin guardar.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'prov-save', onclick: () => { const leaving = provUI.leaving; if (saveDraft() && leaving) { provUI = { mode: 'list' }; render(); } } }, 'Guardar cambios'),
+        h('button', { type: 'button', id: 'prov-cancel', onclick: () => { const leaving = provUI.leaving; discard(); if (leaving) { provUI = { mode: 'list' }; render(); } } }, provUI.leaving ? 'Salir sin guardar' : 'Cancelar'))) : null;
+    const acc = PV.supplierAccount(state, p.id, td);
+    const bf = provUI.bill || (provUI.bill = { date: td, number: '', amount: '', dueDate: '' });
+    const pays = (state.movements || []).filter(m => m.type === 'egreso' && (m.supplierId === p.id)).sort((a, b) => b.date.localeCompare(a.date));
+    const vig = (state.supplierBills || []).filter(b => b.supplierId === p.id && b.status === 'vigente').sort((a, b) => b.date.localeCompare(a.date));
+    const unpaid = new Map(PV.unpaidBills(state, p.id).map(x => [x.bill.id, x.due]));
+    const goPay = () => { movForm = { ...newMov(), kind: 'proveedor', supplierId: p.id }; cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); focusLater('mov-amount'); };
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: goBack }, '← Volver a proveedores')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha del proveedor · ' + (p.code || '')), h('h1', null, p.name)),
+        h('button', { type: 'button', class: 'primary', id: 'prov-pay', onclick: goPay }, 'Registrar un pago')),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      saveBar,
+      h('section', { class: 'card' }, h('h3', null, 'Qué te vende'),
+        h('div', { class: 'chips' }, Object.entries(PV.KINDS).map(([k, l]) => h('button', { type: 'button', id: 'prov-kind-' + k, class: 'chip toggle', 'aria-pressed': String(p.kind === k), onclick: () => apply(PV.updateSupplier(state, p.id, { kind: k })) }, l))),
+        h('p', { class: 'small muted' }, p.kind === 'servicio' ? 'Sus pagos van a «Gastos variables».' : 'Sus pagos van a «Compra de mercadería».')),
+      h('section', { class: 'card' }, h('h3', null, 'Datos'),
+        h('div', { class: 'grid2' }, field('name', 'Nombre'), field('contact', 'Contacto', 'Vendedor o persona de referencia'), field('phone', 'Teléfono', 'Para WhatsApp', { inputmode: 'tel' }), field('email', 'Email', null, { inputmode: 'email' }),
+          field('cuit', 'CUIT', null, { inputmode: 'numeric' }), field('extCode', 'Código en tu sistema', 'Opcional')),
+        h('h3', null, 'Para pagarle'),
+        h('div', { class: 'grid2' }, field('alias', 'Alias'), field('cbu', 'CBU o CVU', null, { inputmode: 'numeric' })),
+        field('address', 'Dirección'), field('notes', 'Notas internas', 'Solo las ven ustedes')),
+      saveBar ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: saveDraft }, 'Guardar cambios'), h('button', { type: 'button', onclick: discard }, 'Cancelar')) : null,
+      h('section', { class: 'card' }, h('h3', null, 'Cuenta corriente'),
+        h('div', { class: 'chips' },
+          h('button', { type: 'button', id: 'prov-cc-no', class: 'chip toggle', 'aria-pressed': String(!p.ctaCte), onclick: () => apply(PV.updateSupplier(state, p.id, { ctaCte: false })) }, 'Le pago al contado'),
+          h('button', { type: 'button', id: 'prov-cc-si', class: 'chip toggle', 'aria-pressed': String(!!p.ctaCte), onclick: () => apply(PV.updateSupplier(state, p.id, { ctaCte: true })) }, 'Me da plazo (cuenta corriente)')),
+        p.ctaCte ? [
+          h('label', { class: 'field', for: 'prov-term', style: 'max-width:240px' }, 'Plazo de pago habitual', h('span', { class: 'hint' }, 'Días desde la factura'),
+            h('input', { id: 'prov-term', type: 'text', inputmode: 'numeric', value: String(p.termDays == null ? 30 : p.termDays), onchange: e => apply(PV.updateSupplier(state, p.id, { termDays: e.target.value })) })),
+          h('div', { class: 'stats' }, statMoney('Le debés', acc.debt), statMoney('Vencido', acc.overdue), acc.credit ? statMoney('A tu favor (anticipo)', acc.credit) : null,
+            h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, acc.nextDue ? fmtDate(acc.nextDue) : '—'), h('span', { class: 'stat-l' }, 'Próximo vencimiento'))),
+          h('h3', null, 'Cargar una factura o compra a pagar'),
+          h('div', { class: 'grid2' },
+            h('label', { class: 'field', for: 'bill-amount' }, 'Importe', h('input', { id: 'bill-amount', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: bf.amount, oninput: e => { bf.amount = e.target.value; } })),
+            h('label', { class: 'field', for: 'bill-number' }, 'Número de factura o remito', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'bill-number', type: 'text', value: bf.number, oninput: e => { bf.number = e.target.value; } })),
+            h('label', { class: 'field', for: 'bill-date' }, 'Fecha', h('input', { id: 'bill-date', type: 'date', value: bf.date, onchange: e => { bf.date = e.target.value; } })),
+            h('label', { class: 'field', for: 'bill-due' }, 'Vence', h('span', { class: 'hint' }, 'Si lo dejás vacío: fecha + ' + (p.termDays == null ? 30 : p.termDays) + ' días'), h('input', { id: 'bill-due', type: 'date', value: bf.dueDate, onchange: e => { bf.dueDate = e.target.value; } }))),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'bill-add', onclick: () => { const r = PV.addBill(state, { supplierId: p.id, ...bf }); if (apply(r)) { provUI.bill = null; render(); toast('Factura cargada: vence el ' + fmtDate(r.bill.dueDate)); } } }, 'Cargar factura')),
+          vig.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+            h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Vence'), h('th', { class: 'r' }, 'Importe'), h('th', { class: 'r' }, 'Falta'), h('th', null, ''))),
+            h('tbody', null, vig.map(b => { const due = unpaid.get(b.id) || 0;
+              return h('tr', null, h('td', { class: 'num small' }, fmtDate(b.date)), h('td', { class: 'num small' }, b.number || '—'),
+                h('td', { class: 'num small' }, h('span', { class: due && b.dueDate < td ? 'neg' : '' }, fmtDate(b.dueDate))), h('td', { class: 'r' }, money(b.amount)),
+                h('td', { class: 'r' }, due ? money(due) : h('span', { class: 'pill pill-ok' }, 'Pagada')),
+                h('td', { class: 'r' }, confirming === 'bill-' + b.id
+                  ? h('span', { class: 'row' }, h('button', { type: 'button', class: 'danger solid icon', onclick: () => { confirming = null; if (apply(PV.annulBill(state, b.id))) toast('Factura anulada'); } }, 'Sí, anular'), h('button', { type: 'button', class: 'icon', onclick: () => { confirming = null; render(); } }, 'No'))
+                  : h('button', { type: 'button', class: 'icon', onclick: () => { confirming = 'bill-' + b.id; render(); } }, 'Anular'))); })))) : h('p', { class: 'muted small' }, 'Sin facturas cargadas.'),
+          h('p', { class: 'small muted' }, 'Los pagos se aplican solos a la factura que vence primero. Si pagás de más, queda a tu favor para la próxima.')]
+          : h('p', { class: 'small muted' }, 'Cada pago sale de la caja en el momento. Si te da plazo, elegí «Me da plazo» y cargá sus facturas.')),
+      h('section', { class: 'card' }, h('h3', null, 'Pagos'),
+        pays.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Cuenta'), h('th', null, 'Nota'), h('th', { class: 'r' }, 'Importe'))),
+          h('tbody', null, pays.slice(0, 50).map(m => h('tr', null, h('td', { class: 'num small' }, fmtDate(m.date)), h('td', { class: 'small' }, accName(m.accountId)), h('td', { class: 'small' }, m.notes || '—'), h('td', { class: 'r' }, money(m.amount))))))) : h('p', { class: 'muted small' }, 'Todavía no le pagaste nada.')),
+      h('section', { class: 'card' },
+        confirming === 'delp-' + p.id
+          ? h('div', { class: 'confirm' }, h('strong', null, '¿Borrar a ' + p.name + '?'), h('span', { class: 'small' }, 'No se puede deshacer.'),
+              h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(PV.removeSupplier(state, p.id))) { provUI = { mode: 'list' }; render(); toast('Proveedor borrado'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar')))
+          : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', id: 'prov-del', onclick: () => { confirming = 'delp-' + p.id; render(); } }, 'Borrar proveedor'))));
+  }
+
+  // Reporte de proveedores: lo pagado y lo facturado en el período, y lo que hay que pagar.
+  function reportProveedores(back) {
+    const [f, to] = periodRange(period);
+    const rows = PV.paymentsBySupplier(state, f, to);
+    const pay = PV.payables(state, today(), 7);
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Proveedores'))),
+      pay.all.length ? h('section', { class: 'card' }, h('h3', null, 'A pagar'),
+        h('div', { class: 'stats' }, statMoney('Total que debés', pay.total), statMoney('Vencido', pay.overdue.reduce((t, x) => t + x.due, 0)), statMoney('Vence en 7 días', pay.soon.reduce((t, x) => t + x.due, 0))),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Vence'), h('th', null, 'Proveedor'), h('th', null, 'Factura'), h('th', { class: 'r' }, 'Falta'))),
+          h('tbody', null, pay.all.slice(0, 50).map(x => h('tr', null, h('td', { class: 'num small' }, h('span', { class: x.days < 0 ? 'neg' : '' }, fmtDate(x.bill.dueDate))), h('td', null, x.supplier.name), h('td', { class: 'num small' }, x.bill.number || '—'), h('td', { class: 'r' }, money(x.due)))))))) : null,
+      h('section', { class: 'card' }, periodPicker(render),
+        rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Proveedor'), h('th', { class: 'r' }, 'Facturó'), h('th', { class: 'r' }, 'Le pagaste'), h('th', { class: 'r' }, 'Pagos'))),
+          h('tbody', null, rows.map(x => h('tr', null, h('td', null, x.name), h('td', { class: 'r' }, x.billed ? money(x.billed) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, money(x.paid)), h('td', { class: 'r num' }, String(x.count)))))))
+          : h('p', { class: 'muted' }, 'No hubo compras ni pagos a proveedores en el período.')));
+  }
+
   /* ---------- Clave para ver los números ---------- */
   let unlocked = false;
   async function pinHash(pin) {
@@ -572,6 +818,7 @@
     const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { repUI = { view: null }; render(); } }, '← Volver a reportes'));
     if (repUI.view === 'ventas') return reportVentas(back);
     if (repUI.view === 'clientes') return reportClientes(back);
+    if (repUI.view === 'proveedores') return reportProveedores(back);
     const card = (id, title, desc, fn) => h('button', { type: 'button', class: 'choice', id: 'rep-' + id, onclick: fn }, h('strong', null, title), h('span', null, desc));
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, '¿Qué querés ver?'))),
@@ -580,6 +827,7 @@
         card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
         card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
         card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
+        card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
         card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
         !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
   }
@@ -674,6 +922,9 @@
       D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
       (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
+      ...(() => { const py = PV.payables(state, td); return [
+        py.overdue.length ? ['warn', 'Tenés ' + plural(py.overdue.length, 'factura vencida', 'facturas vencidas') + ' de proveedores: ' + C.formatMoney(py.overdue.reduce((t, x) => t + x.due, 0)) + '.', '#reportes', () => { repUI = { view: 'proveedores' }; }] : null,
+        py.soon.length ? ['info', 'Esta semana vencen ' + C.formatMoney(py.soon.reduce((t, x) => t + x.due, 0)) + ' a proveedores.', '#reportes', () => { repUI = { view: 'proveedores' }; }] : null]; })(),
       ...P.unusualPurchases(state, td).slice(0, 3).map(u => ['info', u.name + ' compró ' + C.formatMoney(u.week) + ' en los últimos 7 días' + (u.reason === 'limite' ? ', más que su límite de ' + C.formatMoney(u.limit) + '.' : ', más de lo habitual (' + C.formatMoney(u.usual) + ' por semana).'), '#reportes', () => { repUI = { view: 'clientes' }; }]),
       ...F.alertasMonotributo(state, td).map(a => [a.nivel === 'atencion' ? 'warn' : 'info', state.business.language === 'tecnico' ? a.tecnico : a.sencillo, '#caja', () => { cajaUI = { tab: 'impuestos' }; }]),
     ].filter(Boolean);
@@ -1534,25 +1785,38 @@
   }
 
   /* ----- Gasto u otro movimiento ----- */
-  function newMov() { return { kind: 'pago', family: 'variables', detail: '', personId: null, partnerId: null, accountId: null, toAccountId: null, amount: '', date: today(), notes: '' }; }
+  function newMov() { return { kind: 'pago', family: 'variables', detail: '', supplierId: null, personId: null, partnerId: null, accountId: null, toAccountId: null, amount: '', date: today(), notes: '' }; }
 
   function cajaMovimiento() {
     const f = movForm || (movForm = newMov());
-    const kinds = [['compra', 'Compra de mercadería'], ['pago', 'Pago de gastos'], ['retiro', t('ownerDraw')], ['aporte', 'Aporte de socio'], ['transferencia', t('transfer')]];
+    const kinds = [['proveedor', 'Pago a proveedor'], ['compra', 'Compra de mercadería'], ['pago', 'Pago de gastos'], ['retiro', t('ownerDraw')], ['aporte', 'Aporte de socio'], ['transferencia', t('transfer')]];
     const submit = () => {
       let r;
-      if (f.kind === 'compra' || f.kind === 'pago') { const socT = f.family === 'impuestos' && f.taxSocio && state.partners.length > 1 ? state.partners.find(x => x.id === f.taxSocio) : null; r = X.registerEgreso(state, { date: f.date, family: f.kind === 'compra' ? 'compra' : f.family, detail: socT ? f.detail + ' · ' + socT.name : f.detail, accountId: f.accountId, amount: f.amount, personId: f.personId, notes: f.notes }); }
+      if (f.kind === 'proveedor') r = PV.registerPayment(state, { date: f.date, supplierId: f.supplierId, accountId: f.accountId, amount: f.amount, notes: f.notes });
+      else if (f.kind === 'compra' && f.supplierId && supplierById(f.supplierId) && C.normalizeText(supplierById(f.supplierId).name) === C.normalizeText(f.detail)) {
+        r = X.registerEgreso(state, { date: f.date, family: 'compra', detail: f.detail, accountId: f.accountId, amount: f.amount, notes: f.notes });
+        if (r.ok) { const mv = { ...r.movement, supplierId: f.supplierId, onAccount: false }; r = { ...r, state: { ...r.state, movements: r.state.movements.map(m => m.id === mv.id ? mv : m) } }; }
+      }
+      else if (f.kind === 'compra' || f.kind === 'pago') { const socT = f.family === 'impuestos' && f.taxSocio && state.partners.length > 1 ? state.partners.find(x => x.id === f.taxSocio) : null; r = X.registerEgreso(state, { date: f.date, family: f.kind === 'compra' ? 'compra' : f.family, detail: socT ? f.detail + ' · ' + socT.name : f.detail, accountId: f.accountId, amount: f.amount, personId: f.personId, notes: f.notes }); }
       else if (f.kind === 'retiro' || f.kind === 'aporte') r = X.registerPartner(state, { type: f.kind, date: f.date, partnerId: f.partnerId, accountId: f.accountId, amount: f.amount, notes: f.notes });
       else r = X.registerTransfer(state, { date: f.date, fromAccountId: f.accountId, toAccountId: f.toAccountId, amount: f.amount, notes: f.notes });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-      flash = null; movForm = { ...newMov(), kind: f.kind, family: f.family, accountId: f.accountId, date: f.date }; set(r.state); toast('Movimiento registrado'); focusLater('mov-amount');
+      flash = null; movForm = { ...newMov(), kind: f.kind, family: f.family, accountId: f.accountId, date: f.date, supplierId: f.kind === 'proveedor' ? f.supplierId : null }; set(r.state); toast(f.kind === 'proveedor' ? 'Pago registrado' : 'Movimiento registrado'); focusLater('mov-amount');
     };
     const pick = (list, sel, onPick, emptyMsg) => list.length ? h('div', { class: 'chips' }, list.map(x => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(sel === x.id), onclick: () => onPick(x) }, x.name))) : h('p', { class: 'muted small' }, emptyMsg);
     return h('section', { class: 'card' },
       h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿Qué querés registrar?'),
-        h('div', { class: 'chips' }, kinds.map(([k, l]) => h('button', { type: 'button', id: 'mk-' + k, class: 'chip toggle', 'aria-pressed': String(f.kind === k), onclick: () => { f.kind = k; f.detail = ''; render(); } }, l)))),
+        h('div', { class: 'chips' }, kinds.map(([k, l]) => h('button', { type: 'button', id: 'mk-' + k, class: 'chip toggle', 'aria-pressed': String(f.kind === k), onclick: () => { f.kind = k; f.detail = ''; f.supplierId = null; render(); } }, l)))),
+      f.kind === 'proveedor' ? (() => { const sp = f.supplierId ? supplierById(f.supplierId) : null;
+        if (!sp) return h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor'), supplierPicker('mov-supplier', x => { f.supplierId = x.id; render(); focusLater('mov-amount'); }));
+        const a = PV.supplierAccount(state, sp.id, today()); const un = PV.unpaidBills(state, sp.id);
+        return h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor'),
+          h('div', { class: 'row between' }, h('div', null, h('strong', null, sp.name), h('div', { class: 'small' }, sp.ctaCte ? ['Le debés ', money(a.debt), a.overdue ? [' · vencido ', money(a.overdue)] : null, a.credit ? [' · a tu favor ', money(a.credit)] : null] : 'Le pagás al contado', sp.alias ? ' · Alias: ' + sp.alias : '')),
+            h('button', { type: 'button', onclick: () => { f.supplierId = null; render(); focusLater('mov-supplier'); } }, 'Cambiar')),
+          un.length ? h('div', { class: 'chips' }, un.slice(0, 6).map(u => h('button', { type: 'button', class: 'chip', onclick: () => { f.amount = C.formatMoney(u.due).replace('$ ', ''); render(); focusLater('mov-amount'); } }, (u.bill.number || 'Factura') + ' · vence ' + fmtDate(u.bill.dueDate) + ' · ' + C.formatMoney(u.due)))) : null,
+          un.length ? h('p', { class: 'small muted' }, 'Tocá una factura para cargar su importe. El pago se aplica solo a la que vence primero.') : null); })() : null,
       f.kind === 'compra' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor o marca'),
-        pick(state.suppliers, null, x => { f.detail = x.name; render(); }, 'Todavía no cargaste proveedores. Escribilo abajo.'),
+        pick(state.suppliers, f.supplierId, x => { f.detail = x.name; f.supplierId = x.id; render(); }, 'Todavía no cargaste proveedores. Escribilo abajo.'),
         h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: 'Proveedor', 'aria-label': 'Proveedor', oninput: e => { f.detail = e.target.value; } })) : null,
       f.kind === 'pago' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Tipo de gasto'),
         h('div', { class: 'chips' }, Object.entries(X.FAMILIES).filter(([k]) => k !== 'compra').map(([k, v]) => h('button', { type: 'button', id: 'fam-' + k, class: 'chip toggle', 'aria-pressed': String(f.family === k), onclick: () => { f.family = k; render(); } }, v.label))),
