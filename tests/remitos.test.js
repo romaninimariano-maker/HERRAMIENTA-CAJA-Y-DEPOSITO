@@ -139,3 +139,24 @@ test('filtrar y unir clientes reasigna remitos', () => {
   s = R.reassignClient(s, b.id, a.id);
   assert.equal(R.clientRemitos(s, a.id).length, 2);
 });
+
+test('remito con alias, origen y link de WhatsApp', () => {
+  let s = base();
+  s = K.addClient(s, { name: 'Ana' }).state;
+  s = C.addAccount(s, { type: 'billetera', name: 'MP' }).state;
+  const mp = s.accounts[1].id;
+  assert.equal(R.createRemito(s, { date: '2026-12-01', clientId: s.clients[0].id, total: 1000, aliasAccountId: mp }).ok, false, 'sin alias cargado');
+  s = C.setAccountAlias(s, mp, 'mi.negocio.mp').state;
+  const r = R.createRemito(s, { date: '2026-12-01', clientId: s.clients[0].id, total: 1000, aliasAccountId: mp });
+  assert.deepEqual(r.remito.payTo, { alias: 'mi.negocio.mp', account: 'MP' });
+  s = r.state;
+  const det = R.detectRemitoColumns(SHEET);
+  s = R.applyRemitoImport(s, R.planRemitoImport(s, SHEET, det.headerRow, det.columns), { sourceName: 'remitos.xls' }).state;
+  assert.equal(R.filterRemitos(s, { origin: 'propio' }).length, 1);
+  assert.equal(R.filterRemitos(s, { origin: 'importado' }).length, 4);
+  assert.equal(s.remitos[1].sourceName, 'remitos.xls');
+  assert.equal(R.whatsappLink('11 5555-0000', 'hola'), 'https://wa.me/5491155550000?text=hola');
+  assert.equal(R.whatsappLink('011 15 5555-0000', 'x'), 'https://wa.me/5491155550000?text=x');
+  assert.equal(R.whatsappLink('+54 9 351 555 0000', 'x'), 'https://wa.me/5493515550000?text=x');
+  assert.equal(R.whatsappLink('123', 'x'), null);
+});

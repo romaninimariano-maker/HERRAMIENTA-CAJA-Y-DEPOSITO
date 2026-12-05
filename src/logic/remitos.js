@@ -122,7 +122,7 @@
     return null;
   }
 
-  function applyRemitoImport(state, plan, { today = C.isoDate(new Date()), applyChanges = true } = {}) {
+  function applyRemitoImport(state, plan, { today = C.isoDate(new Date()), applyChanges = true, sourceName = null } = {}) {
     let s = { ...state, remitos: state.remitos.slice(), clients: state.clients.slice() };
     let createdClients = 0;
     for (const it of plan.items) {
@@ -136,7 +136,7 @@
         }
         const a = amounts(it.total, s.business.fiscal);
         s.remitos.push({
-          id: C.uid('rem'), number: it.number, source: 'importado', date: it.date, clientId: cli.id, clientName: cli.name,
+          id: C.uid('rem'), number: it.number, source: 'importado', sourceName: sourceName || null, date: it.date, clientId: cli.id, clientName: cli.name,
           units: it.units, total: a.total, neto: a.neto, iva: a.iva, items: [], notes: '', status: 'vigente', annulment: null, history: [], createdAt: today,
         });
       } else if (it.status === 'cambio' && applyChanges) {
@@ -174,7 +174,7 @@
     return { ok: true, lines: out };
   }
 
-  function createRemito(state, { date, clientId, units, total, lines, notes, today = C.isoDate(new Date()) }) {
+  function createRemito(state, { date, clientId, units, total, lines, notes, aliasAccountId, today = C.isoDate(new Date()) }) {
     const cli = state.clients.find(c => c.id === clientId);
     if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
@@ -193,8 +193,10 @@
     let number = C.formatRemitoNumber(prefix, n);
     while (findByNumber(state, number)) { n++; number = C.formatRemitoNumber(prefix, n); }
     const a = amounts(t, state.business.fiscal);
+    const acc = aliasAccountId ? state.accounts.find(x => x.id === aliasAccountId && x.alias) : null;
+    if (aliasAccountId && !acc) return { ok: false, error: 'Esa cuenta no tiene alias cargado.' };
     const rem = { id: C.uid('rem'), number, source: 'propio', date, clientId: cli.id, clientName: cli.name, units: u, total: a.total, neto: a.neto, iva: a.iva,
-      items: cl.lines, notes: C.cleanName(notes), status: 'vigente', annulment: null, history: [], createdAt: today };
+      items: cl.lines, notes: C.cleanName(notes), payTo: acc ? { alias: acc.alias, account: acc.name } : null, status: 'vigente', annulment: null, history: [], createdAt: today };
     return { ok: true, remito: rem, state: { ...state, remitos: [...state.remitos, rem], remitoNumbering: { prefix, next: n + 1 } } };
   }
 
@@ -218,10 +220,11 @@
     return state.remitos.filter(r => r.clientId === clientId).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
   }
 
-  function filterRemitos(state, { q = '', status = 'todos', from = null, to = null } = {}) {
+  function filterRemitos(state, { q = '', status = 'todos', origin = 'todos', from = null, to = null } = {}) {
     const nq = C.normalizeText(q);
     return state.remitos.filter(r => {
       if (status !== 'todos' && r.status !== status) return false;
+      if (origin !== 'todos' && r.source !== origin) return false;
       if (from && r.date < from) return false;
       if (to && r.date > to) return false;
       if (nq) {
@@ -244,7 +247,19 @@
     return { ...state, remitos: state.remitos.map(r => r.clientId === fromId ? { ...r, clientId: toId, clientName: to.name } : r) };
   }
 
+  // Link de WhatsApp para mandar el remito (el archivo se adjunta a mano). Celulares de Argentina.
+  function whatsappLink(phone, text) {
+    let d = String(phone || '').replace(/\D/g, '');
+    if (!d) return null;
+    if (d.startsWith('0')) d = d.slice(1);
+    if (d.startsWith('54')) { if (!d.startsWith('549')) d = '549' + d.slice(2); }
+    else { d = d.replace(/^(\d{2,4})15/, '$1'); d = '549' + d; }
+    if (d.length < 12 || d.length > 13) return null;
+    return 'https://wa.me/' + d + '?text=' + encodeURIComponent(text);
+  }
+
   return {
+    whatsappLink,
     ANNUL_REASONS, IMPORT_FIELDS,
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
