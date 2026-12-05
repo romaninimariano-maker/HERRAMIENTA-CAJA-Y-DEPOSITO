@@ -44,7 +44,7 @@
     const sh = {
       id: C.uid('env'), number: nextShipNumber(state), clientId, remitoIds: remitoIds.slice(), createdAt: date, status: 'armando',
       method: null, preparedBy: null, checkedBy: null, bags: null, unitsCounted: null, physicalOk: false,
-      collect: false, shipCharge: 'sin_cargo', shipAmount: 0, courierId: null, courierCost: null, routeId: null, attempts: [], extraCharge: 0, dispatchedAt: null, deliveredAt: null,
+      collect: false, shipCharge: 'sin_cargo', shipAmount: 0, deliveryDate: null, courierId: null, courierCost: null, routeId: null, attempts: [], extraCharge: 0, dispatchedAt: null, deliveredAt: null,
     };
     return { ok: true, shipment: sh, state: { ...state, shipments: [...ships(state), sh], shipSeq: (state.shipSeq || 0) + 1 } };
   }
@@ -128,6 +128,36 @@
     const sh = ships(state).find(s => s.id === id);
     if (!sh || sh.status !== 'en_camino') return { ok: false, error: 'Ese envío no está en camino.' };
     return { ok: true, state: { ...state, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'entregado', deliveredAt: date, attempts: [...s.attempts, { date, result: 'entregado' }] } : s) } };
+  }
+
+  // Remitos del cliente que todavía no están en ningún envío.
+  function unshippedRemitos(state, clientId) {
+    return state.remitos.filter(r => r.clientId === clientId && r.status === 'vigente' && !activeShipmentOf(state, r.id));
+  }
+
+  // Envío armado a partir de un cobro: con medio, cargo del envío y fecha de entrega.
+  function shipmentFromCobro(state, { clientId, method, shipCharge, shipAmount, deliveryDate, date = C.isoDate(new Date()) }) {
+    if (!method) return { ok: false, error: 'Elegí por dónde sale.' };
+    if (!deliveryDate) return { ok: false, error: 'Poné la fecha de entrega.' };
+    const rems = unshippedRemitos(state, clientId);
+    if (!rems.length) return { ok: false, error: 'El cliente no tiene pedidos para enviar (todos ya están en un envío).' };
+    const c = createShipment(state, { clientId, remitoIds: rems.map(r => r.id), date });
+    if (!c.ok) return c;
+    const u = updateShipment(c.state, c.shipment.id, { method, shipCharge: shipCharge || 'sin_cargo', shipAmount: shipAmount == null ? 0 : shipAmount, deliveryDate, collect: shipCharge === 'destino' });
+    if (!u.ok) return u;
+    return { ok: true, state: u.state, shipment: u.state.shipments.find(s => s.id === c.shipment.id) };
+  }
+
+  // El cliente se lo lleva en el momento: queda entregado (retiro en el local), sin pasos de preparación.
+  function deliverNow(state, { clientId, date = C.isoDate(new Date()) }) {
+    const rems = unshippedRemitos(state, clientId);
+    if (!rems.length) return { ok: false, error: 'No hay pedidos pendientes de entregar para este cliente.' };
+    const paid = X.paidByRemito(state);
+    if (rems.some(r => X.remitoBalance(state, r, paid).due > 0)) return { ok: false, error: 'Todavía debe parte de lo que se lleva: registrá el pago primero.' };
+    const c = createShipment(state, { clientId, remitoIds: rems.map(r => r.id), date });
+    if (!c.ok) return c;
+    const sh = { ...c.shipment, method: 'Retiro en el local', status: 'entregado', dispatchedAt: date, deliveredAt: date, deliveryDate: date, attempts: [{ date, result: 'entregado' }] };
+    return { ok: true, state: { ...c.state, shipments: c.state.shipments.map(s => s.id === sh.id ? sh : s) }, shipment: sh };
   }
 
   function cancelShipment(state, id) {
@@ -247,6 +277,6 @@
     return { ok: true, state: s, settlement };
   }
 
-  return { STATUS, isPickup, activeShipmentOf, pendingDeliveries, createShipment, updateShipment, shipmentInfo, blockers, markReady, dispatch, markDelivered, cancelShipment,
+  return { unshippedRemitos, shipmentFromCobro, deliverNow, STATUS, isPickup, activeShipmentOf, pendingDeliveries, createShipment, updateShipment, shipmentInfo, blockers, markReady, dispatch, markDelivered, cancelShipment,
     addCourier, setCourier, rateFor, createRoute, routeSummary, settleRoute };
 });

@@ -102,7 +102,7 @@
   }
 
   // Cobro: entra plata a una cuenta y se reparte entre remitos; puede incluir envío y dejar saldo a favor.
-  function registerCobro(state, { date, clientId, accountId, amount, shipping, pending, settleDate, fee, notes, allocations }) {
+  function registerCobro(state, { date, clientId, accountId, amount, shipping, shippingInside, pending, settleDate, fee, notes, allocations }) {
     const cli = state.clients.find(c => c.id === clientId);
     if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     if (!acc(state, accountId)) return { ok: false, error: 'Elegí la cuenta donde entró la plata.' };
@@ -112,10 +112,11 @@
     const ship = shipping === '' || shipping == null ? 0 : money(shipping);
     if (ship == null || ship < 0) return { ok: false, error: 'El importe del envío no se entiende.' };
     if (ship > total) return { ok: false, error: 'El envío no puede ser mayor que lo que pagó.' };
+    // Si el envío ya está dentro del remito, todo lo pagado va a remitos; el envío queda anotado para el resultado de envíos.
     const f = fee === '' || fee == null ? 0 : money(fee);
     if (f == null || f < 0 || f >= total) return { ok: false, error: 'La comisión no se entiende.' };
     if (pending && (!settleDate || settleDate < date)) return { ok: false, error: 'Poné la fecha en que se acredita (igual o posterior al cobro).' };
-    const forGoods = r2(total - ship);
+    const forGoods = shippingInside ? total : r2(total - ship);
     let alloc;
     if (allocations) {
       const sum = r2(allocations.reduce((s, a) => s + a.amount, 0));
@@ -123,7 +124,7 @@
       alloc = { allocations: allocations.filter(a => a.amount > 0), leftover: r2(forGoods - sum) };
     } else alloc = autoAllocate(state, clientId, forGoods);
     return addMovement(state, {
-      type: 'cobro', date, clientId, accountId, amount: total, shipping: ship, fee: f,
+      type: 'cobro', date, clientId, accountId, amount: total, shipping: ship, shippingInside: !!shippingInside, fee: f,
       settled: !pending, settleDate: pending ? settleDate : date,
       allocations: alloc.allocations, toCredit: alloc.leftover, notes: C.cleanName(notes),
     });
@@ -340,6 +341,20 @@
     return { ok: true, state: { ...state, closedUntil: until < (state.openingDate || '') ? null : until, log: [...(state.log || []), { at: new Date().toISOString(), what: 'Reapertura desde ' + date }] } };
   }
 
+  // Por cuenta: con cuánto arrancó, cuánto entró, cuánto salió y cuánto hay hoy.
+  function accountFlows(state) {
+    const out = new Map(state.accounts.map(a => [a.id, { account: a, opening: a.opening || 0, in: 0, out: 0, balance: a.opening || 0, pending: 0 }]));
+    for (const mv of movs(state)) {
+      for (const [id, amt] of effects(mv)) {
+        const b = out.get(id); if (!b) continue;
+        if (amt >= 0) b.in = r2(b.in + amt); else b.out = r2(b.out - amt);
+        b.balance = r2(b.balance + amt);
+      }
+      if (mv.type === 'cobro' && !mv.settled) { const b = out.get(mv.accountId); if (b) b.pending = r2(b.pending + mv.amount - (mv.fee || 0)); }
+    }
+    return [...out.values()];
+  }
+
   // Gastos fijos del mes: cuánto se pagó de cada uno (por nombre) y cuáles faltan.
   function fixedCostsStatus(state, month) {
     return (state.fixedCosts || []).map(f => {
@@ -349,7 +364,7 @@
   }
 
   return {
-    fixedCostsStatus,
+    fixedCostsStatus, accountFlows,
     FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
     registerCobro, settleCobro, applyCredit, registerReturn, registerEgreso, registerPartner, registerTransfer, deleteMovement,
     balances, periodSummary, weeks, weeklyCuts, debtors, creditors, cashCount, closeUntil, reopenFrom, daysBetween,

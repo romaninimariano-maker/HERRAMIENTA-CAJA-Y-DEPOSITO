@@ -136,3 +136,22 @@ test('hoja de ruta: avisa si falta la tarifa de una zona', () => {
   assert.equal(r.ok, false);
   assert.deepEqual(r.missingRate, ['Lucía Gómez']);
 });
+
+test('envío armado desde el cobro y entrega en el momento', () => {
+  const { s: s0, ana, lu } = setup();
+  let s = X.registerCobro(s0, { date: '2026-11-12', clientId: ana, accountId: 'acc_efectivo', amount: 58000, shipping: 8000 }).state;
+  assert.equal(D.shipmentFromCobro(s, { clientId: ana, method: 'Moto', shipCharge: 'incluido', shipAmount: 8000 }).ok, false, 'falta la fecha');
+  const r = D.shipmentFromCobro(s, { clientId: ana, method: 'Moto', shipCharge: 'incluido', shipAmount: 8000, deliveryDate: '2026-11-14' });
+  assert.ok(r.ok, r.error);
+  assert.equal(r.shipment.remitoIds.length, 2);
+  assert.equal(r.shipment.deliveryDate, '2026-11-14');
+  assert.equal(r.shipment.method, 'Moto');
+  assert.equal(D.shipmentFromCobro(r.state, { clientId: ana, method: 'Moto', deliveryDate: '2026-11-14' }).ok, false, 'ya no quedan pedidos');
+  // Lucía debe: no se lo puede llevar sin pagar
+  assert.equal(D.deliverNow(s, { clientId: lu }).ok, false);
+  s = X.registerCobro(s, { date: '2026-11-12', clientId: lu, accountId: 'acc_efectivo', amount: 10000 }).state;
+  const d = D.deliverNow(s, { clientId: lu, date: '2026-11-12' });
+  assert.ok(d.ok);
+  assert.equal(d.shipment.status, 'entregado');
+  assert.equal(D.pendingDeliveries(d.state, '2026-11-12').filter(p => p.remito.clientId === lu).length, 0);
+});

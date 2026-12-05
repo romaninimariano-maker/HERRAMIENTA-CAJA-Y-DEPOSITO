@@ -176,3 +176,19 @@ test('gastos fijos del mes: pagados y pendientes', () => {
   assert.deepEqual(st.map(x => [x.name, x.paid, x.pending]), [['Alquiler', 150000, false], ['Luz', 0, true]]);
   assert.equal(X.fixedCostsStatus(s, '2026-12')[0].pending, true);
 });
+
+test('envío dentro del remito: todo va a remitos y el envío queda anotado', () => {
+  const { s: s0, lu, banco } = setup();
+  const r = X.registerCobro(s0, { date: '2026-11-12', clientId: lu, accountId: banco, amount: 40000, shipping: 8000, shippingInside: true });
+  assert.ok(r.ok);
+  assert.equal(X.clientAccount(r.state, lu).debt, 0, 'el remito de 40.000 (con el envío adentro) queda pago');
+  assert.equal(X.periodSummary(r.state, '2026-11-01', '2026-11-30').envios.cobrado, 8000);
+});
+
+test('flujo por cuenta: arrancó, entró, salió y hoy', () => {
+  const { s: s0, ana, banco } = setup();
+  let s = X.registerCobro(s0, { date: '2026-11-12', clientId: ana, accountId: banco, amount: 59000 }).state;
+  s = X.registerEgreso(s, { date: '2026-11-12', family: 'sueldos', detail: 'Adelanto', accountId: banco, amount: 50000 }).state;
+  const f = X.accountFlows(s).find(x => x.account.id === banco);
+  assert.deepEqual([f.opening, f.in, f.out, f.balance], [500000, 59000, 50000, 509000]);
+});
