@@ -94,7 +94,7 @@
     const r = X.registerReturn(state, { date: d, clientId, amount, reason: reason || 'Devolución: ' + list.map(i => i.desc + (i.qty !== 1 ? ' x' + i.qty : '')).join(', '), refund, accountId, items: list, remitoId: list[0].remitoId, forExchange });
     if (!r.ok) return r;
     const s = S.returnArticles(r.state, { date: d, items: list, note: 'Devolución', refId: r.movement.id });
-    return { ok: true, amount, movement: r.movement, state: s };
+    return { ok: true, amount, applied: r.applied || 0, movement: r.movement, state: s };
   }
 
   /*

@@ -2531,9 +2531,10 @@
       h('section', { class: 'card' }, h('h3', null, t('receivables')),
         h('div', { class: 'stats' }, statMoney('Total', d.total), statMoney('Hasta ' + d.overdueDays + ' días', d.buckets['al dia']), statMoney('De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada), statMoney('Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'])),
         d.list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'))),
+          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'), h('th', null, 'Resumen'))),
           h('tbody', null, d.list.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
-            h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.debt)), h('td', { class: 'r num' }, String(x.remitos)), h('td', { class: 'r num' }, String(x.days)), h('td', null, bucketPill(x.bucket))); })))) : h('p', { class: 'muted' }, 'Nadie te debe plata.')),
+            h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.debt)), h('td', { class: 'r num' }, String(x.remitos)), h('td', { class: 'r num' }, String(x.days)), h('td', null, bucketPill(x.bucket)),
+            h('td', null, c && c.phone ? h('a', { class: 'btn small', id: 'deu-wa-' + c.id, href: statementLink(c), target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, x.bucket === 'al dia' ? 'Mandar' : 'Mandar resumen') : h('span', { class: 'small muted' }, 'Sin celular'))); })))) : h('p', { class: 'muted' }, 'Nadie te debe plata.')),
       h('section', { class: 'card' }, h('h3', null, t('credit')),
         cr.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'A favor'), (state.policy && state.policy.creditDays) ? h('th', null, 'Vence') : null)),
@@ -2610,6 +2611,25 @@
             : h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'reopen'; render(); } }, 'Reabrir la última semana')) : null)));
   }
 
+  /* ----- Resumen de cuenta ----- */
+  const aliasForStatement = () => { const a = state.accounts.find(x => x.alias && x.id === state.ui.lastAlias) || state.accounts.find(x => x.alias); return a ? a.alias : null; };
+  const statementLink = c => c.phone ? R.whatsappLink(c.phone, X.statementText(state, c.id, today(), { alias: aliasForStatement() })) : null;
+  function statementBox(c) {
+    const st = X.accountStatement(state, c.id, today());
+    const link = statementLink(c);
+    return h('div', { class: 'card flat', id: 'statement-box', style: 'background:var(--surface-2)' }, h('strong', null, 'Resumen de cuenta al ' + fmtDate(today())),
+      st.unpaid.length ? h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Remito'), h('th', { class: 'r' }, 'Falta'))),
+        h('tbody', null, st.unpaid.map(x => h('tr', null,
+          h('td', null, h('span', { class: 'num', style: 'white-space:nowrap' }, x.remito.number), h('div', { class: 'small muted' }, fmtDate(x.remito.date) + ' · hace ' + plural(x.days, 'día', 'días') + ' · total ' + C.formatMoney(x.remito.total) + (x.paid ? ' · descontado ' + C.formatMoney(x.paid) : ''))),
+          h('td', { class: 'r', style: 'white-space:nowrap' }, h('strong', null, money(x.due)))))))
+        : h('p', null, 'Está al día: no debe ningún remito.'),
+      st.events.filter(e => e.kind !== 'remito').length ? [h('span', { class: 'small', style: 'font-weight:600' }, 'Movimientos'), h('table', { class: 'list' }, h('tbody', null, st.events.filter(e => e.kind !== 'remito').map(e => h('tr', null, h('td', null, e.text, h('div', { class: 'small muted num' }, fmtDate(e.date))), h('td', { class: 'r', style: 'white-space:nowrap' }, money(e.amount))))))] : null,
+      h('div', { class: 'stats' }, statMoney('Debe', st.debt), st.credit ? statMoney('A favor', st.credit) : null),
+      h('div', { class: 'row' }, link ? h('a', { class: 'btn primary', id: 'stmt-wa', href: link, target: '_blank', rel: 'noopener' }, 'Mandar por WhatsApp') : h('span', { class: 'small muted' }, 'Cargá el celular en la ficha para mandarlo por WhatsApp.'),
+        h('button', { type: 'button', onclick: () => { clientUI = { ...clientUI, stmt: false }; render(); } }, 'Cerrar')));
+  }
+
   /* ----- Cambio de mercadería ----- */
   function exchangeBox(c, ex) {
     const add = side => a => { const l = ex[side]; const x = l.find(y => y.articleId === a.id); if (x) x.qty++; else l.push({ articleId: a.id, qty: 1 }); render(); focusLater(side === 'in' ? 'ex-in' : 'ex-out'); };
@@ -2650,11 +2670,14 @@
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'primary', id: 'cli-cobrar', onclick: () => { cobroForm = newCobro(c.id); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; focusLater('cob-amount'); } }, 'Registrar un cobro'),
         ca.credit && ca.debt ? h('button', { type: 'button', onclick: () => { if (apply(X.applyCredit(state, { date: today(), clientId: c.id }))) toast('Saldo a favor aplicado'); } }, 'Usar saldo a favor') : null,
+        h('button', { type: 'button', id: 'cli-resumen', 'aria-pressed': String(!!clientUI.stmt), onclick: () => { clientUI = { ...clientUI, stmt: !clientUI.stmt }; render(); } }, 'Resumen de cuenta'),
         !u && !ex ? h('button', { type: 'button', id: 'cli-devol', onclick: () => { clientUI = { ...clientUI, ret: { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } }; render(); } }, 'Registrar devolución') : null,
         !u && !ex && C.has(state, 'stock') && (state.articles || []).length ? h('button', { type: 'button', id: 'cli-cambio', onclick: () => { clientUI = { ...clientUI, exch: { in: [], out: [], date: today() } }; render(); focusLater('ex-in'); } }, 'Cambio') : null),
+      clientUI.stmt ? statementBox(c) : null,
       ex ? exchangeBox(c, ex) : null,
       (state.exchanges || []).some(x => x.clientId === c.id) ? h('details', { class: 'small' }, h('summary', null, 'Cambios'), h('ul', { style: 'margin:0;padding-left:20px' }, state.exchanges.filter(x => x.clientId === c.id).slice().reverse().map(x => h('li', null, fmtDate(x.date) + ' · ' + x.note)))) : null,
       u ? h('div', { class: 'card flat', style: 'background:var(--surface-2)' }, h('strong', null, 'Devolución de mercadería'),
+        ca.debt > 0 && !u.refund ? h('p', { class: 'small', id: 'ret-debt-note' }, 'Debe ' + C.formatMoney(ca.debt) + ': la devolución se descuenta de su deuda, empezando por el remito más viejo. Si sobra, queda a favor.') : null,
         h('p', { class: 'small muted' }, policy === 'saldo' ? 'Tu negocio no devuelve dinero: el importe queda como saldo a favor para la próxima compra.' : policy === 'dinero' ? 'Tu negocio devuelve el dinero.' : 'Elegí si queda a favor o se devuelve la plata.'),
         C.has(state, 'stock') && (state.articles || []).length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { class: 'small', style: 'font-weight:600' }, '¿Qué devolvió? (vuelve al stock)'),
           scanBox({ id: 'ret-scan', placeholder: 'Escaneá o buscá el artículo', type: 'producto', onArticle: a => { u.items = u.items || []; const ex = u.items.find(x => x.articleId === a.id); if (ex) ex.qty++; else u.items.push({ articleId: a.id, qty: 1 }); render(); focusLater('ret-scan'); } }),
@@ -2673,7 +2696,9 @@
           const r = withItems ? V.returnGoods(state, { date: u.date, clientId: c.id, items: u.items, reason: C.cleanName(u.reason) ? 'Devolución: ' + u.reason : null, refund: u.refund, accountId: u.accountId })
             : X.registerReturn(state, { date: u.date, clientId: c.id, amount: u.amount, reason: u.reason, refund: u.refund, accountId: u.accountId });
           if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-          flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state); toast((u.refund ? 'Devolución registrada' : 'Saldo a favor registrado') + (withItems ? '. Volvió al stock.' : ''));
+          flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state);
+          const amt = withItems ? r.amount : C.parseMoney(u.amount);
+          toast((u.refund ? 'Devolución registrada' : r.applied ? 'Se descontaron ' + C.formatMoney(r.applied) + ' de su deuda' + (amt > r.applied ? ' y quedan ' + C.formatMoney(C.round2(amt - r.applied)) + ' a favor' : '') : 'Saldo a favor registrado') + (withItems ? '. Volvió al stock.' : ''));
         } }, 'Registrar'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; render(); } }, 'Cancelar'))) : null);
   }
 

@@ -88,7 +88,11 @@ test('devolución: saldo a favor o plata según la política del negocio', () =>
   const { s: s0, ana, efe } = setup();
   let r = X.registerReturn(s0, { date: '2026-11-20', clientId: ana, amount: 10000, reason: 'Talle' });
   assert.ok(r.ok);
-  assert.equal(X.clientAccount(r.state, ana).credit, 10000);
+  // Ana debe: la devolución se descuenta de su deuda (de lo más viejo), no queda a favor.
+  const before = X.clientAccount(s0, ana).debt;
+  assert.ok(before >= 10000);
+  assert.equal(r.applied, 10000);
+  assert.deepEqual([X.clientAccount(r.state, ana).debt, X.clientAccount(r.state, ana).credit], [before - 10000, 0]);
   assert.equal(X.registerReturn(s0, { date: '2026-11-20', clientId: ana, amount: 10000, refund: true, accountId: efe }).ok, false);
   const s1 = { ...s0, policy: { refunds: 'ambas' } };
   r = X.registerReturn(s1, { date: '2026-11-20', clientId: ana, amount: 10000, refund: true, accountId: efe });

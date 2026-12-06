@@ -110,3 +110,29 @@ test('cambio: mismo código no mueve nada; otro artículo: devolución + remito 
   r = V.exchange(s, { date: '2026-12-03', clientId: id, inItems: [{ articleId: art(s, 'Remera').id, qty: 1 }], outItems: [{ articleId: art(s, 'Buzo').id, qty: 1 }] });
   assert.strictEqual(X.clientAccount(r.state, id).debt, 15000);
 });
+
+test('devolución con deuda: se descuenta de lo más viejo; resumen de cuenta', () => {
+  let s = base();
+  const id = s.clients[0].id;
+  s = { ...s, business: { ...s.business, name: 'Tienda Inventada' } };
+  let a = sale(s, '2026-11-20', [S.lineFromArticle(art(s, 'Buzo'), 1)]); s = a.state;          // 25.000 (viejo)
+  let b = sale(s, '2026-12-01', [S.lineFromArticle(art(s, 'Remera'), 2)]); s = b.state;        // 20.000 (nuevo)
+  const d = V.returnGoods(s, { date: '2026-12-03', clientId: id, items: [{ articleId: art(s, 'Remera').id, qty: 1 }] });
+  s = d.state;
+  assert.strictEqual(d.applied, 10000);
+  assert.deepStrictEqual([X.remitoBalance(s, a.remito).due, X.remitoBalance(s, b.remito).due], [15000, 20000]);
+  assert.deepStrictEqual([X.clientAccount(s, id).debt, X.clientAccount(s, id).credit], [35000, 0]);
+  s = X.registerCobro(s, { date: '2026-12-05', clientId: id, accountId: 'acc_efectivo', amount: '15.000' }).state;
+  const st = X.accountStatement(s, id, '2026-12-06');
+  assert.deepStrictEqual(st.unpaid.map(u => u.due), [20000]);
+  assert.strictEqual(st.debt, 20000);
+  const txt = X.statementText(s, id, '2026-12-06', { alias: 'tienda.inventada' });
+  assert.match(txt, /Devolución: Remera: −\$ 10\.000/);
+  assert.match(txt, /Pago: −\$ 15\.000/);
+  assert.match(txt, /Total que debés: \$ 20\.000/);
+  assert.match(txt, /alias tienda\.inventada/);
+  // Devuelve más de lo que debe: cubre la deuda y el resto queda a favor
+  const e = V.returnGoods(s, { date: '2026-12-06', clientId: id, items: [{ articleId: art(s, 'Remera').id, qty: 2 }, { articleId: art(s, 'Buzo').id, qty: 1 }] });
+  assert.deepStrictEqual([X.clientAccount(e.state, id).debt, X.clientAccount(e.state, id).credit], [0, 25000]);
+  assert.match(X.statementText(e.state, id, '2026-12-06'), /al día[\s\S]*25\.000 a favor/);
+});

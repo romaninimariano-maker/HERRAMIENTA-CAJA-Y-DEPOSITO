@@ -212,13 +212,19 @@
     const r1 = addMovement(s, { type: 'credito', date, clientId, amount: a, remitoId: remitoId || null, notes: C.cleanName(reason) || 'Devolución de mercadería', returnItems: items && items.length ? items : undefined });
     if (!r1.ok) return r1;
     s = r1.state;
+    // Si debe, la devolución se descuenta de la deuda, empezando por lo más viejo. Lo que sobra queda a favor.
+    let applied = 0;
+    if (!refund && !forExchange && unpaidRemitos(s, clientId).length) {
+      const ap = applyCredit(s, { date, clientId });
+      if (ap.ok) { s = ap.state; applied = ap.movement.amount; }
+    }
     if (refund) {
       if (!acc(s, accountId)) return { ok: false, error: 'Elegí de qué cuenta sale la plata.' };
       const r3 = addMovement(s, { type: 'devolucion', date, clientId, accountId, amount: a, notes: 'Devolución de dinero' });
       if (!r3.ok) return r3;
       s = r3.state;
     }
-    return { ok: true, movement: r1.movement, state: s };
+    return { ok: true, movement: r1.movement, applied: r2(applied), state: s };
   }
 
   function registerEgreso(state, { date, family, detail, accountId, amount, personId, notes }) {
@@ -360,6 +366,47 @@
     return { list, total: r2(list.reduce((s, x) => s + x.debt, 0)), buckets: { 'al dia': sum('al dia'), atrasada: sum('atrasada'), 'muy atrasada': sum('muy atrasada') }, overdueDays: od };
   }
 
+  /*
+   * Resumen de cuenta para mandarle al cliente: los remitos que debe (con fecha, lo pagado, lo
+   * que falta y los días) y los movimientos desde el remito impago más viejo (o los últimos 30 días).
+   */
+  function accountStatement(state, clientId, today = C.isoDate(new Date())) {
+    const paidMap = paidByRemito(state);
+    const unpaid = unpaidRemitos(state, clientId, paidMap).map(u => ({ ...u, days: daysBetween(u.remito.date, today) }));
+    const d30 = (() => { const d = new Date(today + 'T12:00:00'); d.setDate(d.getDate() - 30); return C.isoDate(d); })();
+    const since = unpaid.length && unpaid[0].remito.date < d30 ? unpaid[0].remito.date : d30;
+    const events = [];
+    for (const r of state.remitos) if (r.clientId === clientId && r.status === 'vigente' && r.date >= since && !unpaid.some(u => u.remito.id === r.id)) events.push({ date: r.date, kind: 'remito', text: 'Remito ' + r.number, amount: r.total });
+    for (const mv of movs(state)) {
+      if (mv.clientId !== clientId || mv.date < since) continue;
+      if (mv.type === 'cobro') events.push({ date: mv.date, kind: 'pago', text: 'Pago', amount: -mv.amount });
+      if (mv.type === 'credito') events.push({ date: mv.date, kind: 'devolucion', text: (mv.notes || 'Devolución').replace(/^Devolución:?\s*/i, 'Devolución: ').replace(/: $/, ''), amount: -mv.amount });
+      if (mv.type === 'devolucion') events.push({ date: mv.date, kind: 'reintegro', text: 'Te devolvimos la plata', amount: mv.amount });
+    }
+    events.sort((a, b) => a.date.localeCompare(b.date));
+    const ca = clientAccount(state, clientId);
+    return { unpaid, events, since, debt: ca.debt, credit: ca.credit, oldestDays: unpaid.length ? unpaid[0].days : 0 };
+  }
+
+  function statementText(state, clientId, today = C.isoDate(new Date()), { alias } = {}) {
+    const c = state.clients.find(x => x.id === clientId);
+    const st = accountStatement(state, clientId, today);
+    const f = iso => iso.split('-').reverse().slice(0, 2).join('/');
+    const out = ['Hola' + (c ? ' ' + c.name.split(' ')[0] : '') + ', te paso el resumen de tu cuenta al ' + fmt(today) + ':'];
+    if (st.unpaid.length) {
+      out.push('', 'Remitos pendientes:');
+      for (const u of st.unpaid) out.push('• ' + u.remito.number + ' del ' + f(u.remito.date) + ': ' + C.formatMoney(u.remito.total) + (u.paid ? ', ya descontado ' + C.formatMoney(u.paid) : '') + ', falta ' + C.formatMoney(u.due) + ' (hace ' + u.days + (u.days === 1 ? ' día)' : ' días)'));
+    }
+    const ev = st.events.filter(e => e.kind !== 'remito');
+    if (ev.length) { out.push('', 'Movimientos:'); for (const e of ev) out.push('• ' + f(e.date) + ' ' + e.text + ': ' + (e.amount < 0 ? '−' : '') + C.formatMoney(Math.abs(e.amount))); }
+    out.push('');
+    if (st.debt > 0) out.push('Total que debés: ' + C.formatMoney(st.debt) + (alias ? '\nPodés transferir al alias ' + alias + '.' : ''));
+    else out.push('Tu cuenta está al día.' + (st.events.some(e => e.kind === 'devolucion') ? ' Las devoluciones ya están descontadas.' : ''));
+    if (st.credit > 0) out.push('Tenés ' + C.formatMoney(st.credit) + ' a favor: se descuenta de tu próxima compra.');
+    if (state.business.name) out.push('', state.business.name);
+    return out.join('\n');
+  }
+
   function creditors(state) {
     return state.clients.map(c => ({ clientId: c.id, credit: clientAccount(state, c.id).credit })).filter(x => x.credit > 0).sort((a, b) => b.credit - a.credit);
   }
@@ -417,6 +464,6 @@
     fixedCostsStatus, accountFlows,
     FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
     registerCobro, settleCobro, applyCredit, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
-    balances, periodSummary, weeks, weeklyCuts, debtors, creditors, cashCount, closeUntil, reopenFrom, daysBetween,
+    balances, periodSummary, weeks, weeklyCuts, debtors, creditors, accountStatement, statementText, cashCount, closeUntil, reopenFrom, daysBetween,
   };
 });
