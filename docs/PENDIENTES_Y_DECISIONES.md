@@ -31,7 +31,7 @@ _Última actualización: 5/12/2026_
 ## ⏳ Pendientes
 
 ### ⭐ Importantes
-00000. **Guardar los datos de la demo en la nube** (13/12/2026): hoy los datos quedan solo en el navegador donde se cargan; si se cambia de navegador o de aparato, se usa una ventana de incógnito o se borra el historial, se pierden (pasó con lo cargado de El Baúl). Mientras tanto: cargar siempre en la misma compu y navegador, en ventana normal, y bajar el respaldo (Configuración → Respaldo) cada vez que se carga bastante. Ver opciones para guardarlo en la nube ya en la demo, teniendo en cuenta que van a ser datos reales de El Baúl (privacidad y cifrado de punta a punta, decisión 7). Proponer antes de construir.
+00000. **Guardar los datos de la demo en la nube** (13/12/2026): hoy los datos quedan solo en el navegador donde se cargan; si se cambia de navegador o de aparato, se usa una ventana de incógnito o se borra el historial, se pierden (pasó con lo cargado de El Baúl). Mientras tanto: cargar siempre en la misma compu y navegador, en ventana normal, y bajar el respaldo (Configuración → Respaldo) cada vez que se carga bastante. Ver opciones para guardarlo en la nube ya en la demo, teniendo en cuenta que van a ser datos reales de El Baúl (privacidad; sin cifrado de punta a punta, decisión 37). Proponer antes de construir.
 000. **Pasarle a Rentabilidad Real el upgrade de Ingresos Brutos por provincia** (05/12/2026): elegir provincia (con botones; en "Unificado" solo las 14 adheridas), importe de Ingresos Brutos automático por categoría y provincia, total mensual a pagar en ARCA (monotributo + Ingresos Brutos), tablas con vigencia dentro del mismo paquete de actualización (`iibb: [{ provincia, filas }]`), y el campo para escribir el monto solo cuando la provincia todavía no tiene tabla. En Cadelo: `src/logic/fiscal.js` (`PROVINCIAS`, `iibbTabla`, `cuotaIIBB`, `pagoMensualMonotributo`).
 0000. **Completar las tablas de Ingresos Brutos simplificado de las demás provincias.** Hoy están Buenos Aires (ARBA) y CABA (AGIP Res. 285/2026), relevadas de fuentes secundarias y a verificar. Córdoba: las fuentes no coinciden (falta la tabla oficial completa de la Res. Normativa 36/2026). Faltan Catamarca, Chaco, Entre Ríos, Jujuy, Mendoza, Neuquén, Río Negro, Salta, San Juan, Santa Cruz y Tierra del Fuego (unificado) y las provincias con cuota fija propia. Mientras no estén, se carga el monto a mano.
 00. **Módulo Sueldos: cómo tiene que funcionar** (definido el 05/12/2026; ✅ hecho en la demo, etapa 15):
@@ -54,7 +54,7 @@ _Última actualización: 5/12/2026_
 4. **Ofertas de lanzamiento:** sugerencia de socios fundadores + prueba de 30 días + pago anual.
 5. **Nombre de la empresa** y nombre de cada producto.
 6. **Usuarios y permisos:** cuántas personas por negocio, qué roles y qué ve cada uno.
-7. **Cifrado de punta a punta, detalle:** cómo compartir la clave entre usuarios del mismo negocio, cómo funciona sin señal y cómo se arma el prototipo.
+7. ~~**Cifrado de punta a punta, detalle**~~ — ya no aplica: se decidió no cifrar de punta a punta (decisión 37, 13/12/2026). Queda pendiente: cómo funciona sin señal.
 7a. **Para más adelante en Stock:** escanear el código con la cámara del teléfono (hoy funciona con pistola) e imprimir etiquetas con código de barras. Y en el escalón 2 (sin stock), la "lista simple de productos" para elegir renglones del remito (todavía no está hecha).
 7b. ✅ (hecho: órdenes de trabajo, etapa 13) **Stock para servicios** (mecánico, gasista, reparación de equipos): ver cómo funciona un stock de repuestos y materiales que se usan en cada trabajo (no se revenden en un remito). Diseñarlo junto con el stock de productos, para tener los dos tipos desde el arranque.
 7c. **Control de envío de productos digitales** (para Cadelo Caja sola, emprendedores digitales que no despachan): ver si hace falta algo para controlar la entrega de lo digital.
@@ -145,7 +145,7 @@ _Última actualización: 5/12/2026_
 34. **Alertas al celular** por persona e importancia, y "trampas" del dueño: él elige qué cambios le avisan y a quién.
 35. **Exportar para el contador** (Excel o PDF).
 36. **Seguridad desde el diseño:** cada negocio ve solo lo suyo, permisos por persona, registro de cambios y copias de seguridad.
-37. **Cifrado de punta a punta:** ni nosotros podemos ver los datos de los usuarios. Clave de recuperación y respaldos cifrados.
+37. **Sin cifrado de punta a punta** (cambió el 13/12/2026; antes: "ni nosotros podemos ver los datos"): nosotros podemos ver los datos para dar soporte, recuperar la cuenta si se olvida la clave y armar lo que necesite Rentabilidad Real. Igual van protegidos: viajan cifrados, la base guarda cifrado, cada negocio ve solo lo suyo y solo nosotros (los administradores) podemos entrar a todo. Falta: política de privacidad y términos de uso según la ley de datos personales (Ley 25.326), y avisarle claramente al cliente que podemos acceder para soporte.
 38. **Facturación electrónica ARCA:** prevista, apagada por defecto y sin contacto con ARCA mientras esté apagada. Primera etapa: link a ARCA. Después, intermediario o conexión directa.
 
 ### Etapas y voz
