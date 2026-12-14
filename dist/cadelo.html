@@ -4703,6 +4703,17 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return r;
   }
 
+  // «Volver a reportes» arriba y abajo de cada reporte (también Tablero y Caja abiertos desde Reportes).
+  function addReportsBack(route, body) {
+    if (route !== 'caja' && route !== 'tablero') fromReports = false;
+    const inReport = route === 'reportes' && repUI.view;
+    const outside = route === 'tablero' || (route === 'caja' && fromReports);
+    if (!(inReport || outside) || !body || !body.appendChild) return;
+    const mk = id => h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id, onclick: () => { fromReports = false; repUI = { view: null }; if (currentRoute() === 'reportes') { render(); scrollTop(); } else location.hash = '#reportes'; } }, '← Volver a reportes'));
+    if (outside) body.insertBefore(mk('rep-back'), body.firstChild);
+    body.appendChild(mk('rep-back-bottom'));
+  }
+
   function viewShell() {
     const route = currentRoute();
     const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.show || m.show()) && (!m.upsell || lockedFeatures().length)).map(m =>
@@ -4711,6 +4722,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, trabajos: viewTrabajos, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const mod = MODULES.find(m => m.id === route);
     const body = mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
+    addReportsBack(route, body);
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
         h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, 'Cadelo · demo'))),
@@ -4730,6 +4742,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     if (id === 'deposito') depUI = { tab: 'pendientes' };
     if (id === 'logistica') logUI = { tab: 'hoja' };
     if (id === 'reportes') repUI = { view: null };
+    fromReports = false;
     if (id === 'proveedores') provUI = { mode: 'list' };
     if (id === 'stock') stockUI = { tab: 'articulos', mode: 'list' };
     if (id === 'trabajos') trabUI = { mode: 'list', filter: 'abiertas' };
@@ -5478,6 +5491,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
 
   /* ---------- Reportes ---------- */
   let repUI = { view: null };
+  let fromReports = false; // entró a Caja desde Reportes: se muestra «Volver a reportes»
   function viewReportes() {
     if (locked()) return viewLock('los reportes');
     const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { repUI = { view: null }; render(); } }, '← Volver a reportes'));
@@ -5489,14 +5503,14 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, '¿Qué querés ver?'))),
       h('div', { class: 'choice-grid' },
-        card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { location.hash = '#tablero'; }),
-        card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
+        card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { fromReports = true; location.hash = '#tablero'; }),
+        card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
         card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
         card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
         !C.has(state, 'stock') ? null : card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
         card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
-        card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
-        !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
+        card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { fromReports = true; cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
+        !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
   }
 
   function reportRentabilidad(back) {
