@@ -34,6 +34,8 @@
       const raw = localStorage.getItem(STORE_KEY);
       if (raw) { const r = C.parseBackup(raw); if (r.ok) return r.state; }
     } catch (e) { /* sin almacenamiento */ }
+    // Versión armada con datos iniciales (por ejemplo, la de un negocio ya cargado): se usan solo si este navegador todavía no tiene nada.
+    if (window.CADELO_SEED) { const r = C.parseBackup(JSON.stringify(window.CADELO_SEED)); if (r.ok) { try { localStorage.setItem(STORE_KEY, C.serialize(r.state)); } catch (e) { /* nada */ } return r.state; } }
     return C.emptyState();
   }
   function save() {

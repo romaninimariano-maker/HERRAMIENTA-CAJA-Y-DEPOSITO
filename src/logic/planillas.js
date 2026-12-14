@@ -336,8 +336,19 @@
       if (d && src.total != null && d.total != null && d.total !== src.total) rem.history.push({ date: today, what: 'En la planilla de despacho figuraba ' + C.formatMoney(d.total) + '; se tomó el de caja.' });
       s.remitos.push(rem); byNum.set(key, rem); counts.remitos++;
     }
-    for (const r of caja.remitos) {
-      if (!r.number) { note('Remito sin número', 'Fila ' + r.row + ' de REMITOS (' + C.formatMoney(r.total) + (r.client ? ', ' + r.client : '') + ') no entró.'); continue; }
+    // Filas con importe pero sin número: entran igual, para revisar, con la fecha de la fila anterior.
+    let lastDate = null;
+    const byRow = caja.remitos.slice().sort((a, b) => a.row - b.row);
+    for (const r of byRow) {
+      if (r.date) lastDate = r.date;
+      if (!r.number) {
+        const number = 'SIN NÚMERO (fila ' + r.row + ')';
+        addRemito({ ...r, number, date: r.date || lastDate, client: r.client || 'Sin identificar' }, null, 'Planilla de caja');
+        const rem = byNum.get(numKey(number));
+        if (rem) rem.notes = 'En la planilla figuraba sin número' + (r.date ? '' : ', sin fecha') + (r.client ? '' : ' y sin cliente') + ': revisar.';
+        note('Remito sin número', 'Fila ' + r.row + ' de REMITOS (' + C.formatMoney(r.total) + (r.client ? ', ' + r.client : '') + ') entró como «' + number + '»' + (r.client ? '' : ', a nombre de «Sin identificar»') + ': revisalo.');
+        continue;
+      }
       addRemito(r, dRem.get(numKey(r.number)), 'Planilla de caja');
     }
     const onlyDesp = [];

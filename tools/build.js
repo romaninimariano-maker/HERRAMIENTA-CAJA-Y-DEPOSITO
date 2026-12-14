@@ -20,6 +20,16 @@ const html = r('src/index.html')
   .replace('/*REPORTES*/', () => r('src/logic/reportes.js'))
   .replace('/*PLANILLAS*/', () => r('src/logic/planillas.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
+// Con --seed datos.json --out archivo.html arma una versión que arranca con esos datos (solo si el navegador no tiene nada guardado).
+// Esa versión lleva datos del negocio: se guarda fuera del repositorio.
+const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
+if (arg('--seed')) {
+  const seed = fs.readFileSync(arg('--seed'), 'utf8').replace(/</g, '\\u003c');
+  const out = html.replace('<script>', () => '<script>window.CADELO_SEED = ' + seed + ';</script>\n<script>');
+  fs.writeFileSync(arg('--out'), out);
+  console.log(arg('--out'), (out.length / 1024).toFixed(1) + ' KB');
+  process.exit(0);
+}
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, '..', 'dist', 'cadelo.html'), html);
 // Copia para probar localmente con el mismo envoltorio que agrega claude.ai al publicar.

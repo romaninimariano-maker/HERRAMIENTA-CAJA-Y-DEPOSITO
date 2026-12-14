@@ -117,8 +117,9 @@ test('trae todo, une por número de remito y las cuentas terminan con el saldo d
   const st = r.state;
   // Clientes: "Pérez, Ana" y "Ana Pérez" son la misma.
   assert.strictEqual(st.clients.filter(x => /ana/i.test(x.name)).length, 1);
-  // Remitos: 4 de caja + 2 solo de despacho; el sin número no entra.
-  assert.strictEqual(st.remitos.length, 6);
+  // Remitos: 4 de caja + 2 solo de despacho + el sin número, que entra para revisar.
+  assert.strictEqual(st.remitos.length, 7);
+  assert.ok(st.remitos.some(x => /^SIN N/.test(x.number) && x.total === 70 && x.date === '2026-11-06'));
   assert.ok(r.report.issues.some(i => i.what === 'Remito sin número'));
   // Artículos desde la planilla de despacho.
   assert.strictEqual(st.remitos.find(x => x.number.endsWith('10')).units, 3);
