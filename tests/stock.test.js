@@ -99,3 +99,27 @@ test('remito con artículos: descuenta stock con el costo del día; anular lo de
   s = S.returnArticles(s, { date: '2026-12-04', items: [{ articleId: a.article.id, qty: 1 }], note: 'Talle' });
   assert.strictEqual(S.stockOf(s, a.article.id), 11);
 });
+
+test('la pistola encuentra el código aunque cambien mayúsculas, puntos o guiones', () => {
+  const S2 = require('../src/logic/stock.js');
+  const C2 = require('../src/logic/core.js');
+  let s = C2.emptyState('2026-12-14');
+  s = S2.addArticle(s, { name: 'Remera prueba', barcode: 'ALG24.1' }).state;
+  assert.ok(S2.findByCode(s, 'alg24.1'));
+  assert.ok(S2.findByCode(s, 'ALG-24 1'));
+  assert.strictEqual(S2.search(s, 'alg24.1')[0].name, 'Remera prueba');
+  assert.strictEqual(S2.addArticle(s, { name: 'Otra', barcode: 'alg24.1' }).ok, false);
+});
+
+test('empezar el stock de cero borra artículos, rubros, movimientos y compras, no los remitos', () => {
+  const S2 = require('../src/logic/stock.js');
+  const C2 = require('../src/logic/core.js');
+  let s = C2.emptyState('2026-12-14');
+  s = S2.addRubro(s, 'Remeras').state;
+  s = S2.addArticle(s, { name: 'Remera prueba', initialQty: '5' }).state;
+  s = { ...s, remitos: [{ id: 'r1' }], purchases: [{ id: 'cp1' }], movements: [{ id: 'm1', purchaseId: 'cp1' }, { id: 'm2' }] };
+  const r = S2.resetStock(s);
+  assert.deepStrictEqual([r.state.articles.length, r.state.rubros.length, r.state.stockMoves.length, r.state.purchases.length, r.state.remitos.length], [0, 0, 0, 0, 1]);
+  assert.deepStrictEqual(r.state.movements.map(m => m.id), ['m2']);
+  assert.deepStrictEqual(r.removed, { articles: 1, rubros: 1, purchases: 1 });
+});

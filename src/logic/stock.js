@@ -55,7 +55,7 @@
   function validate(state, a, id) {
     if (!a.name) return 'Escribí la descripción del artículo.';
     if (a.code && arts(state).some(x => x.id !== id && x.code === a.code)) return 'Ya hay un artículo con el código ' + a.code + '.';
-    if (a.barcode && arts(state).some(x => x.id !== id && x.barcode === a.barcode)) return 'Ese código de barras ya es de otro artículo.';
+    if (a.barcode && arts(state).some(x => x.id !== id && x.barcode && codeKey(x.barcode) === codeKey(a.barcode))) return 'Ese código de barras ya es de otro artículo.';
     if (a.cost != null && a.cost < 0) return 'El costo no puede ser negativo.';
     if (a.price != null && a.price < 0) return 'El precio no puede ser negativo.';
     if (a.rubroId && !rubros(state).some(r => r.id === a.rubroId)) return 'Ese rubro no existe.';
@@ -99,10 +99,12 @@
   }
 
   // Búsqueda: código de barras o código exacto primero; después por palabras.
+  // Código comparable: sin mayúsculas, espacios, puntos ni guiones (las pistolas a veces cambian mayúsculas).
+  const codeKey = v => String(v || '').toLowerCase().replace(/[^a-z0-9ñ]/g, '');
   function findByCode(state, code) {
-    const k = String(code || '').trim();
+    const k = codeKey(code);
     if (!k) return null;
-    return arts(state).find(a => a.barcode === k) || arts(state).find(a => a.code.toLowerCase() === k.toLowerCase()) || null;
+    return arts(state).find(a => a.barcode && codeKey(a.barcode) === k) || arts(state).find(a => codeKey(a.code) === k) || null;
   }
   function search(state, q, { limit = 10, type = null, rubroId = null, supplierId = null, includeInactive = false } = {}) {
     let list = arts(state).filter(a => (includeInactive || a.active) && (!type || a.type === type) && (!rubroId || a.rubroId === rubroId) && (!supplierId || a.supplierId === supplierId));
@@ -111,11 +113,23 @@
     const exact = findByCode({ articles: list }, q);
     const toks = n.split(' ');
     const res = list.map(a => {
-      const hay = C.normalizeText(a.name) + ' ' + C.normalizeText(a.code) + ' ' + a.barcode + ' ' + C.normalizeText((a.size || '') + ' ' + (a.color || ''));
-      if (!toks.every(t => hay.includes(t))) return null;
+      const hay = C.normalizeText(a.name) + ' ' + C.normalizeText(a.code) + ' ' + C.normalizeText(a.barcode) + ' ' + C.normalizeText((a.size || '') + ' ' + (a.color || ''));
+      const ck = codeKey(q);
+      if (!toks.every(t => hay.includes(t)) && !(ck && (codeKey(a.barcode).includes(ck) || codeKey(a.code).includes(ck)))) return null;
       return { a, score: a === exact ? 9 : C.normalizeText(a.name).startsWith(n) ? 3 : 1 };
     }).filter(Boolean).sort((x, y) => y.score - x.score || x.a.name.localeCompare(y.a.name, 'es'));
     return res.slice(0, limit).map(x => x.a);
+  }
+
+  // Empezar el stock de cero: borra artículos, rubros, movimientos de stock, conteos y compras
+  // (con su pago o su factura a pagar al proveedor). Los remitos quedan como están.
+  function resetStock(state) {
+    const ps = state.purchases || [];
+    const pid = new Set(ps.map(p => p.id));
+    const out = { ...state, articles: [], rubros: [], stockMoves: [], stockCounts: [], purchases: [], articleSeq: 0, purchaseSeq: 0,
+      movements: (state.movements || []).filter(m => !(m.purchaseId && pid.has(m.purchaseId))),
+      supplierBills: (state.supplierBills || []).filter(b => !(b.purchaseId && pid.has(b.purchaseId))) };
+    return { ok: true, state: out, removed: { articles: arts(state).length, rubros: rubros(state).length, purchases: ps.length } };
   }
 
   /* ---------- Movimientos de stock ---------- */
@@ -261,7 +275,7 @@
 
   return {
     TYPES, MOVE_KINDS, REASONS, addRubro, renameRubro, removeRubro,
-    priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search,
+    priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search, resetStock,
     applyRemito, revertRemito, returnArticles, lineFromArticle,
     addMove, stockOf, stockMap, articleMoves, countDiff, applyCount, summary,
     IMPORT_FIELDS, detectColumns, planImport, applyImport,

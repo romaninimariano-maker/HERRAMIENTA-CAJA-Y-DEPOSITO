@@ -601,7 +601,7 @@
   let welcomePlans = false;
 
   /* ---------- Buscador genérico (proveedores, artículos) ---------- */
-  function picker({ id, placeholder, label, search, name, meta, onPick, onCreate, createText }) {
+  function picker({ id, placeholder, label, search, name, meta, onPick, onCreate, createText, exact, emptyText }) {
     const wrap = h('div', { class: 'picker' });
     const input = h('input', { id, type: 'search', autocomplete: 'off', placeholder, 'aria-label': label || placeholder, role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id + '-list' });
     const list = h('ul', { class: 'picker-list', id: id + '-list', role: 'listbox', hidden: true });
@@ -616,7 +616,7 @@
       list.replaceChildren(...items.map((it, i) => h('li', { role: 'option', 'aria-selected': String(i === hi), class: 'picker-item' + (it.kind === 'create' ? ' create' : ''),
         onmousedown: e => { e.preventDefault(); choose(i); }, onmousemove: () => { if (hi !== i) { hi = i; paint(); } } },
         it.kind === 'item' ? [h('span', { class: 'pi-name' }, name(it.x)), h('span', { class: 'pi-meta' }, meta ? meta(it.x) : '')] : [h('span', { class: 'pi-name' }, (createText || '＋ Crear «{n}»').replace('{n}', it.name))])),
-        ...(q && !items.length ? [h('li', { class: 'picker-empty', role: 'presentation' }, 'No hay resultados.')] : []));
+        ...(q && !items.length ? [h('li', { class: 'picker-empty', role: 'presentation' }, emptyText ? emptyText(q) : 'No hay resultados.')] : []));
       const open = items.length > 0 || !!q;
       list.hidden = !open; input.setAttribute('aria-expanded', String(open));
     }
@@ -626,13 +626,17 @@
       if (it.kind === 'item') onPick(it.x); else onCreate(it.name);
     }
     function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); }
-    input.addEventListener('input', () => { hi = 0; paint(); });
+    // Pistola: si lo escrito coincide exacto con un código, se elige solo (no hace falta Enter ni Tab).
+    let timer = null;
+    const pickExact = () => { const hit = exact ? exact(input.value) : null; if (!hit) return false; clearTimeout(timer); close(); input.value = ''; onPick(hit); return true; };
+    input.addEventListener('input', () => { hi = 0; paint(); if (exact) { clearTimeout(timer); timer = setTimeout(pickExact, 200); } });
     input.addEventListener('focus', paint);
     input.addEventListener('blur', () => setTimeout(close, 120));
     input.addEventListener('keydown', e => {
       if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) paint(); hi = Math.min(hi + 1, items.length - 1); paint(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(hi - 1, 0); paint(); }
-      else if (e.key === 'Enter') { e.preventDefault(); if (list.hidden) paint(); choose(hi); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (pickExact()) return; if (list.hidden) paint(); choose(hi); }
+      else if (e.key === 'Tab' && input.value && pickExact()) { e.preventDefault(); }
       else if (e.key === 'Escape') { close(); }
     });
     wrap.append(input, list);
@@ -854,7 +858,9 @@
     return picker({ id, placeholder: placeholder || 'Escaneá el código o escribí la descripción', label: 'Escaneá o buscá un artículo',
       search: q => { const ex = S.findByCode(state, q); const res = S.search(state, q, { type }); return ex && !res.includes(ex) ? [ex, ...res] : res; },
       name: a => a.name, meta: a => [a.code, a.barcode, a.size ? 'Talle ' + a.size : '', a.color, 'Stock ' + qtyTxt(S.stockOf(state, a.id))].filter(Boolean).join(' · '),
-      onPick: onArticle, onCreate: onUnknown ? txt => onUnknown(txt) : null, createText: '＋ No está cargado: crear «{n}»' });
+      onPick: onArticle, onCreate: onUnknown ? txt => onUnknown(txt) : null, createText: '＋ No está cargado: crear «{n}»',
+      exact: q => { const a = S.findByCode(state, q); return a && a.active !== false && (!type || a.type === type) ? a : null; },
+      emptyText: q => 'No encontré «' + q + '». Si es un código nuevo, cargalo en Stock → Nuevo artículo.' });
   }
 
   function viewStock() {
@@ -914,7 +920,21 @@
                 h('td', { class: 'r' }, a.cost != null ? money(a.cost) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, a.price != null ? money(a.price) : h('span', { class: 'muted' }, '—')),
                 h('td', { class: 'r num small' }, pct(mg.markup))); })))),
         list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
-        all.length ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null));
+        all.length ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null),
+      resetStockCard());
+  }
+
+  // Empezar el stock de cero (por ejemplo, después de una prueba). Pide confirmación.
+  function resetStockCard() {
+    const na = (state.articles || []).length, nr = (state.rubros || []).length, np = (state.purchases || []).length;
+    if (!na && !nr && !np) return null;
+    const what = [na ? plural(na, 'artículo', 'artículos') : '', nr ? plural(nr, 'rubro', 'rubros') : '', np ? plural(np, 'compra', 'compras') + ' (con su pago o su deuda al proveedor)' : ''].filter(Boolean).join(', ');
+    return h('details', { class: 'card flat', id: 'stock-reset', open: confirming === 'stock-reset' }, h('summary', null, 'Empezar el stock de cero'),
+      h('p', { class: 'small' }, 'Se borra todo lo de Stock: ' + what + ', y los movimientos y conteos. Los remitos, clientes y la caja (salvo el pago de esas compras) no se tocan. No se puede deshacer: si querés, descargá antes un respaldo.'),
+      confirming === 'stock-reset'
+        ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', id: 'stock-reset-yes', onclick: () => { confirming = null; const r = S.resetStock(state); stockUI = { tab: 'articulos', mode: 'list' }; if (apply(r)) toast('Stock en cero: se borraron ' + what); } }, 'Sí, borrar todo el stock'),
+          h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar'))
+        : h('button', { type: 'button', class: 'danger', id: 'stock-reset-go', onclick: () => { confirming = 'stock-reset'; render(); } }, 'Borrar todo el stock'));
   }
 
   function viewArticleCard() {
