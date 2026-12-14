@@ -25,7 +25,8 @@ const html = r('src/index.html')
 const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 if (arg('--seed')) {
   const seed = fs.readFileSync(arg('--seed'), 'utf8').replace(/</g, '\\u003c');
-  const out = html.replace('<script>', () => '<script>window.CADELO_SEED = ' + seed + ';</script>\n<script>');
+  const patches = arg('--patches') ? fs.readFileSync(arg('--patches'), 'utf8').replace(/</g, '\\u003c') : '[]';
+  const out = html.replace('<script>', () => '<script>window.CADELO_SEED = ' + seed + ';\nwindow.CADELO_PATCHES = ' + patches + ';</script>\n<script>');
   fs.writeFileSync(arg('--out'), out);
   console.log(arg('--out'), (out.length / 1024).toFixed(1) + ' KB');
   process.exit(0);

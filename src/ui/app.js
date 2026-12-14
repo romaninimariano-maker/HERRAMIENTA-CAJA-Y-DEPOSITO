@@ -23,6 +23,15 @@
   /* ---------- Estado y guardado ---------- */
   let state = load();
   try { state = window.CadeloClients.ensureCodes(state); state = window.CadeloProveedores.ensureSuppliers(state); } catch (e) { /* nada */ }
+  // Arreglos de datos que vienen con una versión armada (por ejemplo, unir clientes repetidas): se aplican una sola vez.
+  try {
+    for (const p of window.CADELO_PATCHES || []) {
+      if ((state.appliedPatches || []).includes(p.id)) continue;
+      if (p.merges) state = window.CadeloRemitos.mergePairs(state, p.merges).state;
+      state = { ...state, appliedPatches: [...(state.appliedPatches || []), p.id] };
+      localStorage.setItem(STORE_KEY, C.serialize(state));
+    }
+  } catch (e) { /* nada */ }
   let storageOk = true;
   let downloads = null;
   let flash = null; // { kind, text } mensaje de error del paso

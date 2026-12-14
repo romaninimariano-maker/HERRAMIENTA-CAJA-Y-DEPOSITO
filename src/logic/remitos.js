@@ -253,7 +253,29 @@
   function reassignClient(state, fromId, toId) {
     const to = state.clients.find(c => c.id === toId);
     if (!to) return state;
-    return { ...state, remitos: state.remitos.map(r => r.clientId === fromId ? { ...r, clientId: toId, clientName: to.name } : r) };
+    // Todo lo que nombra a la cliente pasa a la que queda: remitos, cobros, envíos, órdenes, cambios.
+    const out = { ...state };
+    for (const [k, v] of Object.entries(state)) {
+      if (!Array.isArray(v) || k === 'clients' || !v.some(x => x && x.clientId === fromId)) continue;
+      out[k] = v.map(x => (x && x.clientId === fromId ? { ...x, clientId: toId, ...('clientName' in x ? { clientName: to.name } : {}) } : x));
+    }
+    if (Array.isArray(state.recentClients)) out.recentClients = state.recentClients.map(x => (x === fromId ? toId : x)).filter((x, i, a) => a.indexOf(x) === i);
+    return out;
+  }
+
+  // Une pares de clientes repetidas. Queda la que tiene más movimiento (remitos y cobros), con su nombre;
+  // de la otra se suman los códigos y los datos que falten. Los pares que ya no están se saltean.
+  function mergePairs(state, pairs) {
+    let s = state, merged = 0;
+    const activity = id => s.remitos.filter(r => r.clientId === id).length + (s.movements || []).filter(m => m.clientId === id).length;
+    for (const [a, b] of pairs) {
+      if (!s.clients.some(c => c.id === a) || !s.clients.some(c => c.id === b) || a === b) continue;
+      const [keep, drop] = activity(b) > activity(a) ? [b, a] : [a, b];
+      const r = K.mergeClients(s, keep, drop);
+      if (!r.ok) continue;
+      s = reassignClient(r.state, drop, keep); merged++;
+    }
+    return { ok: true, state: s, merged };
   }
 
   // Link de WhatsApp para mandar el remito (el archivo se adjunta a mano). Celulares de Argentina.
@@ -273,6 +295,6 @@
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
     cleanLines, lineTotals, createRemito, annulRemito,
-    clientRemitos, filterRemitos, totals, reassignClient,
+    clientRemitos, filterRemitos, totals, reassignClient, mergePairs,
   };
 });
