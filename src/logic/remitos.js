@@ -278,6 +278,24 @@
     return { ok: true, state: s, merged };
   }
 
+  // Arreglo: uniones hechas con versiones anteriores solo pasaban los remitos. Lo que quedó a nombre de
+  // una cliente que ya no existe (cobros, envíos…) pasa a la que quedó, según el registro de uniones.
+  function repairMerged(state) {
+    const map = state.mergedClients || {};
+    const alive = new Set(state.clients.map(c => c.id));
+    const target = id => { let t = map[id], n = 0; while (t && !alive.has(t) && map[t] && n++ < 20) t = map[t]; return t && alive.has(t) ? t : null; };
+    let s = state, moved = 0;
+    for (const [k, v] of Object.entries(state)) {
+      if (!Array.isArray(v) || k === 'clients') continue;
+      for (const x of v) if (x && x.clientId && !alive.has(x.clientId) && target(x.clientId)) moved++;
+    }
+    if (!moved) return { ok: true, state, moved: 0 };
+    const drops = new Set();
+    for (const [k, v] of Object.entries(state)) if (Array.isArray(v) && k !== 'clients') for (const x of v) if (x && x.clientId && !alive.has(x.clientId) && target(x.clientId)) drops.add(x.clientId);
+    for (const d of drops) s = reassignClient(s, d, target(d));
+    return { ok: true, state: s, moved };
+  }
+
   // Link de WhatsApp para mandar el remito (el archivo se adjunta a mano). Celulares de Argentina.
   function whatsappLink(phone, text) {
     let d = String(phone || '').replace(/\D/g, '');
@@ -295,6 +313,6 @@
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
     cleanLines, lineTotals, createRemito, annulRemito,
-    clientRemitos, filterRemitos, totals, reassignClient, mergePairs,
+    clientRemitos, filterRemitos, totals, reassignClient, mergePairs, repairMerged,
   };
 });

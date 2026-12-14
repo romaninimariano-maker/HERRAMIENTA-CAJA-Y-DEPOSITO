@@ -23,6 +23,8 @@
   /* ---------- Estado y guardado ---------- */
   let state = load();
   try { state = window.CadeloClients.ensureCodes(state); state = window.CadeloProveedores.ensureSuppliers(state); } catch (e) { /* nada */ }
+  // Uniones de clientes hechas antes: pasar a la que quedó lo que había quedado suelto.
+  try { const fix = window.CadeloRemitos.repairMerged(state); if (fix.moved) { state = fix.state; localStorage.setItem(STORE_KEY, C.serialize(state)); } } catch (e) { /* nada */ }
   // Arreglos de datos que vienen con una versión armada (por ejemplo, unir clientes repetidas): se aplican una sola vez.
   try {
     for (const p of window.CADELO_PATCHES || []) {
