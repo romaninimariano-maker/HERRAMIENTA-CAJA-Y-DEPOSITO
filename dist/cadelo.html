@@ -1946,6 +1946,20 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return addMovement(state, { type: 'aplicacion', date, clientId, amount: used, allocations: al.allocations, notes: 'Uso de saldo a favor' });
   }
 
+  /*
+   * Regla: un cliente nunca debe y tiene saldo a favor a la vez. Si tiene las dos cosas,
+   * el saldo a favor se descuenta solo de la deuda, empezando por el remito más viejo.
+   */
+  function settleCredits(state, date) {
+    let s = state; const settled = [];
+    for (const d of debtors(s, date).list) {
+      if (clientAccount(s, d.clientId).credit <= 0) continue;
+      const ap = applyCredit(s, { date, clientId: d.clientId });
+      if (ap.ok) { s = ap.state; settled.push({ clientId: d.clientId, amount: ap.movement.amount }); }
+    }
+    return { state: s, settled };
+  }
+
   // Devolución de mercadería: genera saldo a favor (o devuelve plata si la política lo permite).
   function registerReturn(state, { date, clientId, amount, reason, remitoId, refund, accountId, items, forExchange }) {
     const cli = state.clients.find(c => c.id === clientId);
@@ -2210,7 +2224,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
   return {
     fixedCostsStatus, accountFlows,
     FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
-    registerCobro, settleCobro, applyCredit, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
+    registerCobro, settleCobro, applyCredit, settleCredits, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
     balances, effectsOf: effects, periodSummary, weeks, weeklyCuts, debtors, creditors, accountStatement, statementText, cashCount, closeUntil, reopenFrom, daysBetween,
   };
 });
@@ -4210,6 +4224,8 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       localStorage.setItem(STORE_KEY, C.serialize(state));
     }
   } catch (e) { /* nada */ }
+  // Clientes que deben y tienen saldo a favor a la vez (de antes de esta regla): se descuenta solo.
+  try { const st = window.CadeloCaja.settleCredits(state, C.isoDate(new Date())); if (st.settled.length) { state = st.state; localStorage.setItem(STORE_KEY, C.serialize(state)); } } catch (e) { /* nada */ }
   let storageOk = true;
   let downloads = null;
   let flash = null; // { kind, text } mensaje de error del paso
@@ -4226,9 +4242,12 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return C.emptyState();
   }
   function save() {
+    state = settle(state);
     try { localStorage.setItem(STORE_KEY, C.serialize(state)); storageOk = true; }
     catch (e) { storageOk = false; }
   }
+  // Regla: nunca deuda y saldo a favor juntos; si pasa, se descuenta solo.
+  function settle(s) { const r = X.settleCredits(s, today()); return r.settled.length ? r.state : s; }
   function set(next) { state = next; save(); render(); }
   function apply(result) {
     if (!result.ok) { flash = { kind: 'error', text: result.error }; render(); return false; }
@@ -6112,14 +6131,14 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     const lt = d.mode === 'detalle' ? R.lineTotals(d.lines.map(l => ({ qty: Number(l.qty) || 0, price: C.parseMoney(l.price) || 0 }))) : null;
     const credit = cli ? X.clientAccount(state, cli.id).credit : 0;
     const remTotal = d.mode === 'detalle' ? lt.total : (C.parseMoney(d.total) || 0);
-    const applyNow = credit > 0 && d.useCredit !== false;
+    const applyNow = credit > 0;
     const submit = () => {
       const r = R.createRemito(state, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
       flash = null; draft = null; state = K.touchRecent(r.state, d.clientId); state = { ...state, ui: { ...state.ui, lastAlias: d.aliasAcc || null } };
       if (C.has(state, 'stock')) state = S.applyRemito(state, r.remito);
       let usedCredit = 0;
-      if (credit > 0 && d.useCredit !== false) { const ap = X.applyCredit(state, { date: d.date, clientId: d.clientId, remitoId: r.remito.id }); if (ap.ok) { state = ap.state; usedCredit = (ap.movement.allocations.find(a => a.remitoId === r.remito.id) || {}).amount || 0; } }
+      if (credit > 0) { const ap = X.applyCredit(state, { date: d.date, clientId: d.clientId, remitoId: r.remito.id }); if (ap.ok) { state = ap.state; usedCredit = (ap.movement.allocations.find(a => a.remitoId === r.remito.id) || {}).amount || 0; } }
       save();
       remitoUI = { mode: 'detalle', id: r.remito.id, justCreated: true }; render(); scrollTop(); toast('Remito ' + r.remito.number + ' generado' + (usedCredit ? ' con ' + C.formatMoney(usedCredit) + ' de saldo a favor aplicado' : ''));
     };
@@ -6166,10 +6185,9 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
             applyNow ? h('table', { class: 'list' }, h('tbody', null,
               h('tr', null, h('td', null, 'Total del remito'), h('td', { class: 'r' }, money(remTotal))),
               h('tr', null, h('td', null, 'Saldo a favor aplicado'), h('td', { class: 'r' }, money(-use))),
-              h('tr', null, h('td', null, h('strong', null, 'A pagar')), h('td', { class: 'r', id: 'rem-topay' }, h('strong', null, money(C.round2(remTotal - use))))))) : h('p', { class: 'small muted' }, 'No se aplica en este remito: queda para la próxima.'),
+              h('tr', null, h('td', null, h('strong', null, 'A pagar')), h('td', { class: 'r', id: 'rem-topay' }, h('strong', null, money(C.round2(remTotal - use))))))) : null,
             applyNow && credit > remTotal && remTotal > 0 ? h('p', { class: 'small muted' }, 'Le van a quedar ' + C.formatMoney(C.round2(credit - remTotal)) + ' a favor.') : null,
-            h('p', { class: 'small muted' }, 'Revisá que esté bien y aceptá. Si hubo un error, podés no aplicarlo.'),
-            h('div', { class: 'chips' }, h('button', { type: 'button', id: 'rem-credit-no', class: 'chip toggle', 'aria-pressed': String(!applyNow), onclick: () => { d.useCredit = applyNow ? false : true; render(); } }, applyNow ? 'No aplicar en este remito' : 'Aplicarlo'))]; })()) : null,
+            h('p', { class: 'small muted' }, 'El saldo a favor se descuenta solo: un cliente nunca debe y tiene a favor a la vez.')]; })()) : null,
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rem-create', onclick: submit }, applyNow ? 'Aceptar y generar remito' : 'Generar remito')));
   }
 
@@ -6585,7 +6603,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('section', { class: 'card' }, h('h3', null, 'Cliente'),
         cli ? h('div', { class: 'row between' }, h('div', null, h('strong', null, cli.name),
-                h('div', { class: 'small' }, 'Debe ', money(ca.debt), ca.credit ? [' · A favor ', money(ca.credit)] : null)),
+                h('div', { class: 'small' }, 'Debe ', money(ca.debt))),
               h('button', { type: 'button', onclick: () => { f.clientId = null; render(); focusLater('cob-client'); } }, 'Cambiar'))
           : clientPicker({ id: 'cob-client', placeholder: 'Escribí el nombre del cliente', allowCreate: false, onPick: c => { f.clientId = c.id; render(); focusLater('cob-amount'); } }),
         cli && unpaid.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
@@ -6915,7 +6933,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
           h('td', { class: 'r', style: 'white-space:nowrap' }, h('strong', null, money(x.due)))))))
         : h('p', null, 'Está al día: no debe ningún remito.'),
       st.events.filter(e => e.kind !== 'remito').length ? [h('span', { class: 'small', style: 'font-weight:600' }, 'Movimientos'), h('table', { class: 'list' }, h('tbody', null, st.events.filter(e => e.kind !== 'remito').map(e => h('tr', null, h('td', null, e.text, h('div', { class: 'small muted num' }, fmtDate(e.date))), h('td', { class: 'r', style: 'white-space:nowrap' }, money(e.amount))))))] : null,
-      h('div', { class: 'stats' }, statMoney('Debe', st.debt), st.credit ? statMoney('A favor', st.credit) : null),
+      h('div', { class: 'stats' }, st.debt > 0 ? statMoney('Debe', st.debt) : st.credit > 0 ? statMoney('A favor', st.credit) : statMoney('Debe', 0)),
       h('div', { class: 'row' }, link ? h('a', { class: 'btn primary', id: 'stmt-wa', href: link, target: '_blank', rel: 'noopener' }, 'Mandar por WhatsApp') : h('span', { class: 'small muted' }, 'Cargá el celular en la ficha para mandarlo por WhatsApp.'),
         h('button', { type: 'button', onclick: () => { clientUI = { ...clientUI, stmt: false }; render(); } }, 'Cerrar')));
   }
@@ -6953,13 +6971,12 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     const cs = X.creditStatus(state, c.id, today());
     const ex = clientUI.exch;
     return h('section', { class: 'card' }, h('h3', null, 'Cuenta corriente'),
-      h('div', { class: 'stats' }, statMoney('Compró', ca.purchased), statMoney('Debe', ca.debt), statMoney('A favor', ca.credit)),
+      h('div', { class: 'stats', id: 'cli-status' }, statMoney('Compró', ca.purchased), ca.debt > 0 ? statMoney('Debe', ca.debt) : ca.credit > 0 ? statMoney('A favor', ca.credit) : h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, 'Al día'), h('span', { class: 'stat-l' }, 'Cuenta'))),
       cs.total > 0 && cs.lots.some(l => l.expires) ? h('div', { class: 'msg ' + (cs.expired ? 'warn' : 'info'), id: 'credit-status' }, cs.lots.map(l => h('div', null, C.formatMoney(l.left) + ' · ' + l.origin + ' · ' + (l.daysLeft < 0 ? h('strong', null, 'vencido el ' + fmtDate(l.expires)) : 'vence el ' + fmtDate(l.expires)))),
         cs.expired ? h('div', { class: 'row', style: 'margin-top:6px' }, confirming === 'wo-' + c.id ? [h('span', { class: 'small' }, 'Se da de baja ' + C.formatMoney(cs.expired) + ' vencido. No mueve plata.'), h('button', { type: 'button', class: 'danger solid', id: 'credit-wo-yes', onclick: () => { confirming = null; if (apply(X.writeOffCredit(state, { date: today(), clientId: c.id }))) toast('Saldo vencido dado de baja'); } }, 'Sí, dar de baja'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'No')]
           : h('button', { type: 'button', id: 'credit-wo', onclick: () => { confirming = 'wo-' + c.id; render(); } }, 'Dar de baja lo vencido')) : null) : null,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'primary', id: 'cli-cobrar', onclick: () => { cobroForm = newCobro(c.id); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; focusLater('cob-amount'); } }, 'Registrar un cobro'),
-        ca.credit && ca.debt ? h('button', { type: 'button', onclick: () => { if (apply(X.applyCredit(state, { date: today(), clientId: c.id }))) toast('Saldo a favor aplicado'); } }, 'Usar saldo a favor') : null,
         h('button', { type: 'button', id: 'cli-resumen', 'aria-pressed': String(!!clientUI.stmt), onclick: () => { clientUI = { ...clientUI, stmt: !clientUI.stmt }; render(); } }, 'Resumen de cuenta'),
         !u && !ex ? h('button', { type: 'button', id: 'cli-devol', onclick: () => { clientUI = { ...clientUI, ret: { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } }; render(); } }, 'Registrar devolución') : null,
         !u && !ex && C.has(state, 'stock') && (state.articles || []).length ? h('button', { type: 'button', id: 'cli-cambio', onclick: () => { clientUI = { ...clientUI, exch: { in: [], out: [], date: today() } }; render(); focusLater('ex-in'); } }, 'Cambio') : null),

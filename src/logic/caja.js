@@ -201,6 +201,20 @@
     return addMovement(state, { type: 'aplicacion', date, clientId, amount: used, allocations: al.allocations, notes: 'Uso de saldo a favor' });
   }
 
+  /*
+   * Regla: un cliente nunca debe y tiene saldo a favor a la vez. Si tiene las dos cosas,
+   * el saldo a favor se descuenta solo de la deuda, empezando por el remito más viejo.
+   */
+  function settleCredits(state, date) {
+    let s = state; const settled = [];
+    for (const d of debtors(s, date).list) {
+      if (clientAccount(s, d.clientId).credit <= 0) continue;
+      const ap = applyCredit(s, { date, clientId: d.clientId });
+      if (ap.ok) { s = ap.state; settled.push({ clientId: d.clientId, amount: ap.movement.amount }); }
+    }
+    return { state: s, settled };
+  }
+
   // Devolución de mercadería: genera saldo a favor (o devuelve plata si la política lo permite).
   function registerReturn(state, { date, clientId, amount, reason, remitoId, refund, accountId, items, forExchange }) {
     const cli = state.clients.find(c => c.id === clientId);
@@ -465,7 +479,7 @@
   return {
     fixedCostsStatus, accountFlows,
     FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
-    registerCobro, settleCobro, applyCredit, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
+    registerCobro, settleCobro, applyCredit, settleCredits, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
     balances, effectsOf: effects, periodSummary, weeks, weeklyCuts, debtors, creditors, accountStatement, statementText, cashCount, closeUntil, reopenFrom, daysBetween,
   };
 });
