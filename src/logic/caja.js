@@ -38,6 +38,8 @@
   /* ---------- Remitos: cuánto se pagó y cuánto falta ---------- */
   function paidByRemito(state) {
     const m = new Map();
+    // Remitos que se cobraron antes de empezar a usar Cadelo (traídos de una planilla).
+    for (const r of state.remitos || []) if (r.prepaid) m.set(r.id, r2(r.prepaid));
     for (const mv of movs(state)) {
       if (!mv.allocations) continue;
       for (const al of mv.allocations) m.set(al.remitoId, r2((m.get(al.remitoId) || 0) + al.amount));
@@ -464,6 +466,6 @@
     fixedCostsStatus, accountFlows,
     FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
     registerCobro, settleCobro, applyCredit, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
-    balances, periodSummary, weeks, weeklyCuts, debtors, creditors, accountStatement, statementText, cashCount, closeUntil, reopenFrom, daysBetween,
+    balances, effectsOf: effects, periodSummary, weeks, weeklyCuts, debtors, creditors, accountStatement, statementText, cashCount, closeUntil, reopenFrom, daysBetween,
   };
 });

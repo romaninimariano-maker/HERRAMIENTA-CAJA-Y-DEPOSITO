@@ -18,6 +18,7 @@ const html = r('src/index.html')
   .replace('/*SUELDOS*/', () => r('src/logic/sueldos.js'))
   .replace('/*DEVOLUCIONES*/', () => r('src/logic/devoluciones.js'))
   .replace('/*REPORTES*/', () => r('src/logic/reportes.js'))
+  .replace('/*PLANILLAS*/', () => r('src/logic/planillas.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, '..', 'dist', 'cadelo.html'), html);

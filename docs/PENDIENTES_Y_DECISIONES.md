@@ -23,15 +23,17 @@ Link: https://claude.ai/artifact/UexyeCsiJkiigbfHheBxxH (privado)
 | 14 | Reporte de rentabilidad bruta (por artículo, rubro, proveedor y cliente) y valor de la mercadería | ✅ Lista |
 | 15 | Sueldos precargados con "desde qué mes", adelantos descontados, sueldos que faltan pagar; socios: Pago sueldo o Retiro de ganancias | ✅ Lista |
 | 16 | Corregir remitos (propios e importados), devoluciones que restan ventas (si debe, se descuentan de lo más viejo), resumen de cuenta por WhatsApp, saldo a favor aplicado solo en el remito nuevo y con vencimiento, cambios, talle y color | ✅ Lista |
+| 17 | Traer las planillas de Excel de caja y de despacho (Configuración → Traer mis planillas): remitos, cobros, otros caja, anulaciones, envíos que ya salieron, saldos iniciales por mes y saldo de hoy igual al resumen (con ajuste a la vista si no da); fechas mal tipeadas corregidas; volver a subirlas solo suma lo nuevo | ✅ Lista |
 
 **Próximo paso:** que Mariano y Carolina prueben las etapas 8 a 16 en el teléfono. Después, lo que quedó para más adelante de la prueba: pedidos → remito o factura (nota 23), arranque guiado con importación (nota 8), permisos por usuario (nota 15, versión en línea), envío automático de remitos (nota 25, versión en línea).
 
-_Última actualización: 5/12/2026_
+_Última actualización: 14/12/2026_
 
 ## ⏳ Pendientes
 
 ### ⭐ Importantes
 00000. **Guardar los datos de la demo en la nube** (13/12/2026): hoy los datos quedan solo en el navegador donde se cargan; si se cambia de navegador o de aparato, se usa una ventana de incógnito o se borra el historial, se pierden (pasó con lo cargado de El Baúl). Mientras tanto: cargar siempre en la misma compu y navegador, en ventana normal, y bajar el respaldo (Configuración → Respaldo) cada vez que se carga bastante. Ver opciones para guardarlo en la nube ya en la demo, teniendo en cuenta que van a ser datos reales de El Baúl (privacidad; sin cifrado de punta a punta, decisión 37). Proponer antes de construir.
+0000a. **Revisar lo que marca la importación de las planillas** (14/12/2026): al subirlas, Cadelo muestra en «Para revisar» los remitos de octubre que figuran sin pagar solo en la planilla de despacho (quedan como deuda), los remitos sin importe (entran en $ 0, completarlos con «Corregir») y los ajustes para igualar los saldos con la planilla (ver si falta cargar algo de ese mes, y confirmar el cobro con fecha mal tipeada). El detalle con números queda solo en la pantalla, no en este archivo (repositorio público).
 000. **Pasarle a Rentabilidad Real el upgrade de Ingresos Brutos por provincia** (05/12/2026): elegir provincia (con botones; en "Unificado" solo las 14 adheridas), importe de Ingresos Brutos automático por categoría y provincia, total mensual a pagar en ARCA (monotributo + Ingresos Brutos), tablas con vigencia dentro del mismo paquete de actualización (`iibb: [{ provincia, filas }]`), y el campo para escribir el monto solo cuando la provincia todavía no tiene tabla. En Cadelo: `src/logic/fiscal.js` (`PROVINCIAS`, `iibbTabla`, `cuotaIIBB`, `pagoMensualMonotributo`).
 0000. **Completar las tablas de Ingresos Brutos simplificado de las demás provincias.** Hoy están Buenos Aires (ARBA) y CABA (AGIP Res. 285/2026), relevadas de fuentes secundarias y a verificar. Córdoba: las fuentes no coinciden (falta la tabla oficial completa de la Res. Normativa 36/2026). Faltan Catamarca, Chaco, Entre Ríos, Jujuy, Mendoza, Neuquén, Río Negro, Salta, San Juan, Santa Cruz y Tierra del Fuego (unificado) y las provincias con cuota fija propia. Mientras no estén, se carga el monto a mano.
 00. **Módulo Sueldos: cómo tiene que funcionar** (definido el 05/12/2026; ✅ hecho en la demo, etapa 15):
@@ -125,6 +127,7 @@ _Última actualización: 5/12/2026_
 18. **Arqueo** de efectivo y **control semanal** de bancos.
 19. **Bloqueo de semanas** controladas; reabrirlas requiere permiso del dueño.
 20. **Importar resumen del banco** para emparejar movimientos.
+21a. **Arranque desde las planillas de Excel** (14/12/2026): cada cuenta de la planilla se une con una cuenta de Cadelo (con botones) o se crea con el nombre que se elija (por ejemplo, una cuenta de la planilla puede pasar a llamarse con el nombre de la socia). Los saldos iniciales se toman de la hoja INICIO (uno por mes) y el saldo final de cada cuenta tiene que dar igual al RESUMEN del día; si no da, la diferencia queda como «Ajuste para igualar con la planilla», con fecha. Fechas imposibles (anteriores al remito) se pasan al mes más reciente posible. Remitos que la planilla de despacho da por pagos y no tienen cobro en la de caja quedan como «Cobrado antes de Cadelo», sin mover plata.
 21. **Indicadores:** se quedan los saldos por cuenta, deudores, cortes semanales, anulaciones y compras; se mejoran con período libre, deudores por clienta y por antigüedad, y ventas contra cobranzas; se suman resultado de envíos, arqueo, control de bancos y saldo a favor. Desaparecen los controles que existían solo por cómo funciona Excel.
 
 ### Depósito y Logística

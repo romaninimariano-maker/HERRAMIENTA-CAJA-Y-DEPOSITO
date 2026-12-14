@@ -15,6 +15,7 @@
   const TR = window.CadeloTrabajos;
   const W = window.CadeloSueldos;
   const V = window.CadeloDevoluciones;
+  const PL = window.CadeloPlanillas;
   const STORE_KEY = 'cadelo.state.v1';
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
@@ -1476,6 +1477,7 @@
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Configuración'), h('h1', null, 'Tu negocio'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       sections,
+      planillasSection(),
       h('section', { class: 'card', id: 'cfg-respaldo' }, h('h2', null, 'Respaldo'),
         h('p', { class: 'muted small' }, 'Tus datos están guardados solo en este navegador. Si se borra el historial o cambiás de compu, se pierden: descargá un respaldo cada tanto.'),
         h('div', { class: 'row' },
@@ -1487,6 +1489,104 @@
             h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; set(C.emptyState()); location.hash = '#inicio'; } }, 'Sí, borrar todo'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar')))
           : h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', onclick: () => { confirming = 'wipe'; render(); } }, 'Borrar todos los datos'))));
   }
+
+  /* ----- Traer las planillas de Excel (caja y despacho) ----- */
+  let plUI = { caja: null, desp: null, cajaName: '', despName: '', map: null, result: null, busy: '' };
+
+  async function readBook(file) {
+    if (!window.XLSX) throw new Error('No se pudo cargar el lector de Excel. Revisá la conexión y recargá la página.');
+    const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+    const out = {};
+    for (const n of wb.SheetNames) out[n] = window.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: true });
+    return out;
+  }
+
+  function planillaInput(kind) {
+    return h('input', {
+      type: 'file', id: 'pl-' + kind, accept: '.xlsx,.xls,.xlsm', 'aria-label': kind === 'caja' ? 'Elegir planilla de caja' : 'Elegir planilla de despacho',
+      onchange: async (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        plUI = { ...plUI, busy: 'Leyendo ' + f.name + '…', result: null }; flash = null; render();
+        await new Promise(r => setTimeout(r, 30));
+        try {
+          const book = await readBook(f);
+          const r = kind === 'caja' ? PL.readCaja(book) : PL.readDespachos(book);
+          if (!r.ok) { plUI = { ...plUI, busy: '' }; flash = { kind: 'error', text: r.error }; render(); return; }
+          if (kind === 'caja') plUI = { ...plUI, caja: r, cajaName: f.name, map: PL.suggestAccounts(state, PL.planillaAccounts(r)), busy: '' };
+          else plUI = { ...plUI, desp: r, despName: f.name, busy: '' };
+        } catch (e) { plUI = { ...plUI, busy: '' }; flash = { kind: 'error', text: 'No pude leer ' + f.name + ': ' + e.message }; }
+        render();
+      },
+    });
+  }
+
+  function planillasSection() {
+    const u = plUI;
+    const names = u.caja ? PL.planillaAccounts(u.caja) : [];
+    const setMap = (n, v) => { plUI = { ...plUI, map: { ...plUI.map, [n]: v }, result: null }; render(); };
+    const accRow = (n, i) => {
+      const m = (u.map && u.map[n]) || { newName: n };
+      return h('div', { class: 'stack', style: 'gap:6px' },
+        h('span', { style: 'font-weight:600' }, '«' + n + '» de la planilla va a:'),
+        h('div', { class: 'chips' },
+          state.accounts.map(a => h('button', { type: 'button', id: 'pl-acc-' + i + '-' + a.id, class: 'chip toggle', 'aria-pressed': String(m.accountId === a.id), onclick: () => setMap(n, { accountId: a.id }) }, a.name)),
+          h('button', { type: 'button', id: 'pl-accnew-' + i, class: 'chip toggle', 'aria-pressed': String(!m.accountId), onclick: () => setMap(n, { newName: m.newName || n }) }, 'Cuenta nueva')),
+        !m.accountId ? h('label', { class: 'field', for: 'pl-name-' + i, style: 'max-width:320px' }, 'Nombre de la cuenta nueva',
+          h('input', { id: 'pl-name-' + i, type: 'text', value: m.newName || n, onchange: e => setMap(n, { newName: C.cleanName(e.target.value) || n }) })) : null);
+    };
+    const preview = () => {
+      const r = PL.importPlanillas(state, u.caja, u.desp, { accounts: u.map, today: today() });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      plUI = { ...plUI, result: r }; flash = null; render();
+      focusLater('pl-report');
+    };
+    const save = () => {
+      const r = plUI.result; if (!r) return;
+      const c = r.report.counts;
+      set(r.state);
+      plUI = { caja: null, desp: null, cajaName: '', despName: '', map: null, result: null, busy: '' };
+      toast('Listo: ' + c.remitos + ' remitos, ' + c.cobros + ' cobros y ' + c.otros + ' movimientos');
+    };
+    const rep = u.result && u.result.report;
+    const n0 = v => v.toLocaleString('es-AR');
+    return h('section', { class: 'card', id: 'cfg-planillas' }, h('h2', null, 'Traer mis planillas de Excel'),
+      h('p', { class: 'muted small' }, 'Si venías trabajando con la planilla de caja y cobranzas y la de despacho, subilas acá. Se unen por el número de remito. No toca socios, impuestos ni logo. Si más adelante las volvés a subir, solo se suma lo nuevo.'),
+      h('div', { class: 'stack', style: 'gap:10px' },
+        h('div', { class: 'row' }, h('span', { class: 'btn file-btn' + (u.caja ? '' : ' primary') }, '1. Planilla de caja y cobranzas', planillaInput('caja')), u.caja ? h('span', { class: 'pill pill-ok', id: 'pl-caja-ok', style: 'max-width:100%;white-space:normal;overflow-wrap:anywhere' }, '✓ ' + u.cajaName) : null),
+        h('div', { class: 'row' }, h('span', { class: 'btn file-btn' }, '2. Planilla de despacho (opcional)', planillaInput('desp')), u.desp ? h('span', { class: 'pill pill-ok', id: 'pl-desp-ok', style: 'max-width:100%;white-space:normal;overflow-wrap:anywhere' }, '✓ ' + u.despName) : null),
+        u.busy ? h('p', { class: 'small', role: 'status' }, u.busy) : null),
+      u.caja ? h('div', { class: 'stack', style: 'gap:12px; margin-top:12px' },
+        h('p', { class: 'small' }, 'Encontré ' + n0(u.caja.remitos.length) + ' remitos, ' + n0(u.caja.pagos.length) + ' cobros, ' + n0(u.caja.otros.length) + ' movimientos de otros caja y ' + n0(u.caja.anulaciones.length) + ' anulaciones' +
+          (u.desp ? '; en la de despacho, ' + n0(u.desp.remitos.length) + ' remitos y ' + n0(u.desp.historial.length) + ' salidas.' : '.')),
+        h('h3', null, 'Cuentas'),
+        names.map(accRow),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'pl-preview', onclick: preview }, 'Ver cómo queda'))) : null,
+      rep ? h('div', { class: 'stack', id: 'pl-report', tabindex: '-1', style: 'gap:12px; margin-top:16px' },
+        h('h3', null, 'Así queda (todavía no se guardó)'),
+        h('ul', { class: 'small' },
+          h('li', null, n0(rep.counts.remitos) + ' remitos nuevos' + (rep.counts.remitosYa ? ' (' + n0(rep.counts.remitosYa) + ' ya estaban)' : '') + ', ' + n0(rep.counts.clientes) + ' clientes nuevos'),
+          h('li', null, n0(rep.counts.cobros) + ' cobros y ' + n0(rep.counts.otros) + ' movimientos de otros caja'),
+          h('li', null, n0(rep.counts.anulados) + ' remitos anulados'),
+          u.desp ? h('li', null, n0(rep.counts.envios) + ' envíos que ya salieron; ' + n0(rep.counts.prepagos) + ' remitos cobrados antes de la planilla de caja') : null),
+        rep.check.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list', id: 'pl-check' },
+          h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Resumen de la planilla'), h('th', { class: 'r' }, 'Sumando movimientos'), h('th', { class: 'r' }, 'Ajuste'))),
+          h('tbody', null, rep.check.map(c => h('tr', null, h('td', null, c.account + (N0(c.planilla) !== N0(c.account) ? ' (' + c.planilla + ')' : '')), h('td', { class: 'r' }, money(c.expected)), h('td', { class: 'r' }, money(c.computed)),
+            h('td', { class: 'r' }, c.adjust ? h('strong', null, money(c.adjust)) : '—')))))) : null,
+        rep.adjustments.length ? h('div', { class: 'stack', style: 'gap:4px' }, h('strong', null, 'Ajustes para igualar con la planilla'),
+          h('ul', { class: 'small', id: 'pl-adjust' }, rep.adjustments.map(a => h('li', null, fmtDate(a.date) + ' · ' + a.account + ': ' + C.formatMoney(a.amount) + ' (' + a.why + ')'))),
+          h('p', { class: 'small muted' }, 'Son diferencias entre lo que suman los movimientos de la planilla y el saldo real que anotaste. Quedan como «Ajuste» en Caja, a la vista.')) : null,
+        rep.debtors.expectedCount != null ? h('p', { class: 'small', id: 'pl-debt' }, 'Deudores: ', h('strong', null, n0(rep.debtors.count) + ' remitos, ' + C.formatMoney(rep.debtors.total)),
+          ' (la planilla de caja dice ' + n0(rep.debtors.expectedCount) + ' remitos, ' + C.formatMoney(rep.debtors.expectedTotal) + ')') : null,
+        rep.fixedDates.length ? h('div', { class: 'stack', style: 'gap:4px' }, h('strong', null, 'Fechas corregidas'),
+          h('ul', { class: 'small' }, rep.fixedDates.map(f => h('li', null, f.what + ': ' + fmtDate(f.from) + ' → ' + fmtDate(f.to))))) : null,
+        rep.issues.length ? h('div', { class: 'stack', style: 'gap:4px' }, h('strong', null, 'Para revisar'),
+          h('ul', { class: 'small', id: 'pl-issues' }, rep.issues.map(i => h('li', null, h('strong', null, i.what + ': '), i.detail)))) : null,
+        h('div', { class: 'msg info' }, 'Antes de guardar, conviene descargar un respaldo (más abajo, en Respaldo).'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'pl-save', onclick: save }, 'Confirmar y guardar'),
+          h('button', { type: 'button', onclick: () => { plUI = { ...plUI, result: null }; render(); } }, 'Cancelar'))) : null);
+  }
+  const N0 = s => C.normalizeText(s);
 
   /* ---------- Clientes ---------- */
   let clientUI = { mode: 'list' }; // list | ficha | nueva | importar | repetidas
@@ -1950,6 +2050,7 @@
             h('dt', null, 'Cliente'), h('dd', null, cli ? h('a', { href: '#clientes', onclick: () => { clientUI = { mode: 'ficha', id: cli.id }; } }, cli.name) : r.clientName),
             h('dt', null, 'Unidades'), h('dd', { class: 'num' }, r.units == null ? '—' : String(r.units)),
             h('dt', null, 'Total'), h('dd', null, money(r.total)),
+            r.prepaid ? [h('dt', null, 'Cobrado antes de Cadelo'), h('dd', null, money(r.prepaid))] : null,
             creditApplied(r) > 0 ? [h('dt', null, 'Saldo a favor aplicado'), h('dd', null, money(-creditApplied(r)))] : null,
             r.status === 'vigente' ? (() => { const b = X.remitoBalance(state, r); return [h('dt', null, 'Pagado'), h('dd', null, money(b.paid)), h('dt', null, 'Falta'), h('dd', null, b.due ? h('strong', null, money(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago'))]; })() : null,
             usesIvaNow() ? [h('dt', null, 'Neto'), h('dd', null, money(r.neto)), h('dt', null, 'IVA'), h('dd', null, money(r.iva))] : null,
@@ -2482,7 +2583,7 @@
     switch (mv.type) {
       case 'cobro': return 'Cobro · ' + (cl ? cl.name : '') + (mv.shipping ? ' (incluye envío ' + C.formatMoney(mv.shipping) + ')' : '') + (mv.toCredit ? ' · ' + C.formatMoney(mv.toCredit) + ' a favor' : '') + (!mv.settled ? ' · se acredita el ' + fmtDate(mv.settleDate) : '');
       case 'egreso': return X.FAMILIES[mv.family].label + ' · ' + mv.detail;
-      case 'retiro': case 'aporte': { const p = (state.partners || []).find(x => x.id === mv.partnerId); return X.TYPES[mv.type] + ' · ' + (p ? p.name : ''); }
+      case 'retiro': case 'aporte': { const p = (state.partners || []).find(x => x.id === mv.partnerId); return X.TYPES[mv.type] + ' · ' + (p ? p.name : (mv.notes || '')); }
       case 'transferencia': return 'De ' + accName(mv.fromAccountId) + ' a ' + accName(mv.toAccountId);
       case 'credito': return 'Saldo a favor · ' + (cl ? cl.name : '') + ' · ' + (mv.notes || '');
       case 'aplicacion': return 'Uso de saldo a favor · ' + (cl ? cl.name : '');
@@ -2792,8 +2893,8 @@
         h('div', { class: 'chips' }, methods.map(m => h('button', { type: 'button', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(sh.method === m), onclick: () => up({ method: m }) }, m)))),
       h('section', { class: 'card' }, h('h3', null, 'Preparación y control'),
         h('div', { class: 'grid2' },
-          h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Preparó'), pick(state.people || [], sh.preparedBy, id => up({ preparedBy: id }))),
-          h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Controló'), pick(state.people || [], sh.checkedBy, id => up({ checkedBy: id })))),
+          h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Preparó'), !sh.preparedBy && sh.preparedByName && !editable ? h('p', null, sh.preparedByName) : pick(state.people || [], sh.preparedBy, id => up({ preparedBy: id }))),
+          h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Controló'), !sh.checkedBy && sh.checkedByName && !editable ? h('p', null, sh.checkedByName) : pick(state.people || [], sh.checkedBy, id => up({ checkedBy: id })))),
         h('div', { class: 'grid2' },
           h('label', { class: 'field', for: 'sh-bags' }, 'Bolsas', h('input', { id: 'sh-bags', type: 'text', inputmode: 'numeric', class: 'money', disabled: !editable, value: sh.bags == null ? '' : String(sh.bags), onchange: e => up({ bags: e.target.value }) })),
           h('label', { class: 'field', for: 'sh-units' }, 'Unidades contadas', h('span', { class: 'hint' }, inf.expectedUnits == null ? 'Sin dato en los remitos' : 'Según remitos: ' + inf.expectedUnits),
