@@ -3790,7 +3790,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
         const cuota = mono ? F.cuotaMonotributo(p, C.isoDate(new Date()), state) : null;
         return h('div', { class: 'card flat', style: 'background:var(--surface-2)' },
           h('div', { class: 'grid2' },
-            h('label', { class: 'field', for: 'soc-name-' + i }, b.socios === 'solo' ? 'Tu nombre' : 'Nombre', h('input', { id: 'soc-name-' + i, type: 'text', value: p.name, onchange: e => up(p.id, { name: e.target.value }) })),
+            h('label', { class: 'field', for: 'soc-name-' + i }, b.socios === 'solo' ? 'Tu nombre' : 'Nombre', h('input', { id: 'soc-name-' + i, type: 'text', value: /^(Socio \d+|Yo)$/.test(p.name) ? '' : p.name, placeholder: b.socios === 'solo' ? 'Escribí tu nombre' : 'Nombre del socio ' + (i + 1), onchange: e => { if (e.target.value.trim()) up(p.id, { name: e.target.value }); } })),
             b.socios === 'socios' ? h('label', { class: 'field', for: 'soc-part-' + i }, 'Participación (%)', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'soc-part-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: p.participacion == null ? '' : String(Math.round(p.participacion * 1000) / 10).replace('.', ','), onchange: e => up(p.id, { participacion: e.target.value }) })) : null),
           mono ? [
             h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Categoría de monotributo'),
