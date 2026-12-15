@@ -5119,14 +5119,19 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
             provIds.map(id => chip('pv-' + id, (supplierById(id) || {}).name || '—', stockUI.prov === id, () => { stockUI = { ...stockUI, prov: id }; render(); })))) : null,
         !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste artículos'), h('p', null, 'Importalos desde el Excel de tu lista de precios o de tu sistema, o cargalos uno por uno con «Nuevo artículo». Con la pistola, escaneá un código que no esté cargado y Cadelo te ofrece crearlo.'))
           : h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-            h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Descripción'), h('th', null, 'Rubro'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r' }, 'Costo'), h('th', { class: 'r' }, 'Venta'), h('th', { class: 'r' }, 'Ganancia bruta'))),
-            h('tbody', null, list.slice(0, listLimit).map(a => { const q = st.get(a.id) || 0; const mg = S.margin(a.cost, a.price);
+            h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Descripción'), h('th', null, 'Rubro'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r' }, 'Costo'), h('th', { class: 'r' }, 'Venta'), h('th', { class: 'r' }, 'Total a costo'), h('th', { class: 'r' }, 'Total a venta'), h('th', { class: 'r' }, 'Ganancia bruta'))),
+            h('tbody', null, list.slice(0, listLimit).map(a => { const q = st.get(a.id) || 0; const mg = S.margin(a.cost, a.price); const qp = Math.max(q, 0);
               return h('tr', { tabindex: '0', onclick: () => openArticle(a), onkeydown: e => { if (e.key === 'Enter') openArticle(a); } },
-                h('td', { class: 'num small muted' }, a.code), h('td', null, h('strong', null, a.name), !a.active ? h('span', { class: 'tag' }, 'De baja') : null, a.type === 'material' && types.size > 1 ? h('span', { class: 'tag' }, 'Material') : null),
+                h('td', { class: 'num small' }, a.barcode || a.code, a.barcode ? h('div', { class: 'small muted' }, a.code) : null), h('td', null, h('strong', null, a.name), !a.active ? h('span', { class: 'tag' }, 'De baja') : null, a.type === 'material' && types.size > 1 ? h('span', { class: 'tag' }, 'Material') : null),
                 h('td', { class: 'small' }, rubroName(a.rubroId) || h('span', { class: 'muted' }, '—')),
                 h('td', { class: 'r num' }, h('span', { class: q < 0 ? 'neg' : a.minStock != null && q <= a.minStock ? 'pill pill-warn' : '' }, qtyTxt(q))),
                 h('td', { class: 'r' }, a.cost != null ? money(a.cost) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, a.price != null ? money(a.price) : h('span', { class: 'muted' }, '—')),
-                h('td', { class: 'r num small' }, pct(mg.markup))); })))),
+                h('td', { class: 'r' }, a.cost != null ? money(C.round2(qp * a.cost)) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, a.price != null ? money(C.round2(qp * a.price)) : h('span', { class: 'muted' }, '—')),
+                h('td', { class: 'r num small' }, pct(mg.markup))); })),
+            (() => { let u = 0, tc = 0, tv = 0; for (const a of list) { const qp = Math.max(st.get(a.id) || 0, 0); u += qp; if (a.cost != null) tc += qp * a.cost; if (a.price != null) tv += qp * a.price; }
+              return h('tfoot', null, h('tr', { id: 'stock-totals' }, h('td', null, ''), h('td', null, h('strong', null, 'Total (' + plural(list.length, 'artículo', 'artículos') + ')')), h('td', null, ''),
+                h('td', { class: 'r num' }, h('strong', null, qtyTxt(u))), h('td', null, ''), h('td', null, ''),
+                h('td', { class: 'r' }, h('strong', null, money(C.round2(tc)))), h('td', { class: 'r' }, h('strong', null, money(C.round2(tv)))), h('td', null, ''))); })())),
         list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
         all.length ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null),
       resetStockCard());
