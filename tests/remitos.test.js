@@ -176,3 +176,18 @@ test('el renglón del remito guarda el código del artículo y se busca por cód
   assert.strictEqual(R2.filterRemitos(r.state, { q: 'alg24.1' }).length, 1);
   assert.strictEqual(R2.filterRemitos(r.state, { q: 'zzz' }).length, 0);
 });
+
+test('remitos sin descargar, en $ 0 y los de hoy', () => {
+  let s = C.emptyState('2026-12-16');
+  s = K.addClient(s, { name: 'Cliente Inventada' }, { force: true }).state;
+  const cl = s.clients[0].id;
+  const a = R.createRemito(s, { date: '2026-12-16', clientId: cl, total: '1000', today: '2026-12-16' }); s = a.state;
+  const b = R.createRemito(s, { date: '2026-12-16', clientId: cl, total: '500', today: '2026-12-16' }); s = b.state;
+  s = { ...s, remitos: [...s.remitos, { id: 'imp1', number: 'X-1', source: 'importado', date: '2026-12-01', clientId: cl, total: 0, status: 'vigente' }] };
+  assert.deepStrictEqual(R.notSent(s).map(r => r.id), [a.remito.id, b.remito.id]);
+  s = R.markSent(s, a.remito.id, { how: 'whatsapp', date: '2026-12-16' }).state;
+  assert.deepStrictEqual(R.notSent(s).map(r => r.id), [b.remito.id]);
+  assert.strictEqual(s.remitos[0].sent.how, 'whatsapp');
+  assert.deepStrictEqual(R.zeroAmount(s).map(r => r.id), ['imp1']);
+  assert.deepStrictEqual([R.madeOn(s, '2026-12-16').count, R.madeOn(s, '2026-12-16').total], [2, 1500]);
+});

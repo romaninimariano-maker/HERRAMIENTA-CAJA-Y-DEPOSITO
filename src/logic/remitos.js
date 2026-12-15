@@ -211,6 +211,20 @@
     return { ok: true, remito: rem, state: { ...state, remitos: [...state.remitos, rem], remitoNumbering: { prefix, next: n + 1 } } };
   }
 
+  /* ---------- Enviado / descargado ---------- */
+  // Un remito hecho en Cadelo que nunca se descargó ni se mandó se entiende que no llegó al cliente.
+  const HOW = { descarga: 'Descargado', whatsapp: 'Enviado por WhatsApp', manual: 'Mandado de otra forma' };
+  function markSent(state, id, { how = 'descarga', date = C.isoDate(new Date()) } = {}) {
+    const r = state.remitos.find(x => x.id === id);
+    if (!r) return { ok: false, error: 'No encontré ese remito.' };
+    if (!HOW[how]) return { ok: false, error: 'Forma de envío inválida.' };
+    const upd = { ...r, sent: { how, date }, history: [...(r.history || []), { date, what: HOW[how] }] };
+    return { ok: true, state: { ...state, remitos: state.remitos.map(x => x.id === id ? upd : x) } };
+  }
+  function notSent(state) { return state.remitos.filter(r => r.source === 'propio' && r.status === 'vigente' && !r.sent); }
+  function zeroAmount(state) { return state.remitos.filter(r => r.status === 'vigente' && !(r.total > 0)); }
+  function madeOn(state, date) { const l = state.remitos.filter(r => r.status === 'vigente' && (r.createdAt || r.date) === date && r.source === 'propio'); return { list: l, count: l.length, total: C.round2(l.reduce((t, r) => t + (r.total || 0), 0)) }; }
+
   /* ---------- Anular ---------- */
 
   function annulRemito(state, id, { date, reason, today = C.isoDate(new Date()) }) {
@@ -316,7 +330,7 @@
     ANNUL_REASONS, IMPORT_FIELDS,
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
-    cleanLines, lineTotals, createRemito, annulRemito,
+    cleanLines, lineTotals, createRemito, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
     clientRemitos, filterRemitos, totals, reassignClient, mergePairs, repairMerged,
   };
 });
