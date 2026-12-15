@@ -1,0 +1,71 @@
+// Cargas por ciclo: se acumula y al final se genera el remito. Datos inventados.
+const test = require('node:test');
+const assert = require('node:assert');
+const C = require('../src/logic/core.js');
+const K = require('../src/logic/clients.js');
+const R = require('../src/logic/remitos.js');
+const S = require('../src/logic/stock.js');
+const X = require('../src/logic/caja.js');
+const G = require('../src/logic/cargas.js');
+
+function base() {
+  let s = C.emptyState('2026-12-01');
+  s = { ...s, business: { ...s.business, fiscal: 'monotributo' } };
+  s = S.addArticle(s, { name: 'Remera', cost: 5000, priceMode: 'precio', price: 10000, initialQty: 10 }).state;
+  s = S.addArticle(s, { name: 'Buzo', cost: 12000, priceMode: 'precio', price: 25000, initialQty: 5 }).state;
+  s = K.addClient(s, { name: 'Ana Inventada' }).state;
+  s = K.addClient(s, { name: 'Bea Inventada' }).state;
+  return s;
+}
+const art = (s, n) => s.articles.find(a => a.name === n);
+const ln = (s, n, q, day) => ({ ...S.lineFromArticle(art(s, n), q), addedOn: day });
+
+test('la carga aparta stock, se suma en otro día y no es deuda', () => {
+  let s = base(); const ana = s.clients[0].id;
+  let r = G.saveCarga(s, { clientId: ana, lines: [ln(s, 'Remera', 3)], today: '2026-12-02' }); assert.ok(r.ok); s = r.state;
+  assert.strictEqual(S.stockOf(s, art(s, 'Remera').id), 7);
+  const c1 = G.openFor(s, ana);
+  // Otro día: se abre la misma carga y se suma un buzo.
+  r = G.saveCarga(s, { clientId: ana, lines: [...c1.lines, ln(s, 'Buzo', 2)], today: '2026-12-05' }); s = r.state;
+  assert.strictEqual(s.cargas.length, 1);
+  const c2 = G.openFor(s, ana);
+  assert.deepStrictEqual(c2.lines.map(l => [l.desc, l.addedOn]), [['Remera', '2026-12-02'], ['Buzo', '2026-12-05']]);
+  assert.strictEqual(c2.startDate, '2026-12-02');
+  assert.deepStrictEqual(G.totals(c2), { units: 5, total: 80000 });
+  assert.strictEqual(S.stockOf(s, art(s, 'Buzo').id), 3);
+  assert.strictEqual(G.reservedIn(s, c2.id, art(s, 'Remera').id), 3);
+  assert.strictEqual(X.clientAccount(s, ana).debt, 0);
+  // Sacar un renglón devuelve el stock.
+  s = G.saveCarga(s, { clientId: ana, lines: [c2.lines[1]], today: '2026-12-06' }).state;
+  assert.strictEqual(S.stockOf(s, art(s, 'Remera').id), 10);
+  assert.strictEqual(G.saveCarga(s, { clientId: ana, lines: [], today: '2026-12-06' }).ok, false);
+});
+
+test('generar el remito: cierra la carga, el stock queda bien una sola vez y pasa a deuda', () => {
+  let s = base(); const ana = s.clients[0].id;
+  s = G.saveCarga(s, { clientId: ana, lines: [ln(s, 'Remera', 3), ln(s, 'Buzo', 1)], today: '2026-12-02' }).state;
+  const cg = G.openFor(s, ana);
+  s = G.closeCarga(s, cg.id);
+  const r = R.createRemito(s, { date: '2026-12-10', clientId: ana, lines: cg.lines }); assert.ok(r.ok);
+  s = S.applyRemito(r.state, r.remito);
+  assert.strictEqual(G.openFor(s, ana), null);
+  assert.strictEqual(S.stockOf(s, art(s, 'Remera').id), 7);
+  assert.strictEqual(S.stockOf(s, art(s, 'Buzo').id), 4);
+  assert.strictEqual(X.clientAccount(s, ana).debt, 55000);
+});
+
+test('borrar la carga devuelve el stock; aviso por días general y del cliente', () => {
+  let s = base(); const [ana, bea] = s.clients.map(c => c.id);
+  s = G.saveCarga(s, { clientId: ana, lines: [ln(s, 'Remera', 2)], today: '2026-12-01' }).state;
+  s = G.saveCarga(s, { clientId: bea, lines: [ln(s, 'Buzo', 1)], today: '2026-12-10' }).state;
+  let l = G.listOpen(s, '2026-12-20');
+  assert.deepStrictEqual(l.map(x => [x.name, x.days, x.limit, x.overdue]), [['Ana Inventada', 19, 15, true], ['Bea Inventada', 10, 15, false]]);
+  s = G.setClientDays(s, bea, '7').state;
+  s = C.setAlert(s, 'cargaDays', 30).state;
+  l = G.listOpen(s, '2026-12-20');
+  assert.deepStrictEqual(l.map(x => [x.limit, x.overdue]), [[30, false], [7, true]]);
+  assert.strictEqual(G.setClientDays(s, bea, '0').ok, false);
+  s = G.deleteCarga(s, G.openFor(s, ana).id).state;
+  assert.strictEqual(S.stockOf(s, art(s, 'Remera').id), 10);
+  assert.strictEqual(s.cargas.length, 1);
+});

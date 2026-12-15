@@ -149,7 +149,7 @@
       pickupPoints: [],
       suppliers: [],
       remitoNumbering: { prefix: '0001', next: 1 },
-      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7 },
+      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7, cargaDays: 15 },
       openingDate: today,
       ui: { hideAmounts: false },
       clients: [],

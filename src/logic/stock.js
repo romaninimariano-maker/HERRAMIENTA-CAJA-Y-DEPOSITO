@@ -12,7 +12,7 @@
   'use strict';
   const r2 = C.round2;
   const TYPES = { producto: 'Para vender', material: 'Material para servicios' };
-  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito' };
+  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito', carga: 'Apartado en una carga' };
   const REASONS = ['Rotura', 'Pérdida o robo', 'Error de carga', 'Vencimiento', 'Uso interno', 'Sobrante'];
   const arts = s => s.articles || [];
   const moves = s => s.stockMoves || [];
