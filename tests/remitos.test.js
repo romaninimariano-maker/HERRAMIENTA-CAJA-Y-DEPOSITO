@@ -188,6 +188,7 @@ test('remitos sin descargar, en $ 0 y los de hoy', () => {
   s = R.markSent(s, a.remito.id, { how: 'whatsapp', date: '2026-12-16' }).state;
   assert.deepStrictEqual(R.notSent(s).map(r => r.id), [b.remito.id]);
   assert.strictEqual(s.remitos[0].sent.how, 'whatsapp');
+  assert.ok(R.SENT_HOW.compartido);
   assert.deepStrictEqual(R.zeroAmount(s).map(r => r.id), ['imp1']);
   assert.deepStrictEqual([R.madeOn(s, '2026-12-16').count, R.madeOn(s, '2026-12-16').total], [2, 1500]);
 });

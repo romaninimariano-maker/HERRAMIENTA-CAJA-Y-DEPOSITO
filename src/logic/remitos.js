@@ -213,7 +213,7 @@
 
   /* ---------- Enviado / descargado ---------- */
   // Un remito hecho en Cadelo que nunca se descargó ni se mandó se entiende que no llegó al cliente.
-  const HOW = { descarga: 'Descargado', whatsapp: 'Enviado por WhatsApp', manual: 'Mandado de otra forma' };
+  const HOW = { descarga: 'Descargado', whatsapp: 'Enviado por WhatsApp', compartido: 'Compartido desde el celular', manual: 'Mandado de otra forma' };
   function markSent(state, id, { how = 'descarga', date = C.isoDate(new Date()) } = {}) {
     const r = state.remitos.find(x => x.id === id);
     if (!r) return { ok: false, error: 'No encontré ese remito.' };

@@ -1657,7 +1657,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
 
   /* ---------- Enviado / descargado ---------- */
   // Un remito hecho en Cadelo que nunca se descargó ni se mandó se entiende que no llegó al cliente.
-  const HOW = { descarga: 'Descargado', whatsapp: 'Enviado por WhatsApp', manual: 'Mandado de otra forma' };
+  const HOW = { descarga: 'Descargado', whatsapp: 'Enviado por WhatsApp', compartido: 'Compartido desde el celular', manual: 'Mandado de otra forma' };
   function markSent(state, id, { how = 'descarga', date = C.isoDate(new Date()) } = {}) {
     const r = state.remitos.find(x => x.id === id);
     if (!r) return { ok: false, error: 'No encontré ese remito.' };
@@ -6059,7 +6059,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
           exp ? ['warn', 'Hay ' + C.formatMoney(exp) + ' de saldos a favor vencidos: dalos de baja o respetalos.', '#caja', go] : null]; })(),
       b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
       gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
-      R.notSent(state).length ? ['warn', plural(R.notSent(state).length, 'remito hecho en Cadelo no se descargó', 'remitos hechos en Cadelo no se descargaron') + ' (se entiende que no se mandaron).', '#remitos', () => { remitoUI = { mode: 'list' }; remFilter = { ...remFilter, view: 'sindesc' }; }] : null,
+      R.notSent(state).length ? ['warn', plural(R.notSent(state).length, 'remito hecho en Cadelo no se descargó', 'remitos hechos en Cadelo no se descargaron') + ' (se entiende que no se mandaron).', '#remitos', () => { remitoUI = { mode: 'mandar' }; }] : null,
       ...(() => { const ov = G.listOpen(state, td).filter(x => x.overdue); return ov.length ? [['warn', (ov.length === 1 ? 'La carga de ' + ov[0].name + ' lleva ' + ov[0].days + ' días abierta' : ov.length + ' cargas pasaron los días: ' + ov.map(x => x.name).join(', ')) + '. Generá el remito.', '#remitos', () => { remitoUI = { mode: 'list' }; }]] : []; })(),
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
       D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
@@ -6501,6 +6501,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
     if (m === 'nuevo') return viewRemitoNew();
     if (m === 'importar') return viewRemitoImport();
     if (m === 'detalle') return viewRemitoDetail();
+    if (m === 'mandar') return viewRemitoMandar();
     const ns = R.notSent(state), zero = R.zeroAmount(state), hoy = R.madeOn(state, today());
     const VIEWS = { sindesc: ['Sin descargar', ns], cero: ['En $ 0', zero], hoy: ['Hechos hoy', hoy.list] };
     const view = remFilter.view && VIEWS[remFilter.view] ? remFilter.view : null;
@@ -6522,6 +6523,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
       state.remitos.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
         h('div', { class: 'alert-list' },
           alertRow('al-sindesc', ns.length ? 'warn' : 'ok', ns.length ? plural(ns.length, 'remito sin descargar', 'remitos sin descargar') : 'Todos los remitos hechos en Cadelo se descargaron o se mandaron', ns.length ? 'Si no se descargó, se entiende que no se mandó.' : '', ns.length ? () => goView('sindesc') : null, view === 'sindesc'),
+          ns.length ? h('div', { class: 'row', style: 'padding:2px 0 6px 22px' }, h('button', { type: 'button', class: 'primary', id: 'rem-mandar', onclick: () => { remitoUI = { mode: 'mandar' }; flash = null; render(); } }, 'Mandarlos uno por uno')) : null,
           alertRow('al-gaps', gaps.length ? 'warn' : 'ok', gaps.length ? 'Faltan ' + plural(gaps.reduce((t2, g) => t2 + g.count, 0), 'número de remito', 'números de remito') + ' en la serie' : 'No faltan números de remito', gaps.length ? 'Puede ser un remito anulado en tu sistema o uno que no se exportó.' : '', gaps.length ? () => { remitoUI = { ...remitoUI, gapsOpen: !remitoUI.gapsOpen }; render(); } : null, !!remitoUI.gapsOpen),
           gaps.length && remitoUI.gapsOpen ? h('p', { class: 'small', id: 'al-gaps-detail' }, gaps.map(g => g.series + ': ' + g.numbers.slice(0, 40).join(', ') + (g.count > 40 ? ' y ' + (g.count - 40) + ' más' : '')).join(' · ')) : null,
           alertRow('al-cero', zero.length ? 'warn' : 'ok', zero.length ? plural(zero.length, 'remito en $ 0', 'remitos en $ 0') : 'Ningún remito en $ 0', zero.length ? 'Completales el importe con «Corregir».' : '', zero.length ? () => goView('cero') : null, view === 'cero'),
@@ -6548,6 +6550,27 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
                 h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, h('span', { class: 'pill ' + (r.source === 'propio' ? 'pill-info' : 'pill-plain') }, r.source === 'propio' ? 'Cadelo' : 'Importado')), h('td', null, statusPill(r), r.source === 'propio' && r.status === 'vigente' && !r.sent ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Sin descargar') : null)))))),
             list.length > remLimit ? h('button', { type: 'button', class: 'ghost', onclick: () => { remLimit += 200; render(); } }, 'Mostrar más (' + (list.length - remLimit) + ' restantes)') : null,
             remitoUI.showAll && !view && !C.cleanName(remFilter.q || '') ? h('button', { type: 'button', class: 'ghost', id: 'rem-hide', onclick: () => { remitoUI = { ...remitoUI, showAll: false }; render(); } }, 'Ocultar la lista') : null]));
+  }
+
+  // Remitos sin mandar, uno debajo del otro, para mandarlos de a uno con un toque.
+  function viewRemitoMandar() {
+    const list = R.notSent(state).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.number).localeCompare(String(b.number)));
+    const share = canShareFiles();
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'mandar-back', onclick: () => { remitoUI = { mode: 'list' }; render(); } }, '← Volver a remitos')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Remitos para mandar'), h('h1', null, list.length ? plural(list.length, 'remito sin mandar', 'remitos sin mandar') : 'No queda ninguno'))),
+      list.length ? h('p', { class: 'small muted' }, share ? 'Tocá «Compartir» en cada uno: se abre WhatsApp con la imagen adjunta, elegís el contacto y enviás. Cuando lo mandás, sale de esta lista.' : 'En cada uno: «Descargar imagen» y después «WhatsApp» (adjuntá la imagen). Cuando lo mandás, sale de esta lista.') : null,
+      list.length ? h('div', { class: 'stack', id: 'mandar-list' }, list.map(r => { const cli = clientById(r.clientId); const link = cli && cli.phone ? R.whatsappLink(cli.phone, remitoMessage(r)) : null;
+        return h('section', { class: 'card', style: 'padding:14px', 'data-rem': r.id },
+          h('div', { class: 'row between' }, h('strong', null, clientNameOf(r)), h('span', null, money(r.total))),
+          h('span', { class: 'small muted' }, r.number + ' · ' + fmtDate(r.date) + (cli && !cli.phone ? ' · sin celular en la ficha' : '')),
+          h('div', { class: 'row' },
+            share ? h('button', { type: 'button', class: 'primary', id: 'mandar-share-' + r.id, onclick: () => shareRemito(r) }, 'Compartir (WhatsApp)')
+              : [downloads ? h('button', { type: 'button', id: 'mandar-png-' + r.id, onclick: () => downloadRemito(r) }, 'Descargar imagen') : null,
+                 link ? h('a', { class: 'btn', id: 'mandar-wa-' + r.id, href: link, target: '_blank', rel: 'noopener', onclick: () => setTimeout(() => markSentNow(r.id, 'whatsapp'), 0) }, 'WhatsApp') : null],
+            h('button', { type: 'button', class: 'ghost', id: 'mandar-ok-' + r.id, onclick: () => markSentNow(r.id, 'manual') }, 'Ya lo mandé'),
+            h('button', { type: 'button', class: 'ghost', onclick: () => openRemito(r.id) }, 'Ver')));
+      })) : h('div', { class: 'empty' }, h('h3', null, 'Listo'), h('p', null, 'Todos los remitos hechos en Cadelo se descargaron o se mandaron.')));
   }
 
   // Descarga en masa: todos los remitos de un rango de fechas, en un ZIP con una imagen por remito.
@@ -6789,12 +6812,13 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
           h('div', { class: 'row' },
             downloads ? h('button', { type: 'button', class: 'primary', id: 'rem-png', onclick: () => downloadRemito(r) }, 'Descargar imagen') : h('span', { class: 'muted small' }, 'La descarga funciona al abrir Cadelo en claude.ai.'),
             r.status === 'vigente' && X.remitoBalance(state, r).due > 0 ? h('button', { type: 'button', id: 'rem-cobrar', onclick: () => { cobroForm = newCobro(r.clientId); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-amount'); } }, 'Asentar pago') : null,
-            (() => { const link = cli && cli.phone ? R.whatsappLink(cli.phone, 'Hola ' + cli.name + ', te mando el remito ' + r.number + ' por ' + C.formatMoney(r.total) + (creditApplied(r) > 0 ? '. Saldo a favor aplicado: −' + C.formatMoney(creditApplied(r)) + '. A pagar: ' + C.formatMoney(X.remitoBalance(state, r).due) : '') + (r.payTo ? '. Podés transferir al alias ' + r.payTo.alias : '') + '.') : null;
+            canShareFiles() ? h('button', { type: 'button', class: 'primary', id: 'rem-share', onclick: () => shareRemito(r) }, 'Compartir (WhatsApp)') : null,
+            (() => { const link = cli && cli.phone ? R.whatsappLink(cli.phone, remitoMessage(r)) : null;
               return link ? h('a', { class: 'btn', id: 'rem-wa', href: link, target: '_blank', rel: 'noopener', onclick: () => setTimeout(() => markSentNow(r.id, 'whatsapp'), 0) }, 'Enviar por WhatsApp') : h('span', { class: 'small muted' }, cli ? 'Para enviarlo por WhatsApp, cargá el celular en la ficha del cliente.' : ''); })(),
             r.status === 'vigente' && !remitoUI.annul && !remitoUI.fix ? h('button', { type: 'button', id: 'rem-fix', onclick: () => { const ok = V.canCorrect(state, r); if (!ok.ok) { flash = { kind: 'error', text: ok.error }; render(); return; }
               remitoUI = { ...remitoUI, fix: { lines: (r.items || []).map(l => ({ ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.price).replace('$ ', '') })), total: C.formatMoney(r.total).replace('$ ', ''), units: r.units == null ? '' : String(r.units), reason: '' } }; flash = null; render(); } }, 'Corregir') : null,
             r.status === 'vigente' && !remitoUI.annul && !remitoUI.fix ? h('button', { type: 'button', class: 'danger', id: 'rem-annul', onclick: () => { remitoUI = { ...remitoUI, annul: { date: C.isoDate(new Date()), reason: '' } }; render(); } }, 'Anular') : null),
-          h('p', { class: 'small muted' }, 'WhatsApp abre el chat con el mensaje escrito: adjuntá la imagen descargada y enviá.'),
+          h('p', { class: 'small muted' }, canShareFiles() ? '«Compartir» abre WhatsApp con la imagen del remito ya adjunta: elegí el contacto y enviá.' : 'WhatsApp abre el chat con el mensaje escrito: adjuntá la imagen descargada y enviá.'),
           r.source === 'propio' && r.status === 'vigente' ? (r.sent ? h('p', { class: 'small', id: 'rem-sent' }, h('span', { class: 'pill pill-ok' }, R.SENT_HOW[r.sent.how]), ' el ' + fmtDate(r.sent.date))
             : h('div', { class: 'msg warn row between', id: 'rem-notsent' }, h('span', null, 'Este remito todavía no se descargó ni se mandó.'), h('button', { type: 'button', id: 'rem-sent-manual', onclick: () => markSentNow(r.id, 'manual') }, 'Ya lo mandé de otra forma'))) : null,
           remitoUI.annul && r.status === 'vigente' ? annulForm() : null,
@@ -6995,12 +7019,38 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
 
   // Anota que el remito se descargó o se mandó (si todavía no lo estaba).
   function markSentNow(id, how) { const r = state.remitos.find(x => x.id === id); if (!r || r.sent || r.source !== 'propio') return; const res = R.markSent(state, id, { how, date: today() }); if (res.ok) { state = res.state; save(); render(); } }
+  // Texto que acompaña al remito cuando se manda.
+  function remitoMessage(r) {
+    const cli = clientById(r.clientId);
+    return 'Hola ' + (cli ? cli.name : r.clientName || '') + ', te mando el remito ' + r.number + ' por ' + C.formatMoney(r.total) + (creditApplied(r) > 0 ? '. Saldo a favor aplicado: −' + C.formatMoney(creditApplied(r)) + '. A pagar: ' + C.formatMoney(X.remitoBalance(state, r).due) : '') + (r.payTo ? '. Podés transferir al alias ' + r.payTo.alias : '') + '.';
+  }
+  const remitoFileName = r => 'remito-' + r.number.replace(/[^\dA-Za-z-]+/g, '-').replace(/^-+|-+$/g, '') + '.png';
+  // ¿El teléfono deja compartir una imagen (y elegir WhatsApp)?
+  function canShareFiles() {
+    try { return !!(navigator.share && navigator.canShare && typeof File === 'function' && navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })); } catch (e) { return false; }
+  }
+  // Abre el menú de compartir del teléfono con la imagen del remito y el texto.
+  async function shareRemito(r) {
+    try {
+      const cv = await remitoCanvas(r);
+      const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+      const file = new File([blob], remitoFileName(r), { type: 'image/png' });
+      await navigator.share({ files: [file], text: remitoMessage(r) });
+      markSentNow(r.id, 'compartido');
+      toast('Remito compartido');
+      return true;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return false; // lo cerró sin mandar
+      toast('El teléfono no dejó compartir desde acá. Usá «Descargar imagen» y después WhatsApp.');
+      return false;
+    }
+  }
   async function downloadRemito(r) {
     if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
     try {
       const cv = await remitoCanvas(r);
       const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
-      await downloads.save({ filename: 'remito-' + r.number.replace(/[^\dA-Za-z-]+/g, '-').replace(/^-+|-+$/g, '') + '.png', data: blob });
+      await downloads.save({ filename: remitoFileName(r), data: blob });
       markSentNow(r.id, 'descarga');
       toast('Imagen descargada');
     } catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar la imagen.'); }
