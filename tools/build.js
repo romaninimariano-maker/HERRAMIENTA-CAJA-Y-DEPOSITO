@@ -26,7 +26,9 @@ const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.arg
 if (arg('--seed')) {
   const seed = fs.readFileSync(arg('--seed'), 'utf8').replace(/</g, '\\u003c');
   const patches = arg('--patches') ? fs.readFileSync(arg('--patches'), 'utf8').replace(/</g, '\\u003c') : '[]';
-  const out = html.replace('<script>', () => '<script>window.CADELO_SEED = ' + seed + ';\nwindow.CADELO_PATCHES = ' + patches + ';</script>\n<script>');
+  // --edition "Cadelo Baúl": nombre de la versión con datos reales (se ve arriba, con franja verde).
+  const edition = JSON.stringify({ name: arg('--edition') || 'Datos reales', real: true }).replace(/</g, '\\u003c');
+  const out = html.replace('<script>', () => '<script>window.CADELO_SEED = ' + seed + ';\nwindow.CADELO_PATCHES = ' + patches + ';\nwindow.CADELO_EDITION = ' + edition + ';</script>\n<script>');
   fs.writeFileSync(arg('--out'), out);
   console.log(arg('--out'), (out.length / 1024).toFixed(1) + ' KB');
   process.exit(0);

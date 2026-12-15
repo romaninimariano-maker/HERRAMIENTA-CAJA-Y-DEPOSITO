@@ -17,6 +17,8 @@
   const V = window.CadeloDevoluciones;
   const PL = window.CadeloPlanillas;
   const STORE_KEY = 'cadelo.state.v1';
+  // Qué versión es: la de datos reales (armada con --edition) o la de prueba.
+  const EDITION = window.CADELO_EDITION || { name: 'Cadelo de prueba', real: false };
   const root = document.getElementById('app');
   try { document.documentElement.lang = 'es-AR'; } catch (e) { /* nada */ }
 
@@ -535,13 +537,13 @@
     addReportsBack(route, body);
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
-        h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, 'Cadelo · demo'))),
+        h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, EDITION.real ? EDITION.name + ' · datos reales' : 'Cadelo de prueba'))),
         h('nav', { class: 'nav', 'aria-label': 'Secciones' }, nav),
         h('div', { class: 'side-foot' },
           !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : null,
           h('span', null, 'Datos guardados en este navegador.'),
           downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
-      h('main', { class: 'main' }, pendingFlowBanner(), body));
+      h('main', { class: 'main' }, h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
   }
 
   // Al entrar a una sección desde el menú, vuelve a su pantalla principal.
