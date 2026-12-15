@@ -6382,37 +6382,40 @@ a.msg { display: block; text-decoration: none; color: inherit; }
         clientPicker({ id: 'client-search', onPick: (c, created) => created ? openClient(c) : openClient(c) })),
       dups.length ? h('div', { class: 'msg warn row between' }, h('span', null, h('strong', null, dups.length + (dups.length === 1 ? ' posible repetido' : ' posibles repetidos')), ' · Clientes que parecen ser la misma persona.'),
         h('button', { type: 'button', id: 'btn-dups', onclick: () => { clientUI = { mode: 'repetidas', i: 0 }; render(); } }, 'Revisar')) : null,
-      state.clients.length === 0
+      state.clients.length && !clientUI.showAll ? h('div', { class: 'card row between', id: 'cli-hidden' }, h('span', { class: 'small muted' }, 'Buscá un cliente arriba, o mirá la lista completa.'), h('button', { type: 'button', id: 'cli-all', onclick: () => { clientUI = { ...clientUI, showAll: true }; render(); } }, 'Ver todos (' + state.clients.length + ')'))
+      : state.clients.length === 0
         ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no tenés clientes'),
             h('p', null, 'Importalas desde un Excel de tu sistema, o creá la primera escribiendo su nombre en el buscador. También se van a crear solas cuando generes remitos.'))
         : h('div', { class: 'card', style: 'padding:8px 12px' }, h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
             h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Zona'))),
             h('tbody', null, sorted.slice(0, listLimit).map(c => h('tr', { tabindex: '0', onclick: () => openClient(c), onkeydown: e => { if (e.key === 'Enter') openClient(c); } },
               h('td', null, h('strong', null, c.name)), h('td', { class: 'num small muted' }, [c.code, ...c.codes].filter(Boolean).join(' · ') || '—'), h('td', { class: 'small' }, c.phone || h('span', { class: 'muted' }, '—')), h('td', { class: 'small' }, c.locality || h('span', { class: 'muted' }, '—'))))))),
-          sorted.length > listLimit ? h('div', { class: 'row', style: 'padding:8px' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (sorted.length - listLimit) + ' restantes)')) : null));
+          sorted.length > listLimit ? h('div', { class: 'row', style: 'padding:8px' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (sorted.length - listLimit) + ' restantes)')) : null,
+          h('div', { class: 'row', style: 'padding:8px' }, h('button', { type: 'button', class: 'ghost', id: 'cli-hide', onclick: () => { clientUI = { ...clientUI, showAll: false }; render(); } }, 'Ocultar la lista'))));
   }
 
   function viewClientCard() {
     const c = state.clients.find(x => x.id === clientUI.id);
     if (!c) { clientUI = { mode: 'list' }; return viewClients(); }
+    if (!clientUI.edit) return viewClientRead(c);
     // Los cambios se guardan con el botón "Guardar cambios", no solos.
     if (!clientUI.draft || clientUI.draftFor !== c.id) clientUI = { ...clientUI, draftFor: c.id, dirty: false, draft: Object.fromEntries(K.FIELDS.map(f => [f, c[f] || ''])) };
     const d = clientUI.draft;
     const field = (f, label, hint, attrs) => h('label', { class: 'field', for: 'cli-' + f }, label, hint ? h('span', { class: 'hint' }, hint) : null,
       h('input', { id: 'cli-' + f, type: 'text', value: d[f] || '', ...(attrs || {}), oninput: e => { d[f] = e.target.value; if (!clientUI.dirty) { clientUI.dirty = true; render(); } } }));
-    const saveDraft = () => { const r = K.updateClient(state, c.id, d); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return false; } flash = null; clientUI = { ...clientUI, dirty: false, draft: null, leaving: false }; set(r.state); toast('Cambios guardados'); return true; };
-    const discard = () => { clientUI = { ...clientUI, dirty: false, draft: null, leaving: false }; flash = null; render(); };
-    const goBack = () => { if (clientUI.dirty) { clientUI = { ...clientUI, leaving: true }; render(); return; } clientUI = { mode: 'list' }; flash = null; confirming = null; render(); };
-    const saveBar = clientUI.dirty ? h('div', { class: 'savebar' }, h('span', null, clientUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : 'Tenés cambios sin guardar.'),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-save', onclick: () => { const leaving = clientUI.leaving; if (saveDraft() && leaving) { clientUI = { mode: 'list' }; render(); } } }, 'Guardar cambios'),
-        h('button', { type: 'button', id: 'cli-cancel', onclick: () => { const leaving = clientUI.leaving; discard(); if (leaving) { clientUI = { mode: 'list' }; render(); } } }, clientUI.leaving ? 'Salir sin guardar' : 'Cancelar'))) : null;
+    const saveDraft = () => { const r = K.updateClient(state, c.id, d); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return false; } flash = null; clientUI = { ...clientUI, edit: false, dirty: false, draft: null, leaving: false }; set(r.state); toast('Cambios guardados'); return true; };
+    const discard = () => { clientUI = { ...clientUI, edit: false, dirty: false, draft: null, leaving: false }; flash = null; render(); };
+    const goBack = () => { if (clientUI.dirty) { clientUI = { ...clientUI, leaving: true }; render(); return; } discard(); };
+    const saveBar = h('div', { class: 'savebar', id: 'cli-editbar' }, h('span', null, clientUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : clientUI.dirty ? 'Tenés cambios sin guardar.' : 'Estás modificando el cliente.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-save', onclick: saveDraft }, 'Guardar cambios'),
+        h('button', { type: 'button', id: 'cli-cancel', onclick: discard }, clientUI.leaving ? 'Salir sin guardar' : 'Cancelar')));
     const addCode = () => {
       const inp = document.getElementById('cli-newcode'); const v = inp.value.trim(); if (!v) return;
       if (apply(K.updateClient(state, c.id, { codes: [...c.codes, v] }))) focusLater('cli-newcode');
     };
     return h('div', { class: 'page' },
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: goBack }, '← Volver a clientes')),
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha del cliente · ' + (c.code || '')), h('h1', null, c.name))),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'cli-back', onclick: goBack }, '← Volver a la ficha')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Modificar cliente · ' + (c.code || '')), h('h1', null, c.name))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       saveBar,
       h('section', { class: 'card' }, h('h3', null, 'Datos'),
@@ -6427,14 +6430,38 @@ a.msg { display: block; text-decoration: none; color: inherit; }
           h('button', { type: 'button', 'aria-label': 'Quitar código ' + k, onclick: () => apply(K.updateClient(state, c.id, { codes: c.codes.filter(x => x !== k) })) }, '×')))) : h('p', { class: 'muted small' }, 'Sin código.'),
         h('div', { class: 'inline-add' }, h('input', { id: 'cli-newcode', type: 'text', placeholder: 'Agregar código', 'aria-label': 'Agregar código', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addCode(); } } }), h('button', { type: 'button', onclick: addCode }, 'Agregar'))),
       h('section', { class: 'card' }, h('h3', null, 'Notas'), field('notes', 'Notas internas', 'Solo las ven ustedes')),
-      saveBar ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: saveDraft }, 'Guardar cambios'), h('button', { type: 'button', onclick: discard }, 'Cancelar')) : null,
       h('section', { class: 'card' }, h('h3', null, 'Aviso de compras'),
         h('label', { class: 'field', for: 'cli-limit', style: 'max-width:320px' }, 'Avisarme si compra más de… por semana', h('span', { class: 'hint' }, 'Opcional. Si lo dejás vacío, Cadelo mide lo habitual de las primeras 2 semanas y te avisa cuando compra mucho más.'),
           h('input', { id: 'cli-limit', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: c.alertLimit ? C.formatMoney(c.alertLimit).replace('$ ', '') : '', onchange: e => { if (apply(P.setAlertLimit(state, c.id, e.target.value))) toast('Aviso guardado'); } }))),
-      clientAccountCard(c),
       C.has(state, 'deposito') ? clientAliasCard(c) : null,
+      C.has(state, 'deposito') ? clientCargaDaysCard(c) : null,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-save-b', onclick: saveDraft }, 'Guardar cambios'), h('button', { type: 'button', id: 'cli-cancel-b', onclick: discard }, 'Cancelar')));
+  }
+
+  // Ficha para mirar: arriba lo que más se consulta (cuenta, carga, compras); abajo los datos.
+  function viewClientRead(c) {
+    const acc = (state.accounts || []).find(a => a.id === c.aliasAccId && a.alias);
+    const val = v => v ? v : h('span', { class: 'muted' }, '—');
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { clientUI = { mode: 'list' }; flash = null; confirming = null; render(); } }, '← Volver a clientes')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha del cliente · ' + (c.code || '')), h('h1', null, c.name)),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-edit', onclick: () => { clientUI = { ...clientUI, edit: true, draft: null, draftFor: null, dirty: false, leaving: false }; flash = null; render(); scrollTop(); } }, 'Modificar datos'))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      clientAccountCard(c),
       C.has(state, 'deposito') ? clientCargaCard(c) : null,
       clientPurchases(c),
+      h('section', { class: 'card', id: 'cli-read-datos' }, h('h3', null, 'Datos'),
+        h('dl', { class: 'kv' },
+          h('dt', null, 'Teléfono'), h('dd', null, val(c.phone)),
+          h('dt', null, 'Email'), h('dd', null, val(c.email)),
+          h('dt', null, 'Dirección'), h('dd', null, val(c.address)),
+          h('dt', null, 'Localidad o zona'), h('dd', null, val(c.locality)),
+          h('dt', null, 'Horarios'), h('dd', null, val(c.schedule)),
+          h('dt', null, 'Código en Cadelo'), h('dd', { class: 'num' }, val(c.code)),
+          h('dt', null, 'Otros códigos'), h('dd', { class: 'num' }, val(c.codes.join(' · '))),
+          C.has(state, 'deposito') ? [h('dt', null, 'Alias fijo'), h('dd', null, acc ? acc.alias + ' · ' + acc.name : 'Sin alias fijo')] : null,
+          h('dt', null, 'Aviso de compras'), h('dd', null, c.alertLimit ? 'Más de ' + C.formatMoney(c.alertLimit) + ' por semana' : 'Automático (según lo habitual)'),
+          h('dt', null, 'Notas'), h('dd', null, val(c.notes)))),
       h('section', { class: 'card' },
         confirming === 'del-' + c.id
           ? h('div', { class: 'confirm' }, h('strong', null, '¿Borrar a ' + c.name + '?'), h('span', { class: 'small' }, 'No se puede deshacer.'),
@@ -7766,6 +7793,13 @@ a.msg { display: block; text-decoration: none; color: inherit; }
         : h('p', { class: 'small muted' }, 'Todavía no cargaste alias. Agregalos en Configuración → Dónde tenés la plata → ✎.'));
   }
 
+  function clientCargaDaysCard(c) {
+    const lim = G.daysFor(state, c.id);
+    return h('section', { class: 'card', id: 'cli-carga-dias' }, h('h3', null, 'Aviso de carga abierta'),
+      h('label', { class: 'field', for: 'cli-carga-days', style: 'max-width:340px' }, 'Avisarme si la carga lleva más de… días', h('span', { class: 'hint' }, 'Opcional. Vacío: usa el general de Configuración (' + ((state.alerts && state.alerts.cargaDays) || G.DEFAULT_DAYS) + ' días). Ahora: ' + lim + ' días.'),
+        h('input', { id: 'cli-carga-days', type: 'text', inputmode: 'numeric', style: 'max-width:120px', value: c.cargaDays ? String(c.cargaDays) : '', onchange: e => { if (apply(G.setClientDays(state, c.id, e.target.value))) toast('Días de aviso guardados'); } })));
+  }
+
   function clientCargaCard(c) {
     const cg = G.openFor(state, c.id);
     const t = cg ? G.totals(cg) : null;
@@ -7774,8 +7808,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       cg ? h('div', { class: 'msg ' + (G.listOpen(state, today()).find(x => x.carga.id === cg.id).overdue ? 'warn' : 'info') + ' row between' }, h('span', null, 'Carga abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Todavía no es deuda.'),
           h('button', { type: 'button', id: 'cli-carga-go', onclick: () => startCarga(c.id) }, 'Seguir cargando'))
         : h('div', { class: 'row between' }, h('span', { class: 'muted small' }, 'No tiene una carga abierta.'), h('button', { type: 'button', id: 'cli-carga-go', onclick: () => startCarga(c.id) }, 'Empezar carga')),
-      h('label', { class: 'field', for: 'cli-carga-days', style: 'max-width:340px' }, 'Avisarme si la carga lleva más de… días', h('span', { class: 'hint' }, 'Opcional. Vacío: usa el general de Configuración (' + ((state.alerts && state.alerts.cargaDays) || G.DEFAULT_DAYS) + ' días). Ahora: ' + lim + ' días.'),
-        h('input', { id: 'cli-carga-days', type: 'text', inputmode: 'numeric', style: 'max-width:120px', value: c.cargaDays ? String(c.cargaDays) : '', onchange: e => { if (apply(G.setClientDays(state, c.id, e.target.value))) toast('Días de aviso guardados'); } })));
+      h('p', { class: 'small muted' }, 'Avisa si la carga lleva más de ' + plural(lim, 'día', 'días') + (c.cargaDays ? ' (propio de este cliente).' : ' (el general de Configuración).') + ' Se cambia en «Modificar datos».'));
   }
 
   function clientAccountCard(c) {
