@@ -277,6 +277,13 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
 .al-warn { background: var(--warn); } .al-ok { background: var(--accent); } .al-info { background: var(--muted); }
 .al-go { font-size: 0.85rem; color: var(--accent); font-weight: 600; flex: none; }
 
+/* Medidor de espacio */
+.meter { height: 12px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 8px 0; }
+.meter > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.meter-warn > span { background: var(--warn); }
+.meter-bad > span { background: var(--danger); }
+a.msg { display: block; text-decoration: none; color: inherit; }
+
 </style>
 <div id="app"></div>
 <script>
@@ -4475,6 +4482,12 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
   // Clientes que deben y tienen saldo a favor a la vez (de antes de esta regla): se descuenta solo.
   try { const st = window.CadeloCaja.settleCredits(state, C.isoDate(new Date())); if (st.settled.length) { state = st.state; localStorage.setItem(STORE_KEY, C.serialize(state)); } } catch (e) { /* nada */ }
   let storageOk = true;
+  // Espacio que ocupa lo guardado en este navegador (el navegador da unos 5 millones de caracteres por página).
+  const STORE_LIMIT = 5000000;
+  let storedChars = 0;
+  try { storedChars = (localStorage.getItem(STORE_KEY) || '').length; } catch (e) { /* nada */ }
+  const storagePct = () => Math.min(100, Math.round(storedChars / STORE_LIMIT * 100));
+  const mb = n => (n / 1000000).toLocaleString('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   let downloads = null;
   let flash = null; // { kind, text } mensaje de error del paso
   let confirming = null;
@@ -4491,7 +4504,8 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
   }
   function save() {
     state = settle(state);
-    try { localStorage.setItem(STORE_KEY, C.serialize(state)); storageOk = true; }
+    const txt = C.serialize(state);
+    try { localStorage.setItem(STORE_KEY, txt); storageOk = true; storedChars = txt.length; }
     catch (e) { storageOk = false; }
   }
   // Regla: nunca deuda y saldo a favor juntos; si pasa, se descuenta solo.
@@ -4977,7 +4991,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
         h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, EDITION.real ? EDITION.name + ' · datos reales' : 'Cadelo de prueba'))),
         h('nav', { class: 'nav', 'aria-label': 'Secciones' }, nav),
         h('div', { class: 'side-foot' },
-          !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : null,
+          !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : storagePct() >= 70 ? h('a', { class: 'msg warn', href: '#configuracion', id: 'side-space' }, 'Espacio usado: ' + storagePct() + ' %. Mirá Configuración → Espacio.') : null,
           h('span', null, 'Datos guardados en este navegador.'),
           downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
       h('main', { class: 'main' }, h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
@@ -6092,6 +6106,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
     const late = d.list.filter(x => x.bucket !== 'al dia');
     const dowT = (t0.getDay() + 6) % 7; const lastSun = new Date(t0); lastSun.setDate(t0.getDate() - dowT - 1);
     const alerts = [
+      storagePct() >= 70 ? ['warn', 'Se está llenando el espacio para guardar en este navegador (usado ' + storagePct() + ' %). Descargá un respaldo.', '#configuracion', () => {}] : null,
       late.length ? ['warn', late.length + (late.length === 1 ? ' cliente debe' : ' clientes deben') + ' hace más de ' + d.overdueDays + ' días.', '#caja', () => { cajaUI = { tab: 'deudores' }; }] : null,
       ...(() => { if (!credit) return []; const st = X.creditors(state).map(x => X.creditStatus(state, x.clientId, td)); const exp = st.reduce((t, x) => t + x.expired, 0), soon = st.reduce((t, x) => t + x.soon, 0); const go = () => { cajaUI = { tab: 'deudores' }; };
         return [['info', 'Les debés ' + C.formatMoney(credit) + ' en mercadería a clientes (saldos a favor).', '#caja', go],
@@ -6136,6 +6151,16 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
       h('div', { class: 'soon-box' }, h('h3', null, 'Esta sección llega en la etapa ' + m.stage), h('p', { class: 'muted' }, 'Lo que vas a poder hacer:'), h('ul', null, (SOON[m.id] || []).map(x => h('li', null, x)))));
   }
 
+  // Cuánto espacio del navegador se usa, con aviso desde el 70 %.
+  function spaceSection() {
+    const p = storagePct(), lvl = p >= 90 ? 'bad' : p >= 70 ? 'warn' : 'ok';
+    return h('section', { class: 'card', id: 'cfg-espacio' }, h('h2', null, 'Espacio para guardar'),
+      h('p', null, h('strong', { id: 'space-pct' }, 'Usás el ' + p + ' %'), ' del espacio de este navegador (' + mb(storedChars) + ' MB de unos ' + mb(STORE_LIMIT) + ' MB).'),
+      h('div', { class: 'meter meter-' + lvl, role: 'img', 'aria-label': 'Espacio usado: ' + p + ' %' }, h('span', { style: 'width:' + Math.max(p, 1) + '%' })),
+      lvl === 'ok' ? h('p', { class: 'muted small' }, 'Todo se guarda en este navegador: artículos, remitos, clientes, caja y movimientos. Cuando pase el 70 %, Cadelo te avisa acá, en el Tablero y en el menú.')
+        : h('div', { class: 'msg warn', id: 'space-warn' }, p >= 90 ? 'Queda muy poco espacio. Descargá un respaldo ya: si se llena, Cadelo deja de guardar. La solución es pasar a la versión en la nube.' : 'Se está llenando el espacio. Descargá un respaldo y conviene ir pasando a la versión en la nube, que no tiene este límite.'));
+  }
+
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
     const pol = (state.policy && state.policy.refunds) || 'saldo';
@@ -6163,6 +6188,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       sections,
       planillasSection(),
+      spaceSection(),
       h('section', { class: 'card', id: 'cfg-respaldo' }, h('h2', null, 'Respaldo'),
         h('p', { class: 'muted small' }, 'Tus datos están guardados solo en este navegador. Si se borra el historial o cambiás de compu, se pierden: descargá un respaldo cada tanto.'),
         h('div', { class: 'row' },
