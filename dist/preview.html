@@ -1865,6 +1865,16 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   }
 
   /* ---------- Cuenta corriente del cliente ---------- */
+  // Lo que compró un cliente mes por mes (remitos vigentes menos lo devuelto), del más nuevo al más viejo.
+  function clientPurchasesByMonth(state, clientId) {
+    const m = new Map(); let first = null;
+    const add = (date, amount, count) => { const ym = String(date || '').slice(0, 7); if (!ym) return; const x = m.get(ym) || { ym, total: 0, count: 0 }; x.total += amount; x.count += count; m.set(ym, x); };
+    for (const r of state.remitos) if (r.clientId === clientId && r.status === 'vigente') { add(r.date, r.total || 0, 1); if (!first || r.date < first) first = r.date; }
+    for (const mv of movs(state)) if (mv.clientId === clientId && mv.type === 'credito') add(mv.date, -mv.amount, 0);
+    const months = [...m.values()].filter(x => x.count > 0).map(x => ({ ...x, total: r2(Math.max(x.total, 0)) })).sort((a, b) => b.ym.localeCompare(a.ym));
+    return { months, first };
+  }
+
   function clientAccount(state, clientId) {
     const paidMap = paidByRemito(state);
     const rems = state.remitos.filter(r => r.clientId === clientId);
@@ -2273,7 +2283,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
 
   return {
     fixedCostsStatus, accountFlows,
-    FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
+    FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount, clientPurchasesByMonth,
     registerCobro, settleCobro, applyCredit, settleCredits, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
     balances, effectsOf: effects, periodSummary, weeks, weeklyCuts, debtors, creditors, accountStatement, statementText, cashCount, closeUntil, reopenFrom, daysBetween,
   };
@@ -7222,7 +7232,8 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   function stat(label, value) { return h('div', { class: 'stat' }, h('span', { class: 'stat-v num' }, String(value)), h('span', { class: 'stat-l' }, label)); }
 
   function clientPurchases(c) {
-    const list = R.clientRemitos(state, c.id);
+    const mesOk = clientUI.mes && X.clientPurchasesByMonth(state, c.id).months.some(m => m.ym === clientUI.mes) ? clientUI.mes : null;
+    const list = R.clientRemitos(state, c.id).filter(r => !mesOk || String(r.date || '').startsWith(mesOk));
     const t = R.totals(list);
     const pm = X.paidByRemito(state);
     const bal = r => X.remitoBalance(state, r, pm);
@@ -7234,7 +7245,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const shown = list.filter(r => f === 'todos' || (r.status === 'vigente' && (f === 'deuda' ? bal(r).due > 0 : bal(r).due <= 0)));
     const lim = clientUI.remAll ? shown.length : 30;
     const chipF = (k, l) => h('button', { type: 'button', class: 'chip toggle', id: 'cli-rem-' + k, 'aria-pressed': String(f === k), onclick: () => { clientUI = { ...clientUI, remF: k, remAll: false }; render(); } }, l);
-    return h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, 'Compras'), list.length ? h('span', { class: 'small muted' }, plural(t.vigentes, 'remito', 'remitos') + ' · ' + plural(t.units, 'unidad', 'unidades') + ' · ', money(t.total)) : null),
+    return h('section', { class: 'card', id: 'cli-compras' }, h('div', { class: 'row between' }, h('h3', null, mesOk ? 'Compras de ' + monthLong(mesOk) : 'Compras'), list.length ? h('span', { class: 'small muted' }, plural(t.vigentes, 'remito', 'remitos') + ' · ' + plural(t.units, 'unidad', 'unidades') + ' · ', money(t.total)) : null),
       list.length ? h('div', { class: 'chips' }, chipF('todos', 'Todos'), chipF('deuda', 'Con deuda'), chipF('pagos', 'Pagados')) : null,
       shown.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable', id: 'cli-remitos' },
         h('thead', null, h('tr', null, h('th', null, 'Remito'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Estado'), h('th', { class: 'r' }, 'Pagado'), h('th', { class: 'r' }, 'Unid.'))),
@@ -7818,14 +7829,24 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       h('p', { class: 'small muted' }, 'Avisa si la carga lleva más de ' + plural(lim, 'día', 'días') + (c.cargaDays ? ' (propio de este cliente).' : ' (el general de Configuración).') + ' Se cambia en «Modificar datos».'));
   }
 
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const monthLong = ym => MESES[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4);
+  const monthShort = ym => { const n = MESES[Number(ym.slice(5, 7)) - 1]; return n.charAt(0).toUpperCase() + n.slice(1, 3) + ' ' + ym.slice(0, 4); };
   function clientAccountCard(c) {
     const ca = X.clientAccount(state, c.id);
     const u = clientUI.ret;
     const policy = (state.policy && state.policy.refunds) || 'saldo';
     const cs = X.creditStatus(state, c.id, today());
     const ex = clientUI.exch;
+    const pm = X.clientPurchasesByMonth(state, c.id);
+    const mes = clientUI.mes && pm.months.find(m => m.ym === clientUI.mes) ? pm.months.find(m => m.ym === clientUI.mes) : null;
+    const shownMonths = clientUI.mesMas ? pm.months : pm.months.slice(0, 12);
+    const pickMes = ym => { clientUI = { ...clientUI, mes: ym, remAll: false }; render(); };
     return h('section', { class: 'card' }, h('h3', null, 'Cuenta corriente'),
-      h('div', { class: 'stats', id: 'cli-status' }, statMoney('Compró', ca.purchased), ca.debt > 0 ? statMoney('Debe', ca.debt) : ca.credit > 0 ? statMoney('A favor', ca.credit) : h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, 'Al día'), h('span', { class: 'stat-l' }, 'Cuenta'))),
+      pm.months.length ? h('div', { class: 'chips', id: 'cli-meses' }, h('button', { type: 'button', id: 'cli-mes-total', class: 'chip toggle', 'aria-pressed': String(!mes), onclick: () => pickMes(null) }, 'Total'),
+        shownMonths.map(m => h('button', { type: 'button', id: 'cli-mes-' + m.ym, class: 'chip toggle', 'aria-pressed': String(!!mes && mes.ym === m.ym), onclick: () => pickMes(m.ym) }, monthShort(m.ym))),
+        pm.months.length > 12 && !clientUI.mesMas ? h('button', { type: 'button', id: 'cli-mes-mas', class: 'chip', onclick: () => { clientUI = { ...clientUI, mesMas: true }; render(); } }, 'Más meses') : null) : null,
+      h('div', { class: 'stats', id: 'cli-status' }, mes ? statMoney('Compró en ' + monthLong(mes.ym) + ' · ' + plural(mes.count, 'remito', 'remitos'), mes.total) : statMoney('Compró en total' + (pm.first ? ' · desde el ' + fmtDate(pm.first) : ''), ca.purchased), ca.debt > 0 ? statMoney('Debe', ca.debt) : ca.credit > 0 ? statMoney('A favor', ca.credit) : h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, 'Al día'), h('span', { class: 'stat-l' }, 'Cuenta'))),
       cs.total > 0 && cs.lots.some(l => l.expires) ? h('div', { class: 'msg ' + (cs.expired ? 'warn' : 'info'), id: 'credit-status' }, cs.lots.map(l => h('div', null, C.formatMoney(l.left) + ' · ' + l.origin + ' · ' + (l.daysLeft < 0 ? h('strong', null, 'vencido el ' + fmtDate(l.expires)) : 'vence el ' + fmtDate(l.expires)))),
         cs.expired ? h('div', { class: 'row', style: 'margin-top:6px' }, confirming === 'wo-' + c.id ? [h('span', { class: 'small' }, 'Se da de baja ' + C.formatMoney(cs.expired) + ' vencido. No mueve plata.'), h('button', { type: 'button', class: 'danger solid', id: 'credit-wo-yes', onclick: () => { confirming = null; if (apply(X.writeOffCredit(state, { date: today(), clientId: c.id }))) toast('Saldo vencido dado de baja'); } }, 'Sí, dar de baja'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'No')]
           : h('button', { type: 'button', id: 'credit-wo', onclick: () => { confirming = 'wo-' + c.id; render(); } }, 'Dar de baja lo vencido')) : null) : null,

@@ -196,3 +196,13 @@ test('flujo por cuenta: arrancó, entró, salió y hoy', () => {
   const f = X.accountFlows(s).find(x => x.account.id === banco);
   assert.deepEqual([f.opening, f.in, f.out, f.balance], [500000, 59000, 50000, 509000]);
 });
+
+test('compras del cliente por mes', () => {
+  let { s, ana } = setup();
+  s = R.createRemito(s, { date: '2026-12-03', clientId: ana, total: 15000 }).state;
+  const pm = X.clientPurchasesByMonth(s, ana);
+  assert.deepEqual(pm.months.map(m => [m.ym, m.total, m.count]), [['2026-12', 15000, 1], ['2026-11', 100000, 3]]);
+  assert.equal(pm.first, '2026-11-02');
+  assert.equal(pm.months.reduce((t, m) => t + m.total, 0), X.clientAccount(s, ana).purchased);
+  assert.deepEqual(X.clientPurchasesByMonth(s, 'nadie').months, []);
+});

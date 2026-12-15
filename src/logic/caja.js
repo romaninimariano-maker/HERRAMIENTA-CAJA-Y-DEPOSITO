@@ -75,6 +75,16 @@
   }
 
   /* ---------- Cuenta corriente del cliente ---------- */
+  // Lo que compró un cliente mes por mes (remitos vigentes menos lo devuelto), del más nuevo al más viejo.
+  function clientPurchasesByMonth(state, clientId) {
+    const m = new Map(); let first = null;
+    const add = (date, amount, count) => { const ym = String(date || '').slice(0, 7); if (!ym) return; const x = m.get(ym) || { ym, total: 0, count: 0 }; x.total += amount; x.count += count; m.set(ym, x); };
+    for (const r of state.remitos) if (r.clientId === clientId && r.status === 'vigente') { add(r.date, r.total || 0, 1); if (!first || r.date < first) first = r.date; }
+    for (const mv of movs(state)) if (mv.clientId === clientId && mv.type === 'credito') add(mv.date, -mv.amount, 0);
+    const months = [...m.values()].filter(x => x.count > 0).map(x => ({ ...x, total: r2(Math.max(x.total, 0)) })).sort((a, b) => b.ym.localeCompare(a.ym));
+    return { months, first };
+  }
+
   function clientAccount(state, clientId) {
     const paidMap = paidByRemito(state);
     const rems = state.remitos.filter(r => r.clientId === clientId);
@@ -483,7 +493,7 @@
 
   return {
     fixedCostsStatus, accountFlows,
-    FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount,
+    FAMILIES, TYPES, isClosed, paidByRemito, remitoBalance, unpaidRemitos, autoAllocate, clientAccount, clientPurchasesByMonth,
     registerCobro, settleCobro, applyCredit, settleCredits, registerReturn, creditLots, creditStatus, writeOffCredit, registerEgreso, registerPartner, registerTransfer, deleteMovement,
     balances, effectsOf: effects, periodSummary, weeks, weeklyCuts, debtors, creditors, accountStatement, statementText, cashCount, closeUntil, reopenFrom, daysBetween,
   };
