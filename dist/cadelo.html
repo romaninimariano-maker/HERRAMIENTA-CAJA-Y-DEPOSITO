@@ -261,6 +261,10 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
 .edition-band { margin: -8px auto 16px; max-width: 980px; border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 0.95rem; text-align: center; }
 .edition-band.real { background: var(--accent-soft); color: var(--accent); border: 1.5px solid var(--accent); }
 .edition-band.test { background: var(--warn-soft); color: var(--fg); border: 1.5px solid var(--warn); }
+/* Sobre el máximo: azul, para distinguirlo del naranja (bajo) y del rojo (sin stock). */
+.pill-sobre { background: #e3edfb; color: #1f4f8f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pill-sobre { background: #1d2d44; color: #9cc1f0; } }
+:root[data-theme="dark"] .pill-sobre { background: #1d2d44; color: #9cc1f0; }
 
 </style>
 <div id="app"></div>
@@ -2826,6 +2830,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     if (a.barcode && arts(state).some(x => x.id !== id && x.barcode && codeKey(x.barcode) === codeKey(a.barcode))) return 'Ese código de barras ya es de otro artículo.';
     if (a.cost != null && a.cost < 0) return 'El costo no puede ser negativo.';
     if (a.price != null && a.price < 0) return 'El precio no puede ser negativo.';
+    if (a.minStock != null && a.maxStock != null && a.maxStock < a.minStock) return 'El máximo no puede ser menor que el mínimo.';
     if (a.rubroId && !rubros(state).some(r => r.id === a.rubroId)) return 'Ese rubro no existe.';
     if (a.supplierId && !(state.suppliers || []).some(p => p.id === a.supplierId)) return 'Ese proveedor no existe.';
     return null;
@@ -2837,7 +2842,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       size: C.cleanName(data.size || ''), color: C.cleanName(data.color || ''),
       type: TYPES[data.type] ? data.type : 'producto', rubroId: data.rubroId || null, supplierId: data.supplierId || null,
       cost: num(data.cost), priceMode: data.priceMode === 'precio' ? 'precio' : 'recargo', markup: data.markup === '' || data.markup == null ? null : qtyOf(data.markup),
-      price: num(data.price), consumable: !!data.consumable, minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
+      price: num(data.price), consumable: !!data.consumable, minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), maxStock: data.maxStock === '' || data.maxStock == null ? null : qtyOf(data.maxStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
     };
     if (a.priceMode === 'recargo' && a.markup != null && a.cost != null) a.price = priceFromMarkup(a.cost, a.markup);
     return a;
@@ -2964,6 +2969,51 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return { ok: true, adjusted: rows.length, state: { ...s, stockCounts: [...(state.stockCounts || []), { id: C.uid('cnt'), date, reason: C.cleanName(reason), rows }] } };
   }
 
+  /* ---------- Mínimo y máximo ---------- */
+  // Estado a simple vista: sin stock, bajo el mínimo, bien o sobre el máximo.
+  function stockStatus(a, q) {
+    if (q <= 0) return 'sin';
+    if (a.minStock != null && q <= a.minStock) return 'bajo';
+    if (a.maxStock != null && q > a.maxStock) return 'sobre';
+    return 'ok';
+  }
+  // Pone el mismo mínimo y máximo a todos los artículos de un rubro (o a todos). Lo vacío no se toca.
+  function setLimitsBulk(state, { rubroId = null, min = '', max = '' } = {}) {
+    const has = v => !(v === '' || v == null);
+    if (!has(min) && !has(max)) return { ok: false, error: 'Poné el mínimo, el máximo o los dos.' };
+    const mn = has(min) ? qtyOf(min) : null, mx = has(max) ? qtyOf(max) : null;
+    if ((has(min) && (mn == null || mn < 0)) || (has(max) && (mx == null || mx < 0))) return { ok: false, error: 'Poné números de 0 para arriba.' };
+    if (mn != null && mx != null && mx < mn) return { ok: false, error: 'El máximo no puede ser menor que el mínimo.' };
+    let n = 0;
+    const articles = arts(state).map(a => {
+      if (!a.active || (rubroId && a.rubroId !== rubroId)) return a;
+      const b = { ...a };
+      if (mn != null) b.minStock = mn;
+      if (mx != null) b.maxStock = mx;
+      if (b.minStock != null && b.maxStock != null && b.maxStock < b.minStock) { if (mn != null) b.maxStock = null; else b.minStock = null; }
+      n++; return b;
+    });
+    if (!n) return { ok: false, error: 'No hay artículos en ese rubro.' };
+    return { ok: true, count: n, state: { ...state, articles } };
+  }
+  // Qué reponer: artículos en o bajo el mínimo, y cuánto pedir para llegar al máximo. Agrupado por proveedor.
+  function reposicion(state, { rubroId = null } = {}) {
+    const st = stockMap(state);
+    const sup = new Map((state.suppliers || []).map(p => [p.id, p.name]));
+    const rows = [];
+    for (const a of arts(state)) {
+      if (!a.active || a.type !== 'producto' || a.minStock == null || (rubroId && a.rubroId !== rubroId)) continue;
+      const q = st.get(a.id) || 0;
+      if (q > a.minStock) continue;
+      const pedir = a.maxStock != null ? r2(a.maxStock - q) : null;
+      rows.push({ article: a, qty: q, min: a.minStock, max: a.maxStock, pedir, costo: pedir != null && a.cost != null ? r2(pedir * a.cost) : null, supplier: a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor' });
+    }
+    rows.sort((x, y) => x.supplier.localeCompare(y.supplier, 'es') || x.article.name.localeCompare(y.article.name, 'es'));
+    const groups = [];
+    for (const r of rows) { let g = groups.find(x => x.supplier === r.supplier); if (!g) groups.push(g = { supplier: r.supplier, rows: [], costo: 0 }); g.rows.push(r); g.costo = r2(g.costo + (r.costo || 0)); }
+    return { rows, groups, costo: r2(rows.reduce((t, r) => t + (r.costo || 0), 0)) };
+  }
+
   /* ---------- Resúmenes ---------- */
   function summary(state, { type = null, rubroId = null, supplierId = null } = {}) {
     const st = stockMap(state);
@@ -2988,7 +3038,9 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     supplier: { label: 'Proveedor', exact: ['proveedor', 'marca'], contains: ['proveedor', 'marca'] },
     size: { label: 'Talle', exact: ['talle', 'talla', 'medida'], contains: ['talle', 'talla'] },
     color: { label: 'Color', exact: ['color', 'colores'], contains: ['color'] },
-    qty: { label: 'Cantidad en stock', exact: ['stock', 'cantidad', 'existencia', 'cant', 'unidades'], contains: ['stock', 'existencia', 'cantidad'] },
+    minStock: { label: 'Stock mínimo', exact: ['minimo', 'stock minimo', 'min', 'cant minima', 'cantidad minima'], contains: ['minimo', 'minima'] },
+    maxStock: { label: 'Stock máximo', exact: ['maximo', 'stock maximo', 'max', 'cant maxima', 'cantidad maxima'], contains: ['maximo', 'maxima'] },
+    qty: { label: 'Cantidad en stock', exact: ['stock', 'cantidad', 'existencia', 'cant', 'unidades'], contains: ['stock', 'existencia', 'cantidad'], exclude: ['minim', 'maxim'] },
     cost: { label: 'Precio de costo', exact: ['costo', 'precio costo', 'precio de costo', 'p costo'], contains: ['costo'] },
     price: { label: 'Precio de venta', exact: ['precio', 'venta', 'precio venta', 'precio de venta', 'pvp', 'p venta', 'lista'], contains: ['venta', 'pvp', 'precio'] },
   };
@@ -3007,7 +3059,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       if (seen.has(key)) { ignored.push({ row: r.rowNumber, reason: 'Repetido en la planilla' }); continue; }
       seen.add(key);
       const n = f => { const v = raw(f); if (v == null || v === '') return null; const x = T.cellNumber(v); return x == null ? null : x; };
-      items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), size: C.cleanName(txt('size')), color: C.cleanName(txt('color')), qty: n('qty'), cost: n('cost'), price: n('price') });
+      items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), size: C.cleanName(txt('size')), color: C.cleanName(txt('color')), qty: n('qty'), cost: n('cost'), price: n('price'), minStock: n('minStock'), maxStock: n('maxStock') });
     }
     let added = 0, updated = 0;
     for (const it of items) (it.code && arts(state).some(a => a.code === it.code)) || (it.barcode && arts(state).some(a => a.barcode === it.barcode)) ? updated++ : added++;
@@ -3032,9 +3084,11 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
         if (it.barcode && !cur.barcode) patch.barcode = it.barcode;
         if (it.size && !cur.size) patch.size = it.size;
         if (it.color && !cur.color) patch.color = it.color;
+        if (it.minStock != null) patch.minStock = it.minStock;
+        if (it.maxStock != null) patch.maxStock = it.maxStock;
         const r = updateArticle(s, cur.id, patch); if (r.ok) s = r.state;
       } else {
-        const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, size: it.size, color: it.color, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, date }, date);
+        const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, size: it.size, color: it.color, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, minStock: it.minStock, maxStock: it.maxStock, date }, date);
         if (r.ok) s = r.state;
       }
     }
@@ -3046,7 +3100,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search, resetStock,
     applyRemito, revertRemito, returnArticles, lineFromArticle,
     addMove, stockOf, stockMap, articleMoves, countDiff, applyCount, summary,
-    IMPORT_FIELDS, detectColumns, planImport, applyImport,
+    IMPORT_FIELDS, detectColumns, planImport, applyImport, stockStatus, setLimitsBulk, reposicion,
   };
 });
 
@@ -3687,6 +3741,42 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     };
   }
 
+  // Ranking de artículos vendidos en el período: por unidades, por pesos y por ganancia bruta.
+  // La ganancia solo cuenta lo que tiene costo cargado. Las devoluciones restan.
+  function topArticles(state, from, to, { rubroId = null, limit = 10 } = {}) {
+    const arts = new Map((state.articles || []).map(a => [a.id, a]));
+    const m = new Map();
+    const add = (it, rev, sign) => {
+      const a = arts.get(it.articleId);
+      if (rubroId && (!a || a.rubroId !== rubroId)) return;
+      const x = m.get(it.articleId) || { key: it.articleId, name: a ? a.name : it.desc, code: a ? (a.barcode || a.code || '') : (it.code || ''), qty: 0, revenue: 0, costRevenue: 0, cost: 0 };
+      x.qty = r2(x.qty + sign * it.qty); x.revenue = r2(x.revenue + sign * rev);
+      if (it.cost != null) { x.costRevenue = r2(x.costRevenue + sign * rev); x.cost = r2(x.cost + sign * it.qty * it.cost); }
+      m.set(it.articleId, x);
+    };
+    for (const r of state.remitos) {
+      if (r.status !== 'vigente' || r.date < from || r.date > to) continue;
+      const items = (r.items || []);
+      const f = r.total ? (r.neto != null ? r.neto : r.total) / r.total : 1;
+      const itemsSum = items.reduce((t, it) => t + it.qty * it.price, 0);
+      const k = itemsSum ? r.total / itemsSum : 1;
+      for (const it of items) if (it.articleId && !it.labor) add(it, r2(it.qty * it.price * k * f), 1);
+    }
+    for (const mv of (state.movements || []).filter(x => x.type === 'credito' && x.date >= from && x.date <= to)) {
+      const rem = mv.remitoId && state.remitos.find(x => x.id === mv.remitoId);
+      const f = rem && rem.total ? (rem.neto != null ? rem.neto : rem.total) / rem.total : 1;
+      for (const it of mv.returnItems || []) if (it.articleId) add(it, r2(it.qty * it.price * f), -1);
+    }
+    const list = [...m.values()].filter(x => x.qty > 0).map(x => ({ ...x, gain: x.costRevenue ? r2(x.costRevenue - x.cost) : null, margin: x.costRevenue ? Math.round((x.costRevenue - x.cost) / x.costRevenue * 1000) / 10 : null }));
+    const byName = (a, b) => a.name.localeCompare(b.name, 'es');
+    return {
+      byUnits: list.slice().sort((a, b) => b.qty - a.qty || b.revenue - a.revenue || byName(a, b)).slice(0, limit),
+      byRevenue: list.slice().sort((a, b) => b.revenue - a.revenue || b.qty - a.qty || byName(a, b)).slice(0, limit),
+      byGain: list.filter(x => x.gain != null).sort((a, b) => b.gain - a.gain || byName(a, b)).slice(0, limit),
+      noCost: list.filter(x => x.gain == null).length,
+    };
+  }
+
   // Artículos con stock que no se vendieron en el período (mercadería quieta).
   function stillArticles(state, from, to, stockMap) {
     const sold = new Set();
@@ -3695,7 +3785,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       .map(a => ({ article: a, qty: stockMap.get(a.id), value: r2((stockMap.get(a.id) || 0) * (a.cost || 0)) })).sort((x, y) => y.value - x.value);
   }
 
-  return { previousRange, sales, clientRanking, unusualPurchases, setAlertLimit, grossProfit, stillArticles };
+  return { previousRange, sales, clientRanking, unusualPurchases, setAlertLimit, grossProfit, stillArticles, topArticles };
 });
 
 </script>
@@ -5130,7 +5220,10 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     const rubs = (state.rubros || []).filter(r => byType.some(a => a.rubroId === r.id));
     const inRubro = stockUI.rubro ? byType.filter(a => a.rubroId === stockUI.rubro) : byType;
     const provIds = [...new Set(inRubro.map(a => a.supplierId).filter(Boolean))];
-    const list = (stockUI.prov ? inRubro.filter(a => a.supplierId === stockUI.prov) : inRubro).slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const preEst = stockUI.prov ? inRubro.filter(a => a.supplierId === stockUI.prov) : inRubro;
+    const estOf = a => S.stockStatus(a, st.get(a.id) || 0);
+    const estCount = k => preEst.filter(a => estOf(a) === k).length;
+    const list = (stockUI.est ? preEst.filter(a => estOf(a) === stockUI.est) : preEst).slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
     const sf = stockUI.type || stockUI.rubro || stockUI.prov ? S.summary(state, { type: stockUI.type, rubroId: stockUI.rubro, supplierId: stockUI.prov }) : sm;
     const filt = [stockUI.type ? 'Tipo: ' + S.TYPES[stockUI.type] : '', stockUI.rubro ? 'Rubro: ' + rubroName(stockUI.rubro) : '', stockUI.prov ? 'Proveedor: ' + ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean);
     const chip = (id, label, on, fn) => h('button', { type: 'button', id, class: 'chip toggle', 'aria-pressed': String(on), onclick: fn }, label);
@@ -5152,28 +5245,51 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
         stockUI.rubro && provIds.length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor'),
           h('div', { class: 'chips' }, chip('pv-all', 'Todos', !stockUI.prov, () => { stockUI = { ...stockUI, prov: null }; render(); }),
             provIds.map(id => chip('pv-' + id, (supplierById(id) || {}).name || '—', stockUI.prov === id, () => { stockUI = { ...stockUI, prov: id }; render(); })))) : null,
+        all.length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Estado'),
+          h('div', { class: 'chips' }, chip('est-all', 'Todos', !stockUI.est, () => { stockUI = { ...stockUI, est: null }; render(); }),
+            [['bajo', 'Bajo el mínimo'], ['sin', 'Sin stock'], ['sobre', 'Sobre el máximo']].map(([k, l]) => chip('est-' + k, l + ' (' + estCount(k) + ')', stockUI.est === k, () => { stockUI = { ...stockUI, est: stockUI.est === k ? null : k }; render(); })))) : null,
         !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste artículos'), h('p', null, 'Importalos desde el Excel de tu lista de precios o de tu sistema, o cargalos uno por uno con «Nuevo artículo». Con la pistola, escaneá un código que no esté cargado y Cadelo te ofrece crearlo.'))
           : [exportBar('stock', () => ({ file: 'stock', title: 'Stock', subtitle: [stockUI.rubro ? rubroName(stockUI.rubro) : '', stockUI.prov ? ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean).join(' · '),
-              cols: [['Código', 'text'], ['Descripción', 'text'], ['Rubro', 'text'], ['Stock', 'num'], ['Costo', 'money'], ['Venta', 'money'], ['Total a costo', 'money'], ['Total a venta', 'money'], ['Ganancia', 'pct']],
-              rows: list.map(a => { const qp = Math.max(st.get(a.id) || 0, 0); return [a.barcode || a.code, a.name, rubroName(a.rubroId), st.get(a.id) || 0, a.cost, a.price, a.cost != null ? C.round2(qp * a.cost) : null, a.price != null ? C.round2(qp * a.price) : null, S.margin(a.cost, a.price).markup]; }),
-              total: (() => { let u = 0, tc = 0, tv = 0; for (const a of list) { const qp = Math.max(st.get(a.id) || 0, 0); u += qp; if (a.cost != null) tc += qp * a.cost; if (a.price != null) tv += qp * a.price; } return ['', 'Total (' + plural(list.length, 'artículo', 'artículos') + ')', '', u, null, null, C.round2(tc), C.round2(tv), null]; })() })),
+              cols: [['Código', 'text'], ['Descripción', 'text'], ['Rubro', 'text'], ['Stock', 'num'], ['Mín.', 'num'], ['Máx.', 'num'], ['Estado', 'text'], ['Costo', 'money'], ['Venta', 'money'], ['Total a costo', 'money'], ['Total a venta', 'money'], ['Ganancia', 'pct']],
+              rows: list.map(a => { const qp = Math.max(st.get(a.id) || 0, 0); return [a.barcode || a.code, a.name, rubroName(a.rubroId), st.get(a.id) || 0, a.minStock, a.maxStock, EST_LABEL[estOf(a)], a.cost, a.price, a.cost != null ? C.round2(qp * a.cost) : null, a.price != null ? C.round2(qp * a.price) : null, S.margin(a.cost, a.price).markup]; }),
+              total: (() => { let u = 0, tc = 0, tv = 0; for (const a of list) { const qp = Math.max(st.get(a.id) || 0, 0); u += qp; if (a.cost != null) tc += qp * a.cost; if (a.price != null) tv += qp * a.price; } return ['', 'Total (' + plural(list.length, 'artículo', 'artículos') + ')', '', u, null, null, '', null, null, C.round2(tc), C.round2(tv), null]; })() })),
             h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-            h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Descripción'), h('th', null, 'Rubro'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r' }, 'Costo'), h('th', { class: 'r' }, 'Venta'), h('th', { class: 'r' }, 'Total a costo'), h('th', { class: 'r' }, 'Total a venta'), h('th', { class: 'r' }, 'Ganancia bruta'))),
+            h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Descripción'), h('th', null, 'Rubro'), h('th', { class: 'r' }, 'Stock'), h('th', null, 'Estado'), h('th', { class: 'r', style: 'white-space:nowrap' }, 'Mín./Máx.'), h('th', { class: 'r' }, 'Costo'), h('th', { class: 'r' }, 'Venta'), h('th', { class: 'r' }, 'Total a costo'), h('th', { class: 'r' }, 'Total a venta'), h('th', { class: 'r' }, 'Ganancia bruta'))),
             h('tbody', null, list.slice(0, listLimit).map(a => { const q = st.get(a.id) || 0; const mg = S.margin(a.cost, a.price); const qp = Math.max(q, 0);
               return h('tr', { tabindex: '0', onclick: () => openArticle(a), onkeydown: e => { if (e.key === 'Enter') openArticle(a); } },
                 h('td', { class: 'num small' }, a.barcode || a.code, a.barcode ? h('div', { class: 'small muted' }, a.code) : null), h('td', null, h('strong', null, a.name), !a.active ? h('span', { class: 'tag' }, 'De baja') : null, a.type === 'material' && types.size > 1 ? h('span', { class: 'tag' }, 'Material') : null),
                 h('td', { class: 'small' }, rubroName(a.rubroId) || h('span', { class: 'muted' }, '—')),
-                h('td', { class: 'r num' }, h('span', { class: q < 0 ? 'neg' : a.minStock != null && q <= a.minStock ? 'pill pill-warn' : '' }, qtyTxt(q))),
+                h('td', { class: 'r num' }, h('span', { class: q < 0 ? 'neg' : '' }, qtyTxt(q))),
+                h('td', null, estPill(estOf(a))),
+                h('td', { class: 'r num small', style: 'white-space:nowrap' }, a.minStock == null && a.maxStock == null ? h('span', { class: 'muted' }, '—') : (a.minStock == null ? '—' : qtyTxt(a.minStock)) + ' / ' + (a.maxStock == null ? '—' : qtyTxt(a.maxStock))),
                 h('td', { class: 'r' }, a.cost != null ? money(a.cost) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, a.price != null ? money(a.price) : h('span', { class: 'muted' }, '—')),
                 h('td', { class: 'r' }, a.cost != null ? money(C.round2(qp * a.cost)) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, a.price != null ? money(C.round2(qp * a.price)) : h('span', { class: 'muted' }, '—')),
                 h('td', { class: 'r num small' }, pct(mg.markup))); })),
             (() => { let u = 0, tc = 0, tv = 0; for (const a of list) { const qp = Math.max(st.get(a.id) || 0, 0); u += qp; if (a.cost != null) tc += qp * a.cost; if (a.price != null) tv += qp * a.price; }
               return h('tfoot', null, h('tr', { id: 'stock-totals' }, h('td', null, ''), h('td', null, h('strong', null, 'Total (' + plural(list.length, 'artículo', 'artículos') + ')')), h('td', null, ''),
-                h('td', { class: 'r num' }, h('strong', null, qtyTxt(u))), h('td', null, ''), h('td', null, ''),
+                h('td', { class: 'r num' }, h('strong', null, qtyTxt(u))), h('td', null, ''), h('td', null, ''), h('td', null, ''), h('td', null, ''),
                 h('td', { class: 'r' }, h('strong', null, money(C.round2(tc)))), h('td', { class: 'r' }, h('strong', null, money(C.round2(tv)))), h('td', null, ''))); })()))],
         list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
         all.length ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null),
+      all.length ? limitsCard() : null,
       resetStockCard());
+  }
+
+  const EST_LABEL = { sin: 'Sin stock', bajo: 'Bajo el mínimo', ok: 'Bien', sobre: 'Sobre el máximo' };
+  function estPill(k) { return h('span', { class: 'pill ' + ({ sin: 'pill-bad', bajo: 'pill-warn', sobre: 'pill-sobre', ok: 'pill-ok' }[k]) }, EST_LABEL[k]); }
+  // Mínimo y máximo para muchos artículos a la vez (un rubro o todos).
+  let limUI = { rubro: null, min: '', max: '' };
+  function limitsCard() {
+    const rs = (state.rubros || []).filter(r => (state.articles || []).some(a => a.active && a.rubroId === r.id));
+    const go = () => { const r = S.setLimitsBulk(state, { rubroId: limUI.rubro, min: limUI.min, max: limUI.max }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } const n = r.count; limUI = { ...limUI, min: '', max: '' }; flash = null; set(r.state); toast('Listo: mínimo y máximo en ' + plural(n, 'artículo', 'artículos')); };
+    return h('details', { class: 'card flat', id: 'stock-limits', open: limUI.open || null, ontoggle: e => { limUI.open = e.target.open; } }, h('summary', null, 'Poner mínimo y máximo a muchos artículos'),
+      h('p', { class: 'small' }, 'Elegí el rubro, poné el mínimo y el máximo, y se aplica a todos sus artículos. Después corregís en la ficha los que sean distintos. Lo que dejes vacío no se toca.'),
+      h('div', { class: 'chips' }, h('button', { type: 'button', id: 'lim-all', class: 'chip toggle', 'aria-pressed': String(!limUI.rubro), onclick: () => { limUI.rubro = null; render(); } }, 'Todos los artículos'),
+        rs.map(r => h('button', { type: 'button', id: 'lim-rb-' + r.id, class: 'chip toggle', 'aria-pressed': String(limUI.rubro === r.id), onclick: () => { limUI.rubro = r.id; render(); } }, r.name))),
+      h('div', { class: 'grid2' },
+        h('label', { class: 'field', for: 'lim-min' }, 'Stock mínimo', h('input', { id: 'lim-min', type: 'text', inputmode: 'decimal', value: limUI.min, oninput: e => { limUI.min = e.target.value; } })),
+        h('label', { class: 'field', for: 'lim-max' }, 'Stock máximo', h('input', { id: 'lim-max', type: 'text', inputmode: 'decimal', value: limUI.max, oninput: e => { limUI.max = e.target.value; } }))),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'lim-go', onclick: go }, 'Aplicar a ' + (limUI.rubro ? rubroName(limUI.rubro) : 'todos'))));
   }
 
   // Empezar el stock de cero (por ejemplo, después de una prueba). Pide confirmación.
@@ -5194,7 +5310,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     const a = isNew ? null : articleById(stockUI.id);
     if (!isNew && !a) { stockUI = { tab: 'articulos', mode: 'list' }; return viewStock(); }
     if (!isNew && (!stockUI.draft || stockUI.draftFor !== a.id)) {
-      stockUI = { ...stockUI, draftFor: a.id, dirty: false, draft: { ...a, cost: a.cost == null ? '' : C.formatMoney(a.cost).replace('$ ', ''), price: a.price == null ? '' : C.formatMoney(a.price).replace('$ ', ''), markup: a.markup == null ? '' : String(a.markup).replace('.', ','), minStock: a.minStock == null ? '' : String(a.minStock) } };
+      stockUI = { ...stockUI, draftFor: a.id, dirty: false, draft: { ...a, cost: a.cost == null ? '' : C.formatMoney(a.cost).replace('$ ', ''), price: a.price == null ? '' : C.formatMoney(a.price).replace('$ ', ''), markup: a.markup == null ? '' : String(a.markup).replace('.', ','), minStock: a.minStock == null ? '' : String(a.minStock), maxStock: a.maxStock == null ? '' : String(a.maxStock) } };
     }
     const d = stockUI.draft;
     const touch = () => { if (!stockUI.dirty) { stockUI.dirty = true; render(); } };
@@ -5258,9 +5374,9 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
           stat('Recargo sobre el costo', pct(mg.markup)), stat('Margen bruto', pct(mg.margin))),
         h('p', { class: 'small muted' }, 'Bruto: antes de gastos fijos, sueldos, envíos e impuestos.')),
       h('section', { class: 'card' }, h('h3', null, 'Stock'),
-        isNew ? h('div', { class: 'grid2' }, field('initialQty', 'Cantidad que tenés hoy', 'Stock inicial', { inputmode: 'decimal' }), field('minStock', 'Avisarme cuando queden', 'Stock mínimo (opcional)', { inputmode: 'decimal' }))
+        isNew ? [h('div', { class: 'grid2' }, field('initialQty', 'Cantidad que tenés hoy', 'Stock inicial', { inputmode: 'decimal' })), h('div', { class: 'grid2' }, field('minStock', 'Stock mínimo', 'Te avisa cuando quedan esto o menos (opcional)', { inputmode: 'decimal' }), field('maxStock', 'Stock máximo', 'Hasta cuánto reponer (opcional)', { inputmode: 'decimal' }))]
           : [h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null),
-            h('div', { class: 'grid2' }, field('minStock', 'Avisarme cuando queden', 'Stock mínimo (opcional)', { inputmode: 'decimal' })),
+            h('div', { class: 'grid2' }, field('minStock', 'Stock mínimo', 'Te avisa cuando quedan esto o menos (opcional)', { inputmode: 'decimal' }), field('maxStock', 'Stock máximo', 'Hasta cuánto reponer (opcional)', { inputmode: 'decimal' })),
             mv.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
               h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Detalle'), h('th', { class: 'r' }, 'Cantidad'))),
               h('tbody', null, mv.slice(0, 40).map(m => h('tr', null, h('td', { class: 'num small' }, fmtDate(m.date)), h('td', { class: 'small' }, S.MOVE_KINDS[m.kind]), h('td', { class: 'small muted' }, m.note || '—'),
@@ -5581,6 +5697,8 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     if (repUI.view === 'clientes') return reportClientes(back);
     if (repUI.view === 'proveedores') return reportProveedores(back);
     if (repUI.view === 'rentabilidad') return reportRentabilidad(back);
+    if (repUI.view === 'ranking') return reportRanking(back);
+    if (repUI.view === 'reposicion') return reportReposicion(back);
     const card = (id, title, desc, fn) => h('button', { type: 'button', class: 'choice', id: 'rep-' + id, onclick: fn }, h('strong', null, title), h('span', null, desc));
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, '¿Qué querés ver?'))),
@@ -5590,6 +5708,8 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
         card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
         card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
         !C.has(state, 'stock') ? null : card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
+        !C.has(state, 'stock') ? null : card('ranking', 'Más vendidos', 'Los 10 artículos que más se venden y los 10 que más ganancia dejan.', () => { repUI = { view: 'ranking' }; render(); }),
+        !C.has(state, 'stock') ? null : card('reposicion', 'Reposición', 'Qué está bajo el mínimo y cuánto pedir a cada proveedor.', () => { repUI = { view: 'reposicion' }; render(); }),
         card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
         card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { fromReports = true; cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
         !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
@@ -5632,6 +5752,67 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r' }, 'Valor a costo'))),
             h('tbody', null, still.slice(0, 20).map(x => h('tr', null, h('td', null, x.article.name), h('td', { class: 'r num' }, qtyTxt(x.qty)), h('td', { class: 'r' }, money(x.value)))))))] : null));
+  }
+
+  function repRubroChips(onlyWith) {
+    const rs = (state.rubros || []).filter(r => (state.articles || []).some(a => a.rubroId === r.id));
+    if (!rs.length) return null;
+    const pickR = id => { repUI = { ...repUI, rubro: id }; render(); };
+    return h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Rubro'),
+      h('div', { class: 'chips' }, h('button', { type: 'button', id: 'rr-all', class: 'chip toggle', 'aria-pressed': String(!repUI.rubro), onclick: () => pickR(null) }, 'Todos'),
+        rs.map(r => h('button', { type: 'button', id: 'rr-' + r.id, class: 'chip toggle', 'aria-pressed': String(repUI.rubro === r.id), onclick: () => pickR(r.id) }, r.name))));
+  }
+
+  function reportRanking(back) {
+    const [f, to] = periodRange(period);
+    const tp = P.topArticles(state, f, to, { rubroId: repUI.rubro || null });
+    const by = repUI.rk || 'units';
+    const sold = by === 'units' ? tp.byUnits : tp.byRevenue;
+    const sub = fmtDate(f) + ' al ' + fmtDate(to) + (repUI.rubro ? ' · ' + rubroName(repUI.rubro) : '');
+    const nw = 'white-space:nowrap';
+    const empty = h('p', { class: 'muted' }, 'No hubo ventas de artículos del stock en el período. Se llena con los remitos armados con artículos (escaneando o buscando).');
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Más vendidos'))),
+      h('section', { class: 'card' }, periodPicker(render), repRubroChips()),
+      h('section', { class: 'card', id: 'rk-sold' }, h('h3', null, 'Los 10 más vendidos'),
+        h('div', { class: 'chips' }, [['units', 'Por unidades'], ['revenue', 'Por pesos vendidos']].map(([k, l]) => h('button', { type: 'button', id: 'rk-by-' + k, class: 'chip toggle', 'aria-pressed': String(by === k), onclick: () => { repUI = { ...repUI, rk: k }; render(); } }, l))),
+        sold.length ? [exportBar('masvendidos', () => ({ file: 'mas-vendidos', title: 'Los 10 más vendidos (' + (by === 'units' ? 'por unidades' : 'por pesos') + ')', subtitle: sub,
+            cols: [['#', 'num'], ['Código', 'text'], ['Artículo', 'text'], ['Unidades', 'num'], ['Vendido', 'money']], rows: sold.map((x, i) => [i + 1, x.code, x.name, x.qty, x.revenue]) })),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+            h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Unidades'), h('th', { class: 'r' }, 'Vendido'))),
+            h('tbody', null, sold.map((x, i) => h('tr', null, h('td', { class: 'num' }, String(i + 1)), h('td', null, h('strong', null, x.name), x.code ? h('div', { class: 'small muted' }, x.code) : null),
+              h('td', { class: 'r num' + (by === 'units' ? '' : ' muted') }, qtyTxt(x.qty)), h('td', { class: 'r', style: nw }, money(x.revenue)))))))] : empty),
+      h('section', { class: 'card', id: 'rk-gain' }, h('h3', null, 'Los 10 que más ganancia dejan'),
+        h('p', { class: 'small muted' }, 'Ganancia bruta en pesos: lo vendido menos lo que costó esa mercadería. Al lado, el margen (qué parte de lo vendido es ganancia).'),
+        tp.byGain.length ? [exportBar('masganancia', () => ({ file: 'mas-ganancia', title: 'Los 10 que más ganancia dejan', subtitle: sub,
+            cols: [['#', 'num'], ['Código', 'text'], ['Artículo', 'text'], ['Ganancia bruta', 'money'], ['Margen', 'pct'], ['Unidades', 'num'], ['Vendido', 'money']], rows: tp.byGain.map((x, i) => [i + 1, x.code, x.name, x.gain, x.margin, x.qty, x.revenue]) })),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+            h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Ganancia'), h('th', { class: 'r' }, 'Margen'), h('th', { class: 'r' }, 'Unid.'))),
+            h('tbody', null, tp.byGain.map((x, i) => h('tr', null, h('td', { class: 'num' }, String(i + 1)), h('td', null, h('strong', null, x.name), x.code ? h('div', { class: 'small muted' }, x.code) : null),
+              h('td', { class: 'r', style: nw }, h('strong', { class: x.gain < 0 ? 'neg' : '' }, money(x.gain))), h('td', { class: 'r num', style: nw }, pct(x.margin)), h('td', { class: 'r num' }, qtyTxt(x.qty)))))))] : empty,
+        tp.noCost ? h('p', { class: 'small muted' }, plural(tp.noCost, 'artículo vendido no tiene', 'artículos vendidos no tienen') + ' costo cargado y no entra en esta lista.') : null));
+  }
+
+  function reportReposicion(back) {
+    const rp = S.reposicion(state, { rubroId: repUI.rubro || null });
+    const withMin = (state.articles || []).filter(a => a.active && a.minStock != null).length;
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Reposición'))),
+      h('section', { class: 'card' }, repRubroChips(),
+        h('div', { class: 'stats' }, stat('Artículos para reponer', String(rp.rows.length)), statMoney('Costo de reponer' + ivaNote(), rp.costo)),
+        h('p', { class: 'small muted' }, 'Entran los artículos que tienen el stock en el mínimo o menos. «A pedir» es lo que falta para llegar al máximo, y el costo es a precio de costo de hoy.'),
+        !withMin ? h('div', { class: 'msg info' }, 'Todavía no cargaste mínimos. Ponelos en Stock → «Poner mínimo y máximo a muchos artículos», o en la ficha de cada artículo.') : null,
+        rp.rows.length ? exportBar('reposicion', () => ({ file: 'reposicion', title: 'Reposición', subtitle: fmtDate(today()) + (repUI.rubro ? ' · ' + rubroName(repUI.rubro) : ''),
+          cols: [['Proveedor', 'text'], ['Código', 'text'], ['Artículo', 'text'], ['Stock', 'num'], ['Mín.', 'num'], ['Máx.', 'num'], ['A pedir', 'num'], ['Costo', 'money']],
+          rows: rp.rows.map(x => [x.supplier, x.article.barcode || x.article.code, x.article.name, x.qty, x.min, x.max, x.pedir, x.costo]),
+          total: ['Total', '', '', null, null, null, rp.rows.reduce((t2, x) => t2 + (x.pedir || 0), 0), rp.costo] })) : null),
+      rp.groups.map(g => h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, g.supplier), h('strong', null, money(g.costo))),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r', style: 'white-space:nowrap' }, 'Mín./Máx.'), h('th', { class: 'r' }, 'Pedir'), h('th', { class: 'r' }, 'Costo'))),
+          h('tbody', null, g.rows.map(x => h('tr', null, h('td', null, h('strong', null, x.article.name), h('div', { class: 'small muted' }, x.article.barcode || x.article.code)),
+            h('td', { class: 'r num' }, h('span', { class: x.qty <= 0 ? 'neg' : '' }, qtyTxt(x.qty))), h('td', { class: 'r num small', style: 'white-space:nowrap' }, qtyTxt(x.min) + ' / ' + (x.max == null ? '—' : qtyTxt(x.max))),
+            h('td', { class: 'r num' }, x.pedir == null ? h('span', { class: 'muted small' }, 'Falta el máx.') : h('strong', null, qtyTxt(x.pedir))), h('td', { class: 'r', style: 'white-space:nowrap' }, x.costo == null ? h('span', { class: 'muted' }, '—') : money(x.costo))))))))),
+      withMin && !rp.rows.length ? h('section', { class: 'card' }, h('p', { class: 'muted' }, 'No hay nada para reponer: todo está por encima del mínimo.')) : null);
   }
 
   function reportVentas(back) {

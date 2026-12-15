@@ -253,3 +253,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
 .edition-band { margin: -8px auto 16px; max-width: 980px; border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 0.95rem; text-align: center; }
 .edition-band.real { background: var(--accent-soft); color: var(--accent); border: 1.5px solid var(--accent); }
 .edition-band.test { background: var(--warn-soft); color: var(--fg); border: 1.5px solid var(--warn); }
+/* Sobre el máximo: azul, para distinguirlo del naranja (bajo) y del rojo (sin stock). */
+.pill-sobre { background: #e3edfb; color: #1f4f8f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pill-sobre { background: #1d2d44; color: #9cc1f0; } }
+:root[data-theme="dark"] .pill-sobre { background: #1d2d44; color: #9cc1f0; }

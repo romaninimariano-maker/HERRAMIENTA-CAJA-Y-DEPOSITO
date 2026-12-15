@@ -151,6 +151,42 @@
     };
   }
 
+  // Ranking de artículos vendidos en el período: por unidades, por pesos y por ganancia bruta.
+  // La ganancia solo cuenta lo que tiene costo cargado. Las devoluciones restan.
+  function topArticles(state, from, to, { rubroId = null, limit = 10 } = {}) {
+    const arts = new Map((state.articles || []).map(a => [a.id, a]));
+    const m = new Map();
+    const add = (it, rev, sign) => {
+      const a = arts.get(it.articleId);
+      if (rubroId && (!a || a.rubroId !== rubroId)) return;
+      const x = m.get(it.articleId) || { key: it.articleId, name: a ? a.name : it.desc, code: a ? (a.barcode || a.code || '') : (it.code || ''), qty: 0, revenue: 0, costRevenue: 0, cost: 0 };
+      x.qty = r2(x.qty + sign * it.qty); x.revenue = r2(x.revenue + sign * rev);
+      if (it.cost != null) { x.costRevenue = r2(x.costRevenue + sign * rev); x.cost = r2(x.cost + sign * it.qty * it.cost); }
+      m.set(it.articleId, x);
+    };
+    for (const r of state.remitos) {
+      if (r.status !== 'vigente' || r.date < from || r.date > to) continue;
+      const items = (r.items || []);
+      const f = r.total ? (r.neto != null ? r.neto : r.total) / r.total : 1;
+      const itemsSum = items.reduce((t, it) => t + it.qty * it.price, 0);
+      const k = itemsSum ? r.total / itemsSum : 1;
+      for (const it of items) if (it.articleId && !it.labor) add(it, r2(it.qty * it.price * k * f), 1);
+    }
+    for (const mv of (state.movements || []).filter(x => x.type === 'credito' && x.date >= from && x.date <= to)) {
+      const rem = mv.remitoId && state.remitos.find(x => x.id === mv.remitoId);
+      const f = rem && rem.total ? (rem.neto != null ? rem.neto : rem.total) / rem.total : 1;
+      for (const it of mv.returnItems || []) if (it.articleId) add(it, r2(it.qty * it.price * f), -1);
+    }
+    const list = [...m.values()].filter(x => x.qty > 0).map(x => ({ ...x, gain: x.costRevenue ? r2(x.costRevenue - x.cost) : null, margin: x.costRevenue ? Math.round((x.costRevenue - x.cost) / x.costRevenue * 1000) / 10 : null }));
+    const byName = (a, b) => a.name.localeCompare(b.name, 'es');
+    return {
+      byUnits: list.slice().sort((a, b) => b.qty - a.qty || b.revenue - a.revenue || byName(a, b)).slice(0, limit),
+      byRevenue: list.slice().sort((a, b) => b.revenue - a.revenue || b.qty - a.qty || byName(a, b)).slice(0, limit),
+      byGain: list.filter(x => x.gain != null).sort((a, b) => b.gain - a.gain || byName(a, b)).slice(0, limit),
+      noCost: list.filter(x => x.gain == null).length,
+    };
+  }
+
   // Artículos con stock que no se vendieron en el período (mercadería quieta).
   function stillArticles(state, from, to, stockMap) {
     const sold = new Set();
@@ -159,5 +195,5 @@
       .map(a => ({ article: a, qty: stockMap.get(a.id), value: r2((stockMap.get(a.id) || 0) * (a.cost || 0)) })).sort((x, y) => y.value - x.value);
   }
 
-  return { previousRange, sales, clientRanking, unusualPurchases, setAlertLimit, grossProfit, stillArticles };
+  return { previousRange, sales, clientRanking, unusualPurchases, setAlertLimit, grossProfit, stillArticles, topArticles };
 });

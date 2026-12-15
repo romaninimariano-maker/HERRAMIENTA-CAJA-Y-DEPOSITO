@@ -58,6 +58,7 @@
     if (a.barcode && arts(state).some(x => x.id !== id && x.barcode && codeKey(x.barcode) === codeKey(a.barcode))) return 'Ese código de barras ya es de otro artículo.';
     if (a.cost != null && a.cost < 0) return 'El costo no puede ser negativo.';
     if (a.price != null && a.price < 0) return 'El precio no puede ser negativo.';
+    if (a.minStock != null && a.maxStock != null && a.maxStock < a.minStock) return 'El máximo no puede ser menor que el mínimo.';
     if (a.rubroId && !rubros(state).some(r => r.id === a.rubroId)) return 'Ese rubro no existe.';
     if (a.supplierId && !(state.suppliers || []).some(p => p.id === a.supplierId)) return 'Ese proveedor no existe.';
     return null;
@@ -69,7 +70,7 @@
       size: C.cleanName(data.size || ''), color: C.cleanName(data.color || ''),
       type: TYPES[data.type] ? data.type : 'producto', rubroId: data.rubroId || null, supplierId: data.supplierId || null,
       cost: num(data.cost), priceMode: data.priceMode === 'precio' ? 'precio' : 'recargo', markup: data.markup === '' || data.markup == null ? null : qtyOf(data.markup),
-      price: num(data.price), consumable: !!data.consumable, minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
+      price: num(data.price), consumable: !!data.consumable, minStock: data.minStock === '' || data.minStock == null ? null : qtyOf(data.minStock), maxStock: data.maxStock === '' || data.maxStock == null ? null : qtyOf(data.maxStock), unit: C.cleanName(data.unit || '') || 'unidad', active: data.active !== false,
     };
     if (a.priceMode === 'recargo' && a.markup != null && a.cost != null) a.price = priceFromMarkup(a.cost, a.markup);
     return a;
@@ -196,6 +197,51 @@
     return { ok: true, adjusted: rows.length, state: { ...s, stockCounts: [...(state.stockCounts || []), { id: C.uid('cnt'), date, reason: C.cleanName(reason), rows }] } };
   }
 
+  /* ---------- Mínimo y máximo ---------- */
+  // Estado a simple vista: sin stock, bajo el mínimo, bien o sobre el máximo.
+  function stockStatus(a, q) {
+    if (q <= 0) return 'sin';
+    if (a.minStock != null && q <= a.minStock) return 'bajo';
+    if (a.maxStock != null && q > a.maxStock) return 'sobre';
+    return 'ok';
+  }
+  // Pone el mismo mínimo y máximo a todos los artículos de un rubro (o a todos). Lo vacío no se toca.
+  function setLimitsBulk(state, { rubroId = null, min = '', max = '' } = {}) {
+    const has = v => !(v === '' || v == null);
+    if (!has(min) && !has(max)) return { ok: false, error: 'Poné el mínimo, el máximo o los dos.' };
+    const mn = has(min) ? qtyOf(min) : null, mx = has(max) ? qtyOf(max) : null;
+    if ((has(min) && (mn == null || mn < 0)) || (has(max) && (mx == null || mx < 0))) return { ok: false, error: 'Poné números de 0 para arriba.' };
+    if (mn != null && mx != null && mx < mn) return { ok: false, error: 'El máximo no puede ser menor que el mínimo.' };
+    let n = 0;
+    const articles = arts(state).map(a => {
+      if (!a.active || (rubroId && a.rubroId !== rubroId)) return a;
+      const b = { ...a };
+      if (mn != null) b.minStock = mn;
+      if (mx != null) b.maxStock = mx;
+      if (b.minStock != null && b.maxStock != null && b.maxStock < b.minStock) { if (mn != null) b.maxStock = null; else b.minStock = null; }
+      n++; return b;
+    });
+    if (!n) return { ok: false, error: 'No hay artículos en ese rubro.' };
+    return { ok: true, count: n, state: { ...state, articles } };
+  }
+  // Qué reponer: artículos en o bajo el mínimo, y cuánto pedir para llegar al máximo. Agrupado por proveedor.
+  function reposicion(state, { rubroId = null } = {}) {
+    const st = stockMap(state);
+    const sup = new Map((state.suppliers || []).map(p => [p.id, p.name]));
+    const rows = [];
+    for (const a of arts(state)) {
+      if (!a.active || a.type !== 'producto' || a.minStock == null || (rubroId && a.rubroId !== rubroId)) continue;
+      const q = st.get(a.id) || 0;
+      if (q > a.minStock) continue;
+      const pedir = a.maxStock != null ? r2(a.maxStock - q) : null;
+      rows.push({ article: a, qty: q, min: a.minStock, max: a.maxStock, pedir, costo: pedir != null && a.cost != null ? r2(pedir * a.cost) : null, supplier: a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor' });
+    }
+    rows.sort((x, y) => x.supplier.localeCompare(y.supplier, 'es') || x.article.name.localeCompare(y.article.name, 'es'));
+    const groups = [];
+    for (const r of rows) { let g = groups.find(x => x.supplier === r.supplier); if (!g) groups.push(g = { supplier: r.supplier, rows: [], costo: 0 }); g.rows.push(r); g.costo = r2(g.costo + (r.costo || 0)); }
+    return { rows, groups, costo: r2(rows.reduce((t, r) => t + (r.costo || 0), 0)) };
+  }
+
   /* ---------- Resúmenes ---------- */
   function summary(state, { type = null, rubroId = null, supplierId = null } = {}) {
     const st = stockMap(state);
@@ -220,7 +266,9 @@
     supplier: { label: 'Proveedor', exact: ['proveedor', 'marca'], contains: ['proveedor', 'marca'] },
     size: { label: 'Talle', exact: ['talle', 'talla', 'medida'], contains: ['talle', 'talla'] },
     color: { label: 'Color', exact: ['color', 'colores'], contains: ['color'] },
-    qty: { label: 'Cantidad en stock', exact: ['stock', 'cantidad', 'existencia', 'cant', 'unidades'], contains: ['stock', 'existencia', 'cantidad'] },
+    minStock: { label: 'Stock mínimo', exact: ['minimo', 'stock minimo', 'min', 'cant minima', 'cantidad minima'], contains: ['minimo', 'minima'] },
+    maxStock: { label: 'Stock máximo', exact: ['maximo', 'stock maximo', 'max', 'cant maxima', 'cantidad maxima'], contains: ['maximo', 'maxima'] },
+    qty: { label: 'Cantidad en stock', exact: ['stock', 'cantidad', 'existencia', 'cant', 'unidades'], contains: ['stock', 'existencia', 'cantidad'], exclude: ['minim', 'maxim'] },
     cost: { label: 'Precio de costo', exact: ['costo', 'precio costo', 'precio de costo', 'p costo'], contains: ['costo'] },
     price: { label: 'Precio de venta', exact: ['precio', 'venta', 'precio venta', 'precio de venta', 'pvp', 'p venta', 'lista'], contains: ['venta', 'pvp', 'precio'] },
   };
@@ -239,7 +287,7 @@
       if (seen.has(key)) { ignored.push({ row: r.rowNumber, reason: 'Repetido en la planilla' }); continue; }
       seen.add(key);
       const n = f => { const v = raw(f); if (v == null || v === '') return null; const x = T.cellNumber(v); return x == null ? null : x; };
-      items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), size: C.cleanName(txt('size')), color: C.cleanName(txt('color')), qty: n('qty'), cost: n('cost'), price: n('price') });
+      items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), size: C.cleanName(txt('size')), color: C.cleanName(txt('color')), qty: n('qty'), cost: n('cost'), price: n('price'), minStock: n('minStock'), maxStock: n('maxStock') });
     }
     let added = 0, updated = 0;
     for (const it of items) (it.code && arts(state).some(a => a.code === it.code)) || (it.barcode && arts(state).some(a => a.barcode === it.barcode)) ? updated++ : added++;
@@ -264,9 +312,11 @@
         if (it.barcode && !cur.barcode) patch.barcode = it.barcode;
         if (it.size && !cur.size) patch.size = it.size;
         if (it.color && !cur.color) patch.color = it.color;
+        if (it.minStock != null) patch.minStock = it.minStock;
+        if (it.maxStock != null) patch.maxStock = it.maxStock;
         const r = updateArticle(s, cur.id, patch); if (r.ok) s = r.state;
       } else {
-        const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, size: it.size, color: it.color, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, date }, date);
+        const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, size: it.size, color: it.color, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, minStock: it.minStock, maxStock: it.maxStock, date }, date);
         if (r.ok) s = r.state;
       }
     }
@@ -278,6 +328,6 @@
     priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search, resetStock,
     applyRemito, revertRemito, returnArticles, lineFromArticle,
     addMove, stockOf, stockMap, articleMoves, countDiff, applyCount, summary,
-    IMPORT_FIELDS, detectColumns, planImport, applyImport,
+    IMPORT_FIELDS, detectColumns, planImport, applyImport, stockStatus, setLimitsBulk, reposicion,
   };
 });
