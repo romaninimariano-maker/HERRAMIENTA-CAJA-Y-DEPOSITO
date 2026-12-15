@@ -1918,7 +1918,7 @@
             h('p', null, 'Importalos desde el Excel de tu sistema, o generá el primero con tu logo y numeración automática.'))
         : h('div', { class: 'card', style: 'padding:14px' },
             h('div', { class: 'row', style: 'gap:8px' },
-              h('input', { id: 'rem-q', type: 'search', placeholder: 'Buscar por número o cliente', value: remFilter.q, style: 'flex:1 1 220px;width:auto', 'aria-label': 'Buscar remitos',
+              h('input', { id: 'rem-q', type: 'search', placeholder: 'Buscar por número, cliente o código', value: remFilter.q, style: 'flex:1 1 220px;width:auto', 'aria-label': 'Buscar remitos',
                 oninput: e => { remFilter = { ...remFilter, q: e.target.value }; render(); } }),
               ['todos', 'vigente', 'anulado'].map(st => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(remFilter.status === st), onclick: () => { remFilter = { ...remFilter, status: st }; render(); } }, st === 'todos' ? 'Todos' : st === 'vigente' ? 'Vigentes' : 'Anulados'))),
             h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'small muted' }, 'Origen:'),
@@ -1989,7 +1989,7 @@
     const addArt = a => { const ex = d.lines.find(x => x.articleId === a.id); if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { d.lines = d.lines.filter(x => x.articleId || C.cleanName(x.desc) || x.qty || x.price); const ln = S.lineFromArticle(a, 1); d.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', '') }); } render(); focusLater('rem-scan'); };
     const lineRow = (l, i) => h('tr', null,
       l.articleId ? h('td', null, h('strong', null, l.desc), (() => { const a = articleById(l.articleId); const q = a ? S.stockOf(state, a.id) : 0; const want = Number(String(l.qty).replace(',', '.')) || 0;
-        return h('div', { class: 'small ' + (want > q ? 'neg' : 'muted') }, (a ? a.code + ' · ' : '') + 'Stock: ' + qtyTxt(q) + (want > q ? ' (no alcanza: queda en negativo)' : '')); })()) :
+        return h('div', { class: 'small ' + (want > q ? 'neg' : 'muted') }, (lineCode(l) ? 'Código ' + lineCode(l) + ' · ' : '') + 'Stock: ' + qtyTxt(q) + (want > q ? ' (no alcanza: queda en negativo)' : '')); })()) :
       h('td', null, h('input', { id: 'ln-desc-' + i, type: 'text', value: l.desc, placeholder: 'Descripción', 'aria-label': 'Descripción línea ' + (i + 1), oninput: e => { l.desc = e.target.value; } })),
       h('td', { style: 'width:90px' }, h('input', { id: 'ln-qty-' + i, type: 'text', inputmode: 'numeric', value: l.qty, placeholder: 'Cant.', class: 'money', 'aria-label': 'Cantidad línea ' + (i + 1), onchange: e => { l.qty = e.target.value; render(); } })),
       h('td', { style: 'width:140px' }, h('input', { id: 'ln-price-' + i, type: 'text', inputmode: 'decimal', value: l.price, placeholder: 'Precio', class: 'money', 'aria-label': 'Precio línea ' + (i + 1), onchange: e => { l.price = e.target.value; render(); } })),
@@ -2109,8 +2109,8 @@
             r.notes ? [h('dt', null, 'Nota'), h('dd', null, r.notes)] : null,
             r.annulment ? [h('dt', null, 'Anulación'), h('dd', null, fmtDate(r.annulment.date) + ' · ' + r.annulment.reason)] : null),
           r.items && r.items.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-            h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, 'Subtotal'))),
-            h('tbody', null, r.items.map(l => h('tr', null, h('td', null, l.desc), h('td', { class: 'r num' }, String(l.qty)), h('td', { class: 'r' }, money(l.price)), h('td', { class: 'r' }, money(l.qty * l.price))))))) : null,
+            h('thead', null, h('tr', null, r.items.some(lineCode) ? h('th', null, 'Código') : null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, 'Subtotal'))),
+            h('tbody', null, r.items.map(l => h('tr', null, r.items.some(lineCode) ? h('td', { class: 'num small' }, lineCode(l) || '—') : null, h('td', null, l.desc), h('td', { class: 'r num' }, String(l.qty)), h('td', { class: 'r' }, money(l.price)), h('td', { class: 'r' }, money(l.qty * l.price))))))) : null,
           r.history && r.history.length ? h('div', { class: 'stack small muted' }, h('strong', null, 'Historial'), r.history.map(x => h('span', null, fmtDate(x.date) + ' · ' + x.what + (x.from ? ' · de ' + C.formatMoney(x.from.total) + (x.from.desc ? ' (' + x.from.desc + ')' : x.from.units != null ? ' (' + x.from.units + ' u.)' : '') + ' a ' + C.formatMoney(x.to.total) + (x.to.desc ? ' (' + x.to.desc + ')' : x.to.units != null ? ' (' + x.to.units + ' u.)' : '') : '')))) : null,
           h('div', { class: 'row' },
             downloads ? h('button', { type: 'button', class: 'primary', id: 'rem-png', onclick: () => downloadRemito(r) }, 'Descargar imagen') : h('span', { class: 'muted small' }, 'La descarga funciona al abrir Cadelo en claude.ai.'),
@@ -2133,6 +2133,9 @@
   function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
 
   // Dibuja el remito como imagen, en colores fijos (no dependen del tema).
+  // Código que se muestra en un renglón: el guardado o, si no, el del artículo (el de la pistola primero).
+  function lineCode(l) { if (!l) return ''; if (l.code) return l.code; const a = l.articleId ? articleById(l.articleId) : null; return a ? a.barcode || a.code || '' : ''; }
+
   async function remitoCanvas(r) {
     const b = state.business; const cli = clientById(r.clientId);
     const W = 1080, pad = 64;
@@ -2163,9 +2166,12 @@
     y += 52;
     for (const l of lines) {
       y += 42; g.fillStyle = '#142624'; g.font = F('500', 26);
-      let desc = l.desc; while (g.measureText(desc).width > W - pad * 2 - 420 && desc.length > 4) desc = desc.slice(0, -2);
+      // Código del artículo (el de la pistola) adelante, en gris.
+      const lc = lineCode(l); let dx = pad + 18;
+      if (lc) { g.fillStyle = '#566a67'; g.font = M('500', 22); g.fillText(lc, dx, y); dx += g.measureText(lc).width + 18; g.fillStyle = '#142624'; g.font = F('500', 26); }
+      let desc = l.desc; while (g.measureText(desc).width > W - pad - 420 - dx && desc.length > 4) desc = desc.slice(0, -2);
       if (desc !== l.desc) desc += '…';
-      g.fillText(desc, pad + 18, y);
+      g.fillText(desc, dx, y);
       g.textAlign = 'right'; g.font = M('500', 26); g.fillText(l.qty == null ? '—' : String(l.qty), W - pad - 300, y);
       g.fillText(l.price == null ? '' : C.formatMoney(l.qty * l.price), W - pad - 18, y); g.textAlign = 'left';
       y += 14; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y, W - pad * 2, 1);

@@ -174,6 +174,8 @@
       if (!Number.isFinite(qty) || qty <= 0 || (!l.decimal && !Number.isInteger(qty))) return { ok: false, error: 'La cantidad de «' + desc + '» tiene que ser un número entero.' };
       if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
       const it = { desc, qty, price };
+      const code = C.cleanName(l.code || '');
+      if (code) it.code = code;
       // Renglón del stock: queda unido al artículo, con su costo de ese día (para la rentabilidad bruta).
       if (l.articleId) { it.articleId = l.articleId; it.cost = l.cost == null || l.cost === '' ? null : Number(l.cost); if (l.fromOrder) it.fromOrder = true; }
       // Mano de obra de una orden de trabajo: no lleva mercadería, su costo es cero.
@@ -237,7 +239,9 @@
       if (from && r.date < from) return false;
       if (to && r.date > to) return false;
       if (nq) {
-        const hay = C.normalizeText(r.number + ' ' + r.clientName);
+        // También por código de artículo (el de la pistola o el de Cadelo).
+        const codes = (r.items || []).map(it => { const a = it.articleId ? (state.articles || []).find(x => x.id === it.articleId) : null; return [it.code, a && a.barcode, a && a.code].filter(Boolean).join(' '); }).join(' ');
+        const hay = C.normalizeText(r.number + ' ' + r.clientName + ' ' + codes);
         if (!nq.split(' ').every(t => hay.includes(t))) return false;
       }
       return true;

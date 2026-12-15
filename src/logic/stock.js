@@ -174,7 +174,7 @@
     return s;
   }
   // Renglón de remito armado desde un artículo (precio de venta y costo del momento).
-  function lineFromArticle(a, qty = 1) { return { desc: a.name, qty, price: a.price == null ? '' : a.price, articleId: a.id, cost: a.cost, decimal: a.unit && a.unit !== 'unidad' }; }
+  function lineFromArticle(a, qty = 1) { return { desc: a.name, code: a.barcode || a.code || '', qty, price: a.price == null ? '' : a.price, articleId: a.id, cost: a.cost, decimal: a.unit && a.unit !== 'unidad' }; }
 
   /* ---------- Conteo de stock ---------- */
   // Se cuenta lo que hay; la diferencia se ajusta con un motivo.

@@ -160,3 +160,19 @@ test('remito con alias, origen y link de WhatsApp', () => {
   assert.equal(R.whatsappLink('+54 9 351 555 0000', 'x'), 'https://wa.me/5493515550000?text=x');
   assert.equal(R.whatsappLink('123', 'x'), null);
 });
+
+test('el renglón del remito guarda el código del artículo y se busca por código', () => {
+  const C2 = require('../src/logic/core.js');
+  const K2 = require('../src/logic/clients.js');
+  const R2 = require('../src/logic/remitos.js');
+  const S2 = require('../src/logic/stock.js');
+  let s = C2.emptyState('2026-12-15'); s.setupDone = true;
+  s = K2.addClient(s, { name: 'Prueba, Clara', codes: ['001'] }, { force: true }).state;
+  s = S2.addArticle(s, { name: 'Collar prueba', barcode: 'ALG24.1', price: '2500' }).state;
+  const ln = S2.lineFromArticle(s.articles[0], 2);
+  const r = R2.createRemito(s, { date: '2026-12-15', clientId: s.clients[0].id, lines: [ln] });
+  assert.ok(r.ok, r.error);
+  assert.strictEqual(r.remito.items[0].code, 'ALG24.1');
+  assert.strictEqual(R2.filterRemitos(r.state, { q: 'alg24.1' }).length, 1);
+  assert.strictEqual(R2.filterRemitos(r.state, { q: 'zzz' }).length, 0);
+});
