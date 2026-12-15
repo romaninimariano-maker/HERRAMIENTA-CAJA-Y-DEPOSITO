@@ -2481,7 +2481,8 @@
             row('Retiros de ganancias', s.retiros),
             s.devoluciones ? row('Devoluciones de dinero', s.devoluciones) : null,
             s.comisiones ? row('Comisiones de cobro', s.comisiones) : null))),
-          h('div', { class: 'stack' }, h('strong', null, 'Compras por proveedor'),
+          h('div', { class: 'stack' }, Object.keys(s.byRubro || {}).length ? [h('strong', null, 'Compras de mercadería por rubro'), h('table', { class: 'list', id: 'caja-by-rubro' }, h('tbody', null, Object.entries(s.byRubro).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v))))] : null,
+            h('strong', null, 'Compras por proveedor'),
             Object.keys(s.bySupplier).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(s.bySupplier).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(k, v)))) : h('p', { class: 'muted small' }, 'Sin compras en el período.'),
             C.has(state, 'deposito') ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientes', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
               h('tr', null, h('td', null, h('strong', null, 'Resultado')), h('td', { class: 'r' }, h('strong', { class: s.envios.resultado < 0 ? 'neg' : '' }, money(s.envios.resultado))))))] : null))),
@@ -2499,7 +2500,7 @@
     const wb = XL.utils.book_new();
     const add = (name, rows) => XL.utils.book_append_sheet(wb, XL.utils.json_to_sheet(rows.length ? rows : [{ Sin: 'datos' }]), name);
     const mv = (state.movements || []).filter(m => m.date >= f && m.date <= to).sort((a, b) => a.date.localeCompare(b.date));
-    add('Movimientos', mv.map(m => ({ Fecha: fmtDate(m.date), Tipo: X.TYPES[m.type] || m.type, Detalle: describe(m), Cuenta: m.type === 'transferencia' ? accName(m.fromAccountId) + ' → ' + accName(m.toAccountId) : m.accountId ? accName(m.accountId) : '', Importe: signedAmount(m) || m.amount, Comision: m.fee || 0, Acreditado: m.type === 'cobro' ? (m.settled ? 'Sí' : 'No, el ' + fmtDate(m.settleDate)) : '' })));
+    add('Movimientos', mv.map(m => ({ Fecha: fmtDate(m.date), Tipo: X.TYPES[m.type] || m.type, Detalle: describe(m), Rubro: m.type === 'egreso' && m.family === 'compra' ? (rubroLabel(m.rubroId) || 'Sin rubro') : '', Cuenta: m.type === 'transferencia' ? accName(m.fromAccountId) + ' → ' + accName(m.toAccountId) : m.accountId ? accName(m.accountId) : '', Importe: signedAmount(m) || m.amount, Comision: m.fee || 0, Acreditado: m.type === 'cobro' ? (m.settled ? 'Sí' : 'No, el ' + fmtDate(m.settleDate)) : '' })));
     const rems = state.remitos.filter(r => r.date >= f && r.date <= to).sort((a, b) => a.date.localeCompare(b.date));
     add('Remitos', rems.map(r => { const b = X.remitoBalance(state, r); return { Fecha: fmtDate(r.date), Numero: r.number, Cliente: clientNameOf(r), Unidades: r.units, Total: r.total, Neto: r.neto, IVA: r.iva, Pagado: b.paid, Falta: b.due, Estado: r.status === 'anulado' ? 'Anulado' : 'Vigente' }; }));
     const d = X.debtors(state, today());
@@ -2508,6 +2509,7 @@
     add('Resumen', [
       { Concepto: 'Período', Valor: fmtDate(f) + ' al ' + fmtDate(to) }, { Concepto: 'Ventas (remitos vigentes)', Valor: s2.ventas }, { Concepto: 'Cobrado', Valor: s2.cobrado },
       ...Object.entries(X.FAMILIES).map(([k, v]) => ({ Concepto: v.label, Valor: s2.byFamily[k] })),
+      ...Object.entries(s2.byRubro || {}).map(([k, v]) => ({ Concepto: 'Compra de mercadería · ' + k, Valor: v })),
       { Concepto: 'Retiros de socios', Valor: s2.retiros }, { Concepto: 'Aportes de socios', Valor: s2.aportes }, { Concepto: 'Comisiones', Valor: s2.comisiones }, { Concepto: 'Neto de caja', Valor: s2.neto },
       ...X.balances(state).list.map(x => ({ Concepto: 'Saldo hoy: ' + x.account.name, Valor: x.balance }))]);
     add('Clientes', state.clients.map(c => ({ Nombre: c.name, Codigos: c.codes.join(' / '), Telefono: c.phone, Email: c.email, Direccion: c.address, Zona: c.locality })));
@@ -2681,11 +2683,11 @@
       let r;
       if (f.kind === 'proveedor') r = PV.registerPayment(state, { date: f.date, supplierId: f.supplierId, accountId: f.accountId, amount: f.amount, notes: f.notes });
       else if (f.kind === 'compra' && f.supplierId && supplierById(f.supplierId) && C.normalizeText(supplierById(f.supplierId).name) === C.normalizeText(f.detail)) {
-        r = X.registerEgreso(state, { date: f.date, family: 'compra', detail: f.detail, accountId: f.accountId, amount: f.amount, notes: f.notes });
+        r = X.registerEgreso(state, { date: f.date, family: 'compra', detail: f.detail, accountId: f.accountId, amount: f.amount, notes: f.notes, rubroId: f.rubroId, requireRubro: true });
         if (r.ok) { const mv = { ...r.movement, supplierId: f.supplierId, onAccount: false }; r = { ...r, state: { ...r.state, movements: r.state.movements.map(m => m.id === mv.id ? mv : m) } }; }
       }
       else if (f.kind === 'pago' && f.family === 'sueldos' && f.payeeId) r = W.registerPayment(state, { date: f.date, payeeId: f.payeeId, kind: f.salaryKind, month: f.salaryMonth, accountId: f.accountId, amount: f.amount, notes: f.notes });
-      else if (f.kind === 'compra' || f.kind === 'pago') { const socT = f.family === 'impuestos' && f.taxSocio && state.partners.length > 1 ? state.partners.find(x => x.id === f.taxSocio) : null; r = X.registerEgreso(state, { date: f.date, family: f.kind === 'compra' ? 'compra' : f.family, detail: socT ? f.detail + ' · ' + socT.name : f.detail, accountId: f.accountId, amount: f.amount, personId: f.personId, notes: f.notes }); }
+      else if (f.kind === 'compra' || f.kind === 'pago') { const socT = f.family === 'impuestos' && f.taxSocio && state.partners.length > 1 ? state.partners.find(x => x.id === f.taxSocio) : null; r = X.registerEgreso(state, { date: f.date, family: f.kind === 'compra' ? 'compra' : f.family, detail: socT ? f.detail + ' · ' + socT.name : f.detail, accountId: f.accountId, amount: f.amount, personId: f.personId, notes: f.notes, rubroId: f.kind === 'compra' ? f.rubroId : null, requireRubro: f.kind === 'compra' }); }
       else if (f.kind === 'retiro' || f.kind === 'aporte') r = X.registerPartner(state, { type: f.kind, date: f.date, partnerId: f.partnerId, accountId: f.accountId, amount: f.amount, notes: f.notes });
       else r = X.registerTransfer(state, { date: f.date, fromAccountId: f.accountId, toAccountId: f.toAccountId, amount: f.amount, notes: f.notes });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
@@ -2707,6 +2709,13 @@
       f.kind === 'compra' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Proveedor o marca'),
         pick(state.suppliers, f.supplierId, x => { f.detail = x.name; f.supplierId = x.id; render(); }, 'Todavía no cargaste proveedores. Escribilo abajo.'),
         h('input', { id: 'mov-detail', type: 'text', value: f.detail, placeholder: 'Proveedor', 'aria-label': 'Proveedor', oninput: e => { f.detail = e.target.value; } })) : null,
+      f.kind === 'compra' ? (() => { const rs = state.rubros || [];
+        const addNew = () => { const r = S.addRubro(state, f.newRubro); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } f.rubroId = r.rubro.id; f.newRubro = ''; flash = null; if (r.existed) render(); else set(r.state); };
+        return h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿De qué rubro?'),
+          rs.length ? h('div', { class: 'chips' }, rs.map(x => h('button', { type: 'button', id: 'mov-rub-' + x.id, class: 'chip toggle', 'aria-pressed': String(f.rubroId === x.id), onclick: () => { f.rubroId = x.id; render(); } }, x.name))) : h('p', { class: 'muted small' }, 'Todavía no hay rubros. Escribí uno abajo.'),
+          h('div', { class: 'row' }, h('input', { id: 'mov-rub-new', type: 'text', value: f.newRubro || '', placeholder: 'Rubro nuevo', 'aria-label': 'Rubro nuevo', style: 'flex:1;min-width:0', oninput: e => { f.newRubro = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } } }),
+            h('button', { type: 'button', id: 'mov-rub-add', onclick: addNew }, 'Agregar')),
+          h('p', { class: 'small muted' }, 'Son los mismos rubros de Stock.')); })() : null,
       f.kind === 'pago' ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Tipo de gasto'),
         h('div', { class: 'chips' }, Object.entries(X.FAMILIES).filter(([k]) => k !== 'compra').map(([k, v]) => h('button', { type: 'button', id: 'fam-' + k, class: 'chip toggle', 'aria-pressed': String(f.family === k), onclick: () => { f.family = k; render(); } }, v.label))),
         f.family === 'fijos' && (state.fixedCosts || []).length ? (() => { const st = X.fixedCostsStatus(state, (f.date || today()).slice(0, 7)); const falta = st.filter(x => x.pending);
@@ -2755,11 +2764,12 @@
   }
 
   /* ----- Movimientos ----- */
+  function rubroLabel(id) { const r = (state.rubros || []).find(x => x.id === id); return r ? r.name : ''; }
   function describe(mv) {
     const cl = mv.clientId ? clientById(mv.clientId) : null;
     switch (mv.type) {
       case 'cobro': return 'Cobro · ' + (cl ? cl.name : '') + (mv.shipping ? ' (incluye envío ' + C.formatMoney(mv.shipping) + ')' : '') + (mv.toCredit ? ' · ' + C.formatMoney(mv.toCredit) + ' a favor' : '') + (!mv.settled ? ' · se acredita el ' + fmtDate(mv.settleDate) : '');
-      case 'egreso': return X.FAMILIES[mv.family].label + ' · ' + mv.detail;
+      case 'egreso': return X.FAMILIES[mv.family].label + (mv.rubroId && rubroLabel(mv.rubroId) ? ' · ' + rubroLabel(mv.rubroId) : '') + ' · ' + mv.detail;
       case 'retiro': case 'aporte': { const p = (state.partners || []).find(x => x.id === mv.partnerId); return X.TYPES[mv.type] + ' · ' + (p ? p.name : (mv.notes || '')); }
       case 'transferencia': return 'De ' + accName(mv.fromAccountId) + ' a ' + accName(mv.toAccountId);
       case 'credito': return 'Saldo a favor · ' + (cl ? cl.name : '') + ' · ' + (mv.notes || '');

@@ -243,15 +243,19 @@
     return { ok: true, movement: r1.movement, applied: r2(applied), state: s };
   }
 
-  function registerEgreso(state, { date, family, detail, accountId, amount, personId, notes }) {
+  function registerEgreso(state, { date, family, detail, accountId, amount, personId, notes, rubroId, requireRubro }) {
     if (!FAMILIES[family]) return { ok: false, error: 'Elegí qué tipo de gasto es.' };
     if (!acc(state, accountId)) return { ok: false, error: 'Elegí de qué cuenta salió la plata.' };
     const a = money(amount);
     if (a == null || a <= 0) return { ok: false, error: 'Poné el importe.' };
     const d = C.cleanName(detail);
     if (!d) return { ok: false, error: family === 'compra' ? 'Elegí o escribí el proveedor.' : 'Escribí el detalle (por ejemplo: alquiler, taxi, correo).' };
+    const rub = rubroId ? (state.rubros || []).find(r => r.id === rubroId) : null;
+    if (family === 'compra' && requireRubro && !rub) return { ok: false, error: 'Elegí el rubro.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
-    return addMovement(state, { type: 'egreso', date, family, detail: d, accountId, amount: a, personId: personId || null, notes: C.cleanName(notes) });
+    const mv = { type: 'egreso', date, family, detail: d, accountId, amount: a, personId: personId || null, notes: C.cleanName(notes) };
+    if (family === 'compra' && rub) mv.rubroId = rub.id;
+    return addMovement(state, mv);
   }
 
   function registerPartner(state, { type, date, partnerId, accountId, amount, notes }) {
@@ -313,7 +317,8 @@
     const ventas = r2(ventasR.reduce((s, r) => s + r.total, 0));
     let cobrado = 0, envioCobrado = 0, comisiones = 0, aportes = 0, retiros = 0, egresos = 0, ajustes = 0, devoluciones = 0;
     const byFamily = Object.fromEntries(Object.keys(FAMILIES).map(k => [k, 0]));
-    const bySupplier = {};
+    const bySupplier = {}, byRubro = {};
+    const rubName = id => { const r = id && (state.rubros || []).find(x => x.id === id); return r ? r.name : 'Sin rubro'; };
     for (const mv of movs(state)) {
       if (!inRange(mv.date, from, to)) continue;
       if (mv.type === 'cobro') { cobrado += mv.amount; envioCobrado += mv.shipping || 0; comisiones += mv.fee || 0; }
@@ -323,13 +328,13 @@
       if (mv.type === 'ajuste') ajustes += mv.amount;
       if (mv.type === 'egreso') {
         egresos += mv.amount; byFamily[mv.family] = r2(byFamily[mv.family] + mv.amount);
-        if (mv.family === 'compra') bySupplier[mv.detail] = r2((bySupplier[mv.detail] || 0) + mv.amount);
+        if (mv.family === 'compra') { bySupplier[mv.detail] = r2((bySupplier[mv.detail] || 0) + mv.amount); const rn = rubName(mv.rubroId); byRubro[rn] = r2((byRubro[rn] || 0) + mv.amount); }
       }
     }
     const envioPagado = byFamily.envios;
     return {
       ventas, cantidadRemitos: ventasR.length, cobrado: r2(cobrado), porcentajeCobrado: ventas ? Math.round(cobrado / ventas * 100) : null,
-      egresos: r2(egresos), byFamily, bySupplier, retiros: r2(retiros), aportes: r2(aportes), ajustes: r2(ajustes), comisiones: r2(comisiones), devoluciones: r2(devoluciones),
+      egresos: r2(egresos), byFamily, bySupplier, byRubro, retiros: r2(retiros), aportes: r2(aportes), ajustes: r2(ajustes), comisiones: r2(comisiones), devoluciones: r2(devoluciones),
       neto: r2(cobrado - comisiones + aportes - egresos - retiros - devoluciones + ajustes),
       envios: { cobrado: r2(envioCobrado), pagado: r2(envioPagado), resultado: r2(envioCobrado - envioPagado) },
     };
