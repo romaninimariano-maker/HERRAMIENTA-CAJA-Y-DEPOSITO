@@ -197,11 +197,11 @@
   }
 
   /* ---------- Resúmenes ---------- */
-  function summary(state, { type = null } = {}) {
+  function summary(state, { type = null, rubroId = null, supplierId = null } = {}) {
     const st = stockMap(state);
     let units = 0, atCost = 0, atPrice = 0, low = [], negative = [], noCost = 0;
     for (const a of arts(state)) {
-      if (!a.active || (type && a.type !== type)) continue;
+      if (!a.active || (type && a.type !== type) || (rubroId && a.rubroId !== rubroId) || (supplierId && a.supplierId !== supplierId)) continue;
       const q = st.get(a.id) || 0;
       if (q > 0) { units += q; atCost += q * (a.cost || 0); atPrice += q * (a.price || 0); }
       if (q > 0 && a.cost == null) noCost++;

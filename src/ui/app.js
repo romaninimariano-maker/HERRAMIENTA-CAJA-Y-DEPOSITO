@@ -913,10 +913,13 @@
     const inRubro = stockUI.rubro ? byType.filter(a => a.rubroId === stockUI.rubro) : byType;
     const provIds = [...new Set(inRubro.map(a => a.supplierId).filter(Boolean))];
     const list = (stockUI.prov ? inRubro.filter(a => a.supplierId === stockUI.prov) : inRubro).slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const sf = stockUI.type || stockUI.rubro || stockUI.prov ? S.summary(state, { type: stockUI.type, rubroId: stockUI.rubro, supplierId: stockUI.prov }) : sm;
+    const filt = [stockUI.type ? 'Tipo: ' + S.TYPES[stockUI.type] : '', stockUI.rubro ? 'Rubro: ' + rubroName(stockUI.rubro) : '', stockUI.prov ? 'Proveedor: ' + ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean);
     const chip = (id, label, on, fn) => h('button', { type: 'button', id, class: 'chip toggle', 'aria-pressed': String(on), onclick: fn }, label);
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('section', { class: 'card' },
-        h('div', { class: 'stats' }, stat('Unidades en stock', qtyTxt(sm.units)), statMoney('Valor a costo' + ivaNote(), sm.atCost), statMoney('Valor a precio de venta', sm.atPrice), statMoney('Ganancia bruta si se vende todo', sm.potentialGain)),
+        filt.length ? h('div', { class: 'row', id: 'stock-filtro' }, h('span', { class: 'pill' }, filt.join(' · ')), h('span', { class: 'small muted' }, 'Los números son solo de esto. Tocá «Todos» para ver el total.')) : null,
+        h('div', { class: 'stats', id: 'stock-stats' }, stat('Unidades en stock', qtyTxt(sf.units)), statMoney('Valor a costo' + ivaNote(), sf.atCost), statMoney('Valor a precio de venta', sf.atPrice), statMoney('Ganancia bruta si se vende todo', sf.potentialGain)),
         sm.low.length ? h('div', { class: 'msg warn' }, h('strong', null, 'Stock bajo: '), sm.low.slice(0, 6).map(x => x.article.name + ' (' + qtyTxt(x.qty) + ')').join(', ') + (sm.low.length > 6 ? '…' : '') + '.') : null,
         sm.negative.length ? h('div', { class: 'msg error' }, h('strong', null, 'Stock en negativo: '), sm.negative.slice(0, 6).map(x => x.article.name + ' (' + qtyTxt(x.qty) + ')').join(', ') + '. Revisá con un conteo.') : null),
       h('div', { class: 'card' },

@@ -123,3 +123,17 @@ test('empezar el stock de cero borra artículos, rubros, movimientos y compras, 
   assert.deepStrictEqual(r.state.movements.map(m => m.id), ['m2']);
   assert.deepStrictEqual(r.removed, { articles: 1, rubros: 1, purchases: 1 });
 });
+
+test('resumen de stock filtrado por rubro y proveedor', () => {
+  let s = base();
+  const ro = S.addRubro(s, 'Ropa'); s = ro.state;
+  const ac = S.addRubro(s, 'Accesorios'); s = ac.state;
+  const pv = PV.addSupplier(s, { name: 'Proveedor Uno' }); s = pv.state;
+  s = S.addArticle(s, { name: 'Pantalón', rubroId: ro.rubro.id, supplierId: pv.supplier.id, cost: '100', price: '200', initialQty: 3 }, '2026-12-01').state;
+  s = S.addArticle(s, { name: 'Remera', rubroId: ro.rubro.id, cost: '50', price: '100', initialQty: 2 }, '2026-12-01').state;
+  s = S.addArticle(s, { name: 'Aros', rubroId: ac.rubro.id, cost: '10', price: '30', initialQty: 5 }, '2026-12-01').state;
+  const all = S.summary(s), r = S.summary(s, { rubroId: ro.rubro.id }), rp = S.summary(s, { rubroId: ro.rubro.id, supplierId: pv.supplier.id });
+  assert.deepStrictEqual([all.units, all.atCost, all.atPrice], [10, 450, 950]);
+  assert.deepStrictEqual([r.units, r.atCost, r.atPrice, r.potentialGain], [5, 400, 800, 400]);
+  assert.deepStrictEqual([rp.units, rp.atCost, rp.atPrice], [3, 300, 600]);
+});
