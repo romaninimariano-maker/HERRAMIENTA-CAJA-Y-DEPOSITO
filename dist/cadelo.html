@@ -6589,12 +6589,25 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
   function clientPurchases(c) {
     const list = R.clientRemitos(state, c.id);
     const t = R.totals(list);
+    const pm = X.paidByRemito(state);
+    const bal = r => X.remitoBalance(state, r, pm);
+    // Estado de la plata de cada remito: pagado, debe todo, falta una parte o anulado.
+    const payPill = r => { if (r.status === 'anulado') return h('span', { class: 'pill' }, 'Anulado');
+      const b = bal(r); if (b.due <= 0) return h('span', { class: 'pill pill-ok' }, 'Pagado');
+      return b.paid > 0 ? h('span', { class: 'pill pill-warn' }, 'Falta ' + C.formatMoney(b.due)) : h('span', { class: 'pill pill-bad' }, 'Debe ' + C.formatMoney(b.due)); };
+    const f = clientUI.remF || 'todos';
+    const shown = list.filter(r => f === 'todos' || (r.status === 'vigente' && (f === 'deuda' ? bal(r).due > 0 : bal(r).due <= 0)));
+    const lim = clientUI.remAll ? shown.length : 30;
+    const chipF = (k, l) => h('button', { type: 'button', class: 'chip toggle', id: 'cli-rem-' + k, 'aria-pressed': String(f === k), onclick: () => { clientUI = { ...clientUI, remF: k, remAll: false }; render(); } }, l);
     return h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, 'Compras'), list.length ? h('span', { class: 'small muted' }, plural(t.vigentes, 'remito', 'remitos') + ' · ' + plural(t.units, 'unidad', 'unidades') + ' · ', money(t.total)) : null),
-      list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-        h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Estado'))),
-        h('tbody', null, list.slice(0, 30).map(r => h('tr', { tabindex: '0', onclick: () => { remitoUI = { mode: 'detalle', id: r.id }; location.hash = '#remitos'; render(); } },
-          h('td', { class: 'num small' }, fmtDate(r.date)), h('td', { class: 'num small' }, r.number), h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, statusPill(r))))))) : h('p', { class: 'muted small' }, 'Todavía no tiene remitos.'),
-      null);
+      list.length ? h('div', { class: 'chips' }, chipF('todos', 'Todos'), chipF('deuda', 'Con deuda'), chipF('pagos', 'Pagados')) : null,
+      shown.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable', id: 'cli-remitos' },
+        h('thead', null, h('tr', null, h('th', null, 'Remito'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Estado'), h('th', { class: 'r' }, 'Pagado'), h('th', { class: 'r' }, 'Unid.'))),
+        h('tbody', null, shown.slice(0, lim).map(r => h('tr', { tabindex: '0', onclick: () => { remitoUI = { mode: 'detalle', id: r.id }; location.hash = '#remitos'; render(); } },
+          h('td', { class: 'num small', style: 'white-space:nowrap' }, fmtDate(r.date), h('div', { class: 'muted' }, r.number.replace(/^\D+\s*/, ''))), h('td', { class: 'r', style: 'white-space:nowrap' }, money(r.total)),
+          h('td', { style: 'white-space:nowrap' }, payPill(r)), h('td', { class: 'r', style: 'white-space:nowrap' }, r.status === 'anulado' ? '—' : money(bal(r).paid)), h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units))))))) 
+        : list.length ? h('p', { class: 'muted small' }, f === 'deuda' ? 'No debe ningún remito.' : 'Todavía no tiene remitos pagados.') : h('p', { class: 'muted small' }, 'Todavía no tiene remitos.'),
+      shown.length > lim ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'cli-rem-all', onclick: () => { clientUI = { ...clientUI, remAll: true }; render(); } }, 'Ver los ' + shown.length + ' remitos')) : null);
   }
 
   /* ---------- Caja ---------- */
