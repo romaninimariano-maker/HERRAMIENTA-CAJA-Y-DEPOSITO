@@ -5356,6 +5356,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
     const sf = stockUI.type || stockUI.rubro || stockUI.prov ? S.summary(state, { type: stockUI.type, rubroId: stockUI.rubro, supplierId: stockUI.prov }) : sm;
     const filt = [stockUI.type ? 'Tipo: ' + S.TYPES[stockUI.type] : '', stockUI.rubro ? 'Rubro: ' + rubroName(stockUI.rubro) : '', stockUI.prov ? 'Proveedor: ' + ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean);
     const chip = (id, label, on, fn) => h('button', { type: 'button', id, class: 'chip toggle', 'aria-pressed': String(on), onclick: fn }, label);
+    const showList = !!(stockUI.type || stockUI.rubro || stockUI.prov || stockUI.est || stockUI.showAll);
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('section', { class: 'card' },
         filt.length ? h('div', { class: 'row', id: 'stock-filtro' }, h('span', { class: 'pill' }, filt.join(' · ')), h('span', { class: 'small muted' }, 'Los números son solo de esto. Tocá «Todos» para ver el total.')) : null,
@@ -5377,7 +5378,8 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
         all.length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, 'Estado'),
           h('div', { class: 'chips' }, chip('est-all', 'Todos', !stockUI.est, () => { stockUI = { ...stockUI, est: null }; render(); }),
             [['bajo', 'Bajo el mínimo'], ['sin', 'Sin stock'], ['sobre', 'Sobre el máximo']].map(([k, l]) => chip('est-' + k, l + ' (' + estCount(k) + ')', stockUI.est === k, () => { stockUI = { ...stockUI, est: stockUI.est === k ? null : k }; render(); })))) : null,
-        !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste artículos'), h('p', null, 'Importalos desde el Excel de tu lista de precios o de tu sistema, o cargalos uno por uno con «Nuevo artículo». Con la pistola, escaneá un código que no esté cargado y Cadelo te ofrece crearlo.'))
+        all.length && !showList ? h('div', { class: 'row between', id: 'stock-hidden' }, h('span', { class: 'small muted' }, 'Buscá un artículo arriba o tocá un filtro para ver la lista.'), h('button', { type: 'button', id: 'stock-all', onclick: () => { stockUI = { ...stockUI, showAll: true }; render(); } }, 'Ver todos (' + all.length + ')'))
+        : !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste artículos'), h('p', null, 'Importalos desde el Excel de tu lista de precios o de tu sistema, o cargalos uno por uno con «Nuevo artículo». Con la pistola, escaneá un código que no esté cargado y Cadelo te ofrece crearlo.'))
           : [exportBar('stock', () => ({ file: 'stock', title: 'Stock', subtitle: [stockUI.rubro ? rubroName(stockUI.rubro) : '', stockUI.prov ? ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean).join(' · '),
               cols: [['Código', 'text'], ['Descripción', 'text'], ['Rubro', 'text'], ['Stock', 'num'], ['Mín.', 'num'], ['Máx.', 'num'], ['Estado', 'text'], ['Costo', 'money'], ['Venta', 'money'], ['Total a costo', 'money'], ['Total a venta', 'money'], ['Ganancia', 'pct']],
               rows: list.map(a => { const qp = Math.max(st.get(a.id) || 0, 0); return [a.barcode || a.code, a.name, rubroName(a.rubroId), st.get(a.id) || 0, a.minStock, a.maxStock, EST_LABEL[estOf(a)], a.cost, a.price, a.cost != null ? C.round2(qp * a.cost) : null, a.price != null ? C.round2(qp * a.price) : null, S.margin(a.cost, a.price).markup]; }),
@@ -5398,8 +5400,9 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
               return h('tfoot', null, h('tr', { id: 'stock-totals' }, h('td', null, ''), h('td', null, h('strong', null, 'Total (' + plural(list.length, 'artículo', 'artículos') + ')')), h('td', null, ''),
                 h('td', { class: 'r num' }, h('strong', null, qtyTxt(u))), h('td', null, ''), h('td', null, ''), h('td', null, ''), h('td', null, ''),
                 h('td', { class: 'r' }, h('strong', null, money(C.round2(tc)))), h('td', { class: 'r' }, h('strong', null, money(C.round2(tv)))), h('td', null, ''))); })()))],
-        list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
-        all.length ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null),
+        showList && list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
+        showList && stockUI.showAll ? h('button', { type: 'button', class: 'ghost', id: 'stock-hide', onclick: () => { stockUI = { ...stockUI, showAll: false }; render(); } }, 'Ocultar la lista') : null,
+        all.length && showList ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null),
       all.length ? limitsCard() : null,
       resetStockCard());
   }
@@ -5438,6 +5441,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
     const isNew = stockUI.mode === 'nuevo';
     const a = isNew ? null : articleById(stockUI.id);
     if (!isNew && !a) { stockUI = { tab: 'articulos', mode: 'list' }; return viewStock(); }
+    if (!isNew && !stockUI.edit) return viewArticleRead(a);
     if (!isNew && (!stockUI.draft || stockUI.draftFor !== a.id)) {
       stockUI = { ...stockUI, draftFor: a.id, dirty: false, draft: { ...a, cost: a.cost == null ? '' : C.formatMoney(a.cost).replace('$ ', ''), price: a.price == null ? '' : C.formatMoney(a.price).replace('$ ', ''), markup: a.markup == null ? '' : String(a.markup).replace('.', ','), minStock: a.minStock == null ? '' : String(a.minStock), maxStock: a.maxStock == null ? '' : String(a.maxStock) } };
     }
@@ -5449,7 +5453,7 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
     const markup = d.markup === '' ? null : Number(String(d.markup).replace(',', '.'));
     const price = d.priceMode === 'recargo' ? S.priceFromMarkup(cost, Number.isFinite(markup) ? markup : null) : C.parseMoney(d.price);
     const mg = S.margin(cost, price);
-    const back = () => { if (stockUI.dirty && !isNew) { stockUI = { ...stockUI, leaving: true }; render(); return; } stockUI = { tab: 'articulos', mode: 'list', rubro: stockUI.rubro }; flash = null; confirming = null; render(); };
+    const back = () => { if (stockUI.dirty && !isNew) { stockUI = { ...stockUI, leaving: true }; render(); return; } stockUI = isNew ? { tab: 'articulos', mode: 'list', rubro: stockUI.rubro } : { ...stockUI, edit: false, draft: null, dirty: false, leaving: false }; flash = null; confirming = null; render(); };
     const save = again => {
       const data = { ...d, markup: d.markup === '' ? null : d.markup };
       const r = isNew ? S.addArticle(state, data, today()) : S.updateArticle(state, a.id, data);
@@ -5457,20 +5461,20 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
       flash = null; set(r.state);
       if (isNew && again) { stockUI = { tab: 'articulos', mode: 'nuevo', draft: blankArticleDraft({ rubroId: d.rubroId, supplierId: d.supplierId, type: d.type, priceMode: d.priceMode, markup: d.markup }) }; render(); focusLater('art-name'); toast('Artículo guardado: ' + r.article.code); }
       else if (isNew) { openArticle(r.article); toast('Artículo guardado: ' + r.article.code); }
-      else { stockUI = { ...stockUI, dirty: false, draft: null, leaving: false }; render(); toast('Cambios guardados'); }
+      else { stockUI = { ...stockUI, edit: false, dirty: false, draft: null, leaving: false }; render(); toast('Cambios guardados'); }
       return true;
     };
-    const discard = () => { stockUI = { ...stockUI, dirty: false, draft: null, leaving: false }; flash = null; render(); };
-    const saveBar = !isNew && stockUI.dirty ? h('div', { class: 'savebar' }, h('span', null, stockUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : 'Tenés cambios sin guardar.'),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-save', onclick: () => { const lv = stockUI.leaving; if (save() && lv) { stockUI = { tab: 'articulos', mode: 'list' }; render(); } } }, 'Guardar cambios'),
-        h('button', { type: 'button', id: 'art-cancel', onclick: () => { const lv = stockUI.leaving; discard(); if (lv) { stockUI = { tab: 'articulos', mode: 'list' }; render(); } } }, stockUI.leaving ? 'Salir sin guardar' : 'Cancelar'))) : null;
+    const discard = () => { stockUI = { ...stockUI, edit: false, dirty: false, draft: null, leaving: false }; flash = null; render(); };
+    const saveBar = !isNew ? h('div', { class: 'savebar', id: 'art-editbar' }, h('span', null, stockUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : stockUI.dirty ? 'Tenés cambios sin guardar.' : 'Estás modificando el artículo.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-save', onclick: () => save() }, 'Guardar cambios'),
+        h('button', { type: 'button', id: 'art-cancel', onclick: discard }, stockUI.leaving ? 'Salir sin guardar' : 'Cancelar'))) : null;
     const sp = d.supplierId ? supplierById(d.supplierId) : null;
     const q = a ? S.stockOf(state, a.id) : 0;
     const mv = a ? S.articleMoves(state, a.id) : [];
     const addRub = () => { const inp = document.getElementById('art-newrubro'); const r = S.addRubro(state, inp.value); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } d.rubroId = r.rubro.id; stockUI.dirty = true; flash = null; set(r.state); };
     return h('div', { class: 'page' },
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: back }, '← Volver al stock')),
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, isNew ? 'Nuevo artículo' : 'Ficha del artículo · ' + a.code), h('h1', null, isNew ? (d.name || 'Nuevo artículo') : a.name))),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'art-back', onclick: back }, isNew ? '← Volver al stock' : '← Volver a la ficha')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, isNew ? 'Nuevo artículo' : 'Modificar artículo · ' + a.code), h('h1', null, isNew ? (d.name || 'Nuevo artículo') : a.name))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       saveBar,
       h('section', { class: 'card' }, h('h3', null, '¿Para qué es?'),
@@ -5512,13 +5516,49 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
                 h('td', { class: 'r num' }, h('span', { class: m.qty < 0 ? 'neg' : 'pos' }, (m.qty > 0 ? '+' : '') + qtyTxt(m.qty)))))))) : h('p', { class: 'muted small' }, 'Sin movimientos.'),
             h('p', { class: 'small muted' }, 'El stock se mueve solo con las compras, las ventas y las devoluciones. Para corregirlo, usá «Conteo de stock».')]),
       isNew ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-create', onclick: () => save(false) }, 'Guardar artículo'), h('button', { type: 'button', id: 'art-create-more', onclick: () => save(true) }, 'Guardar y cargar otro'))
-        : saveBar ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => save() }, 'Guardar cambios'), h('button', { type: 'button', onclick: discard }, 'Cancelar')) : null,
-      !isNew ? h('section', { class: 'card' }, h('div', { class: 'row' },
+        : h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-save-b', onclick: () => save() }, 'Guardar cambios'), h('button', { type: 'button', id: 'art-cancel-b', onclick: discard }, 'Cancelar')));
+  }
+
+  // Ficha para mirar: todo a la vista, sin poder tocar nada hasta «Modificar datos».
+  function viewArticleRead(a) {
+    const q = S.stockOf(state, a.id);
+    const mv = S.articleMoves(state, a.id);
+    const sp = a.supplierId ? supplierById(a.supplierId) : null;
+    const mg = S.margin(a.cost, a.price);
+    const qtyOr = v => v == null || v === '' ? '—' : qtyTxt(v);
+    const edit = () => { stockUI = { ...stockUI, edit: true, draft: null, draftFor: null, dirty: false, leaving: false }; flash = null; render(); scrollTop(); };
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { stockUI = { tab: 'articulos', mode: 'list', rubro: stockUI.rubro }; flash = null; confirming = null; render(); } }, '← Volver al stock')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha del artículo · ' + a.code), h('h1', null, a.name, !a.active ? h('span', { class: 'tag', style: 'margin-left:8px' }, 'De baja') : null)),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-edit', onclick: edit }, 'Modificar datos'))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('section', { class: 'card', id: 'art-read-stock' }, h('h3', null, 'Stock'),
+        h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, estPill(S.stockStatus(a, q))), h('span', { class: 'stat-l' }, 'Estado')), stat('Mínimo / máximo', qtyOr(a.minStock) + ' / ' + qtyOr(a.maxStock)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null)),
+      h('section', { class: 'card', id: 'art-read-precio' }, h('h3', null, 'Precio'),
+        h('div', { class: 'stats' }, a.cost != null ? statMoney('Costo' + ivaNote(), a.cost) : stat('Costo', '—'), a.price != null ? statMoney('Precio de venta' + ivaNote(), a.price) : stat('Precio de venta', '—'),
+          mg.gain == null ? stat('Ganancia bruta por unidad', '—') : statMoney('Ganancia bruta por unidad', mg.gain), stat('Recargo sobre el costo', pct(mg.markup)), stat('Margen bruto', pct(mg.margin)))),
+      h('section', { class: 'card', id: 'art-read-datos' }, h('h3', null, 'Datos'),
+        h('dl', { class: 'kv' },
+          h('dt', null, 'Código de barras'), h('dd', { class: 'num' }, a.barcode || '—'),
+          h('dt', null, 'Código interno'), h('dd', { class: 'num' }, a.code || '—'),
+          h('dt', null, 'Rubro'), h('dd', null, rubroName(a.rubroId) || 'Sin rubro'),
+          h('dt', null, 'Proveedor'), h('dd', null, sp ? sp.name : '—'),
+          h('dt', null, 'Para qué es'), h('dd', null, S.TYPES[a.type] + (a.type === 'material' && a.consumable ? ' · insumo chico' : '')),
+          h('dt', null, 'Unidad'), h('dd', null, a.unit || '—'),
+          a.size ? [h('dt', null, 'Talle'), h('dd', null, a.size)] : null,
+          a.color ? [h('dt', null, 'Color'), h('dd', null, a.color)] : null)),
+      h('section', { class: 'card', id: 'art-read-mov' }, h('h3', null, 'Movimientos'),
+        mv.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Detalle'), h('th', { class: 'r' }, 'Cantidad'))),
+          h('tbody', null, mv.slice(0, 40).map(m => h('tr', null, h('td', { class: 'num small' }, fmtDate(m.date)), h('td', { class: 'small' }, S.MOVE_KINDS[m.kind]), h('td', { class: 'small muted' }, m.note || '—'),
+            h('td', { class: 'r num' }, h('span', { class: m.qty < 0 ? 'neg' : 'pos' }, (m.qty > 0 ? '+' : '') + qtyTxt(m.qty)))))))) : h('p', { class: 'muted small' }, 'Sin movimientos.'),
+        h('p', { class: 'small muted' }, 'El stock se mueve solo con las compras, las ventas y las devoluciones. Para corregirlo, usá «Conteo de stock».')),
+      h('section', { class: 'card' }, h('div', { class: 'row' },
         h('button', { type: 'button', id: 'art-toggle', onclick: () => { if (apply(S.updateArticle(state, a.id, { active: !a.active }))) toast(a.active ? 'Artículo dado de baja' : 'Artículo activo otra vez'); } }, a.active ? 'Dar de baja' : 'Volver a activar'),
         confirming === 'dela-' + a.id
           ? h('span', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(S.removeArticle(state, a.id))) { stockUI = { tab: 'articulos', mode: 'list' }; render(); toast('Artículo borrado'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar'))
           : h('button', { type: 'button', class: 'danger', id: 'art-del', onclick: () => { confirming = 'dela-' + a.id; render(); } }, 'Borrar artículo')),
-        h('p', { class: 'small muted' }, 'Dado de baja no aparece para vender ni comprar, pero queda su historia.')) : null);
+        h('p', { class: 'small muted' }, 'Dado de baja no aparece para vender ni comprar, pero queda su historia.')));
   }
 
   function stockRubros() {
