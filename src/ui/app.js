@@ -952,7 +952,8 @@
             [['bajo', 'Bajo el mínimo'], ['sin', 'Sin stock'], ['sobre', 'Sobre el máximo']].map(([k, l]) => chip('est-' + k, l + ' (' + estCount(k) + ')', stockUI.est === k, () => { stockUI = { ...stockUI, est: stockUI.est === k ? null : k }; render(); })))) : null,
         all.length && !showList ? h('div', { class: 'row between', id: 'stock-hidden' }, h('span', { class: 'small muted' }, 'Buscá un artículo arriba o tocá un filtro para ver la lista.'), h('button', { type: 'button', id: 'stock-all', onclick: () => { stockUI = { ...stockUI, showAll: true }; render(); } }, 'Ver todos (' + all.length + ')'))
         : !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste artículos'), h('p', null, 'Importalos desde el Excel de tu lista de precios o de tu sistema, o cargalos uno por uno con «Nuevo artículo». Con la pistola, escaneá un código que no esté cargado y Cadelo te ofrece crearlo.'))
-          : [exportBar('stock', () => ({ file: 'stock', title: 'Stock', subtitle: [stockUI.rubro ? rubroName(stockUI.rubro) : '', stockUI.prov ? ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean).join(' · '),
+          : [stockUI.showAll ? h('div', { class: 'row between' }, h('span', { class: 'small muted' }, 'Lista completa: ' + plural(list.length, 'artículo', 'artículos')), h('button', { type: 'button', id: 'stock-hide', onclick: () => { stockUI = { ...stockUI, showAll: false }; render(); } }, 'Ocultar la lista')) : null,
+            exportBar('stock', () => ({ file: 'stock', title: 'Stock', subtitle: [stockUI.rubro ? rubroName(stockUI.rubro) : '', stockUI.prov ? ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean).join(' · '),
               cols: [['Código', 'text'], ['Descripción', 'text'], ['Rubro', 'text'], ['Stock', 'num'], ['Mín.', 'num'], ['Máx.', 'num'], ['Estado', 'text'], ['Costo', 'money'], ['Venta', 'money'], ['Total a costo', 'money'], ['Total a venta', 'money'], ['Ganancia', 'pct']],
               rows: list.map(a => { const qp = Math.max(st.get(a.id) || 0, 0); return [a.barcode || a.code, a.name, rubroName(a.rubroId), st.get(a.id) || 0, a.minStock, a.maxStock, EST_LABEL[estOf(a)], a.cost, a.price, a.cost != null ? C.round2(qp * a.cost) : null, a.price != null ? C.round2(qp * a.price) : null, S.margin(a.cost, a.price).markup]; }),
               total: (() => { let u = 0, tc = 0, tv = 0; for (const a of list) { const qp = Math.max(st.get(a.id) || 0, 0); u += qp; if (a.cost != null) tc += qp * a.cost; if (a.price != null) tv += qp * a.price; } return ['', 'Total (' + plural(list.length, 'artículo', 'artículos') + ')', '', u, null, null, '', null, null, C.round2(tc), C.round2(tv), null]; })() })),
@@ -973,7 +974,6 @@
                 h('td', { class: 'r num' }, h('strong', null, qtyTxt(u))), h('td', null, ''), h('td', null, ''), h('td', null, ''), h('td', null, ''),
                 h('td', { class: 'r' }, h('strong', null, money(C.round2(tc)))), h('td', { class: 'r' }, h('strong', null, money(C.round2(tv)))), h('td', null, ''))); })()))],
         showList && list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
-        showList && stockUI.showAll ? h('button', { type: 'button', class: 'ghost', id: 'stock-hide', onclick: () => { stockUI = { ...stockUI, showAll: false }; render(); } }, 'Ocultar la lista') : null,
         all.length && showList ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null),
       all.length ? limitsCard() : null,
       resetStockCard());
@@ -1944,12 +1944,14 @@
       : state.clients.length === 0
         ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no tenés clientes'),
             h('p', null, 'Importalas desde un Excel de tu sistema, o creá la primera escribiendo su nombre en el buscador. También se van a crear solas cuando generes remitos.'))
-        : h('div', { class: 'card', style: 'padding:8px 12px' }, h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+        : h('div', { class: 'card', style: 'padding:8px 12px' },
+          h('div', { class: 'row between', style: 'padding:4px 4px 8px' }, h('span', { class: 'small muted' }, 'Lista completa: ' + plural(sorted.length, 'cliente', 'clientes')), h('button', { type: 'button', id: 'cli-hide', onclick: () => { clientUI = { ...clientUI, showAll: false }; render(); } }, 'Ocultar la lista')),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
             h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Zona'))),
             h('tbody', null, sorted.slice(0, listLimit).map(c => h('tr', { tabindex: '0', onclick: () => openClient(c), onkeydown: e => { if (e.key === 'Enter') openClient(c); } },
               h('td', null, h('strong', null, c.name)), h('td', { class: 'num small muted' }, [c.code, ...c.codes].filter(Boolean).join(' · ') || '—'), h('td', { class: 'small' }, c.phone || h('span', { class: 'muted' }, '—')), h('td', { class: 'small' }, c.locality || h('span', { class: 'muted' }, '—'))))))),
           sorted.length > listLimit ? h('div', { class: 'row', style: 'padding:8px' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (sorted.length - listLimit) + ' restantes)')) : null,
-          h('div', { class: 'row', style: 'padding:8px' }, h('button', { type: 'button', class: 'ghost', id: 'cli-hide', onclick: () => { clientUI = { ...clientUI, showAll: false }; render(); } }, 'Ocultar la lista'))));
+          null));
   }
 
   function viewClientCard() {
@@ -1957,11 +1959,16 @@
     if (!c) { clientUI = { mode: 'list' }; return viewClients(); }
     if (!clientUI.edit) return viewClientRead(c);
     // Los cambios se guardan con el botón "Guardar cambios", no solos.
-    if (!clientUI.draft || clientUI.draftFor !== c.id) clientUI = { ...clientUI, draftFor: c.id, dirty: false, draft: Object.fromEntries(K.FIELDS.map(f => [f, c[f] || ''])) };
+    if (!clientUI.draft || clientUI.draftFor !== c.id) clientUI = { ...clientUI, draftFor: c.id, dirty: false, draft: { ...Object.fromEntries(K.FIELDS.map(f => [f, c[f] || ''])), alertLimit: c.alertLimit ? C.formatMoney(c.alertLimit).replace('$ ', '') : '', aliasAccId: c.aliasAccId || null, cargaDays: c.cargaDays ? String(c.cargaDays) : '' } };
     const d = clientUI.draft;
     const field = (f, label, hint, attrs) => h('label', { class: 'field', for: 'cli-' + f }, label, hint ? h('span', { class: 'hint' }, hint) : null,
       h('input', { id: 'cli-' + f, type: 'text', value: d[f] || '', ...(attrs || {}), oninput: e => { d[f] = e.target.value; if (!clientUI.dirty) { clientUI.dirty = true; render(); } } }));
-    const saveDraft = () => { const r = K.updateClient(state, c.id, d); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return false; } flash = null; clientUI = { ...clientUI, edit: false, dirty: false, draft: null, leaving: false }; set(r.state); toast('Cambios guardados'); return true; };
+    const touch = () => { if (!clientUI.dirty) { clientUI.dirty = true; render(); } };
+    const saveDraft = () => {
+      let r = K.updateClient(state, c.id, Object.fromEntries(K.FIELDS.map(f => [f, d[f]])));
+      if (r.ok) r = P.setAlertLimit(r.state, c.id, d.alertLimit);
+      if (r.ok && C.has(state, 'deposito')) r = G.setClientDays(r.state, c.id, d.cargaDays);
+      if (r.ok) r = { ok: true, state: { ...r.state, clients: r.state.clients.map(x => x.id === c.id ? { ...x, aliasAccId: d.aliasAccId || null } : x) } }; if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return false; } flash = null; clientUI = { ...clientUI, edit: false, dirty: false, draft: null, leaving: false }; set(r.state); toast('Cambios guardados'); return true; };
     const discard = () => { clientUI = { ...clientUI, edit: false, dirty: false, draft: null, leaving: false }; flash = null; render(); };
     const goBack = () => { if (clientUI.dirty) { clientUI = { ...clientUI, leaving: true }; render(); return; } discard(); };
     const saveBar = h('div', { class: 'savebar', id: 'cli-editbar' }, h('span', null, clientUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : clientUI.dirty ? 'Tenés cambios sin guardar.' : 'Estás modificando el cliente.'),
@@ -1990,9 +1997,9 @@
       h('section', { class: 'card' }, h('h3', null, 'Notas'), field('notes', 'Notas internas', 'Solo las ven ustedes')),
       h('section', { class: 'card' }, h('h3', null, 'Aviso de compras'),
         h('label', { class: 'field', for: 'cli-limit', style: 'max-width:320px' }, 'Avisarme si compra más de… por semana', h('span', { class: 'hint' }, 'Opcional. Si lo dejás vacío, Cadelo mide lo habitual de las primeras 2 semanas y te avisa cuando compra mucho más.'),
-          h('input', { id: 'cli-limit', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: c.alertLimit ? C.formatMoney(c.alertLimit).replace('$ ', '') : '', onchange: e => { if (apply(P.setAlertLimit(state, c.id, e.target.value))) toast('Aviso guardado'); } }))),
-      C.has(state, 'deposito') ? clientAliasCard(c) : null,
-      C.has(state, 'deposito') ? clientCargaDaysCard(c) : null,
+          h('input', { id: 'cli-limit', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 0', value: d.alertLimit, oninput: e => { d.alertLimit = e.target.value; touch(); } }))),
+      C.has(state, 'deposito') ? clientAliasCard(c, d, touch) : null,
+      C.has(state, 'deposito') ? clientCargaDaysCard(c, d, touch) : null,
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-save-b', onclick: saveDraft }, 'Guardar cambios'), h('button', { type: 'button', id: 'cli-cancel-b', onclick: discard }, 'Cancelar')));
   }
 
@@ -2193,14 +2200,14 @@
             remitoUI.bulk ? bulkPanel() : null,
             view ? h('div', { class: 'row between', id: 'rem-view' }, h('span', { class: 'pill pill-warn' }, VIEWS[view][0]), h('button', { type: 'button', class: 'ghost', onclick: () => goView(view) }, 'Quitar filtro')) : null,
             !showList ? h('div', { class: 'row between' }, h('span', { class: 'small muted' }, 'Buscá un remito arriba, o mirá la lista completa.'), h('button', { type: 'button', id: 'rem-all', onclick: () => { remitoUI = { ...remitoUI, showAll: true }; render(); } }, 'Ver todos (' + state.remitos.length + ')')) : [
+            remitoUI.showAll && !view && !C.cleanName(remFilter.q || '') ? h('div', { class: 'row between' }, h('span', { class: 'small muted' }, 'Lista completa'), h('button', { type: 'button', id: 'rem-hide', onclick: () => { remitoUI = { ...remitoUI, showAll: false }; render(); } }, 'Ocultar la lista')) : null,
             h('div', { class: 'row between small muted' }, h('span', null, plural(list.length, 'remito', 'remitos') + ' · ' + plural(tot.units, 'unidad', 'unidades')), h('span', null, 'Total vigente: ', money(tot.total))),
             h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
               h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Origen'), h('th', null, 'Estado'))),
               h('tbody', null, list.slice(0, remLimit).map(r => h('tr', { tabindex: '0', onclick: () => openRemito(r.id), onkeydown: e => { if (e.key === 'Enter') openRemito(r.id); } },
                 h('td', { class: 'num small' }, fmtDate(r.date)), h('td', { class: 'num small' }, r.number), h('td', null, clientNameOf(r)),
                 h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, h('span', { class: 'pill ' + (r.source === 'propio' ? 'pill-info' : 'pill-plain') }, r.source === 'propio' ? 'Cadelo' : 'Importado')), h('td', null, statusPill(r), r.source === 'propio' && r.status === 'vigente' && !r.sent ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Sin descargar') : null)))))),
-            list.length > remLimit ? h('button', { type: 'button', class: 'ghost', onclick: () => { remLimit += 200; render(); } }, 'Mostrar más (' + (list.length - remLimit) + ' restantes)') : null,
-            remitoUI.showAll && !view && !C.cleanName(remFilter.q || '') ? h('button', { type: 'button', class: 'ghost', id: 'rem-hide', onclick: () => { remitoUI = { ...remitoUI, showAll: false }; render(); } }, 'Ocultar la lista') : null]));
+            list.length > remLimit ? h('button', { type: 'button', class: 'ghost', onclick: () => { remLimit += 200; render(); } }, 'Mostrar más (' + (list.length - remLimit) + ' restantes)') : null]));
   }
 
   // Remitos sin mandar, uno debajo del otro, para mandarlos de a uno con un toque.
@@ -3341,21 +3348,21 @@
 
   /* ----- Cuenta corriente en la ficha del cliente ----- */
   // Alias fijo del cliente: viene marcado al generar su remito (se puede cambiar ahí).
-  function clientAliasCard(c) {
+  function clientAliasCard(c, d, touch) {
     const ws = state.accounts.filter(a => a.alias);
-    const pick = id => { set({ ...state, clients: state.clients.map(x => x.id === c.id ? { ...x, aliasAccId: id } : x) }); toast(id ? 'Alias fijado para ' + c.name : 'Sin alias fijo'); };
+    const pick = id => { d.aliasAccId = id; clientUI.dirty = true; render(); };
     return h('section', { class: 'card', id: 'cli-alias' }, h('h3', null, '¿A qué alias te transfiere?'),
-      ws.length ? [h('div', { class: 'chips' }, ws.map(a => h('button', { type: 'button', id: 'cli-alias-' + a.id, class: 'chip toggle', 'aria-pressed': String(c.aliasAccId === a.id), onclick: () => pick(a.id) }, a.alias + ' · ' + a.name)),
-          h('button', { type: 'button', id: 'cli-alias-none', class: 'chip toggle', 'aria-pressed': String(!c.aliasAccId || !ws.some(a => a.id === c.aliasAccId)), onclick: () => pick(null) }, 'Sin alias fijo')),
+      ws.length ? [h('div', { class: 'chips' }, ws.map(a => h('button', { type: 'button', id: 'cli-alias-' + a.id, class: 'chip toggle', 'aria-pressed': String(d.aliasAccId === a.id), onclick: () => pick(a.id) }, a.alias + ' · ' + a.name)),
+          h('button', { type: 'button', id: 'cli-alias-none', class: 'chip toggle', 'aria-pressed': String(!d.aliasAccId || !ws.some(a => a.id === d.aliasAccId)), onclick: () => pick(null) }, 'Sin alias fijo')),
         h('p', { class: 'small muted' }, 'Viene marcado al generar sus remitos; lo podés cambiar en cada remito. Sin alias fijo, se usa el último que elegiste.')]
         : h('p', { class: 'small muted' }, 'Todavía no cargaste alias. Agregalos en Configuración → Dónde tenés la plata → ✎.'));
   }
 
-  function clientCargaDaysCard(c) {
+  function clientCargaDaysCard(c, d, touch) {
     const lim = G.daysFor(state, c.id);
     return h('section', { class: 'card', id: 'cli-carga-dias' }, h('h3', null, 'Aviso de carga abierta'),
       h('label', { class: 'field', for: 'cli-carga-days', style: 'max-width:340px' }, 'Avisarme si la carga lleva más de… días', h('span', { class: 'hint' }, 'Opcional. Vacío: usa el general de Configuración (' + ((state.alerts && state.alerts.cargaDays) || G.DEFAULT_DAYS) + ' días). Ahora: ' + lim + ' días.'),
-        h('input', { id: 'cli-carga-days', type: 'text', inputmode: 'numeric', style: 'max-width:120px', value: c.cargaDays ? String(c.cargaDays) : '', onchange: e => { if (apply(G.setClientDays(state, c.id, e.target.value))) toast('Días de aviso guardados'); } })));
+        h('input', { id: 'cli-carga-days', type: 'text', inputmode: 'numeric', style: 'max-width:120px', value: d.cargaDays, oninput: e => { d.cargaDays = e.target.value; touch(); } })));
   }
 
   function clientCargaCard(c) {
