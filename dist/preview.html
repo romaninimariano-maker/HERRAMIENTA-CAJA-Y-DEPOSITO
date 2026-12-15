@@ -5042,6 +5042,10 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
           h('thead', null, h('tr', null, h('th', null, 'Vence'), h('th', null, 'Proveedor'), h('th', null, 'Factura'), h('th', { class: 'r' }, 'Falta'))),
           h('tbody', null, pay.all.slice(0, 50).map(x => h('tr', null, h('td', { class: 'num small' }, h('span', { class: x.days < 0 ? 'neg' : '' }, fmtDate(x.bill.dueDate))), h('td', null, x.supplier.name), h('td', { class: 'num small' }, x.bill.number || '—'), h('td', { class: 'r' }, money(x.due)))))))) : null,
       h('section', { class: 'card' }, periodPicker(render),
+        rows.length ? exportBar('proveedores', () => ({ file: 'proveedores', title: 'Proveedores', subtitle: fmtDate(periodRange(period)[0]) + ' al ' + fmtDate(periodRange(period)[1]),
+          cols: [['Proveedor', 'text'], ['Facturó', 'money'], ['Le pagaste', 'money'], ['Pagos', 'num']],
+          rows: rows.map(x => [x.name, x.billed || null, x.paid, x.count]),
+          total: ['Total', C.round2(rows.reduce((t2, x) => t2 + (x.billed || 0), 0)), C.round2(rows.reduce((t2, x) => t2 + x.paid, 0)), rows.reduce((t2, x) => t2 + x.count, 0)] })) : null,
         rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Proveedor'), h('th', { class: 'r' }, 'Facturó'), h('th', { class: 'r' }, 'Le pagaste'), h('th', { class: 'r' }, 'Pagos'))),
           h('tbody', null, rows.map(x => h('tr', null, h('td', null, x.name), h('td', { class: 'r' }, x.billed ? money(x.billed) : h('span', { class: 'muted' }, '—')), h('td', { class: 'r' }, money(x.paid)), h('td', { class: 'r num' }, String(x.count)))))))
@@ -5118,7 +5122,11 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
           h('div', { class: 'chips' }, chip('pv-all', 'Todos', !stockUI.prov, () => { stockUI = { ...stockUI, prov: null }; render(); }),
             provIds.map(id => chip('pv-' + id, (supplierById(id) || {}).name || '—', stockUI.prov === id, () => { stockUI = { ...stockUI, prov: id }; render(); })))) : null,
         !all.length ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste artículos'), h('p', null, 'Importalos desde el Excel de tu lista de precios o de tu sistema, o cargalos uno por uno con «Nuevo artículo». Con la pistola, escaneá un código que no esté cargado y Cadelo te ofrece crearlo.'))
-          : h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+          : [exportBar('stock', () => ({ file: 'stock', title: 'Stock', subtitle: [stockUI.rubro ? rubroName(stockUI.rubro) : '', stockUI.prov ? ((supplierById(stockUI.prov) || {}).name || '') : ''].filter(Boolean).join(' · '),
+              cols: [['Código', 'text'], ['Descripción', 'text'], ['Rubro', 'text'], ['Stock', 'num'], ['Costo', 'money'], ['Venta', 'money'], ['Total a costo', 'money'], ['Total a venta', 'money'], ['Ganancia', 'pct']],
+              rows: list.map(a => { const qp = Math.max(st.get(a.id) || 0, 0); return [a.barcode || a.code, a.name, rubroName(a.rubroId), st.get(a.id) || 0, a.cost, a.price, a.cost != null ? C.round2(qp * a.cost) : null, a.price != null ? C.round2(qp * a.price) : null, S.margin(a.cost, a.price).markup]; }),
+              total: (() => { let u = 0, tc = 0, tv = 0; for (const a of list) { const qp = Math.max(st.get(a.id) || 0, 0); u += qp; if (a.cost != null) tc += qp * a.cost; if (a.price != null) tv += qp * a.price; } return ['', 'Total (' + plural(list.length, 'artículo', 'artículos') + ')', '', u, null, null, C.round2(tc), C.round2(tv), null]; })() })),
+            h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
             h('thead', null, h('tr', null, h('th', null, 'Código'), h('th', null, 'Descripción'), h('th', null, 'Rubro'), h('th', { class: 'r' }, 'Stock'), h('th', { class: 'r' }, 'Costo'), h('th', { class: 'r' }, 'Venta'), h('th', { class: 'r' }, 'Total a costo'), h('th', { class: 'r' }, 'Total a venta'), h('th', { class: 'r' }, 'Ganancia bruta'))),
             h('tbody', null, list.slice(0, listLimit).map(a => { const q = st.get(a.id) || 0; const mg = S.margin(a.cost, a.price); const qp = Math.max(q, 0);
               return h('tr', { tabindex: '0', onclick: () => openArticle(a), onkeydown: e => { if (e.key === 'Enter') openArticle(a); } },
@@ -5131,7 +5139,7 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
             (() => { let u = 0, tc = 0, tv = 0; for (const a of list) { const qp = Math.max(st.get(a.id) || 0, 0); u += qp; if (a.cost != null) tc += qp * a.cost; if (a.price != null) tv += qp * a.price; }
               return h('tfoot', null, h('tr', { id: 'stock-totals' }, h('td', null, ''), h('td', null, h('strong', null, 'Total (' + plural(list.length, 'artículo', 'artículos') + ')')), h('td', null, ''),
                 h('td', { class: 'r num' }, h('strong', null, qtyTxt(u))), h('td', null, ''), h('td', null, ''),
-                h('td', { class: 'r' }, h('strong', null, money(C.round2(tc)))), h('td', { class: 'r' }, h('strong', null, money(C.round2(tv)))), h('td', null, ''))); })())),
+                h('td', { class: 'r' }, h('strong', null, money(C.round2(tc)))), h('td', { class: 'r' }, h('strong', null, money(C.round2(tv)))), h('td', null, ''))); })()))],
         list.length > listLimit ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { listLimit += 100; render(); } }, 'Mostrar más (' + (list.length - listLimit) + ' restantes)')) : null,
         all.length ? h('p', { class: 'small muted' }, 'Ganancia: cuánto le sumás al costo (recargo). Tocá un artículo para ver su ficha y sus movimientos.') : null),
       resetStockCard());
@@ -5576,6 +5584,10 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
         g.unmeasured > 0 ? h('div', { class: 'msg warn', id: 'rent-unmeasured' }, h('strong', null, C.formatMoney(g.unmeasured) + ' de ventas sin costo conocido'), ' (' + (100 - (g.coverage || 0)) + '% de lo vendido): son remitos sin detalle, renglones escritos a mano o artículos sin costo cargado. No entran en la cuenta de arriba.') : null),
       h('section', { class: 'card' }, h('h3', null, 'Dónde ganás más'),
         h('div', { class: 'chips' }, [['article', 'Por artículo'], ['rubro', 'Por rubro'], ['supplier', 'Por proveedor'], ['client', 'Por cliente']].map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', id: 'rent-by-' + k, 'aria-pressed': String(by === k), onclick: () => { repUI = { view: 'rentabilidad', by: k }; render(); } }, l))),
+        rows.length ? exportBar('rentabilidad', () => ({ file: 'rentabilidad', title: 'Rentabilidad bruta por ' + head.toLowerCase(), subtitle: fmtDate(periodRange(period)[0]) + ' al ' + fmtDate(periodRange(period)[1]),
+          cols: [[head, 'text'], ['Ganancia bruta', 'money'], ['Margen bruto', 'pct'], ['Vendido', 'money'], ['Costo', 'money'], ...(showQty ? [['Cant.', 'num']] : [])],
+          rows: rows.map(x => [x.name, x.gain, x.margin, x.revenue, x.cost, ...(showQty ? [x.qty] : [])]),
+          total: ['Total', g.gain, g.margin, g.revenue, g.cost, ...(showQty ? [null] : [])] })) : null,
         rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, head), h('th', { class: 'r' }, 'Ganancia bruta'), h('th', { class: 'r' }, 'Margen bruto'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, 'Costo'), showQty ? h('th', { class: 'r' }, 'Cant.') : null)),
           h('tbody', null, rows.slice(0, 100).map(x => h('tr', null, h('td', { style: 'min-width:120px' }, x.name),
@@ -5600,7 +5612,12 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       h('section', { class: 'card' }, periodPicker(render),
         h('div', { class: 'stats' }, statMoney(v.returns ? 'Vendido (menos devoluciones)' : 'Vendido', v.total), v.returns ? statMoney('Devoluciones', -v.returns) : null, stat(C.has(state, 'deposito') ? 'Remitos' : 'Ventas', v.count), C.has(state, 'deposito') ? stat('Unidades', v.units) : null, stat('Clientes que compraron', v.clients), statMoney('Ticket promedio', v.ticket),
           h('div', { class: 'stat' }, h('span', { class: 'stat-v num ' + (v.change == null ? '' : v.change >= 0 ? 'pos' : 'neg') }, v.change == null ? '—' : (v.change > 0 ? '+' : '') + v.change + '%'), h('span', { class: 'stat-l' }, 'Contra el período anterior (' + C.formatMoney(v.prev) + ')')))),
-      h('section', { class: 'card' }, h('h3', null, 'Por semana'), h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+      h('section', { class: 'card' }, h('h3', null, 'Por semana'),
+        exportBar('ventas', () => ({ file: 'ventas', title: 'Ventas por semana', subtitle: fmtDate(periodRange(period)[0]) + ' al ' + fmtDate(periodRange(period)[1]),
+          cols: [['Semana', 'text'], ['Vendido', 'money'], [C.has(state, 'deposito') ? 'Remitos' : 'Ventas', 'num'], ...(C.has(state, 'deposito') ? [['Unidades', 'num']] : [])],
+          rows: weeks.map(w => [fmtDate(w.from) + ' – ' + fmtDate(w.to), w.v.total, w.v.count, ...(C.has(state, 'deposito') ? [w.v.units] : [])]),
+          total: ['Total', v.total, v.count, ...(C.has(state, 'deposito') ? [weeks.reduce((t2, w) => t2 + (w.v.units || 0), 0)] : [])] })),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
         h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, C.has(state, 'deposito') ? 'Remitos' : 'Ventas'), C.has(state, 'deposito') ? h('th', { class: 'r' }, 'Unidades') : null)),
         h('tbody', null, weeks.map(w => h('tr', null, h('td', { class: 'num small' }, fmtDate(w.from) + ' – ' + fmtDate(w.to)), h('td', { class: 'r' }, money(w.v.total)), h('td', { class: 'r num' }, String(w.v.count)), C.has(state, 'deposito') ? h('td', { class: 'r num' }, String(w.v.units)) : null)))))));
   }
@@ -5615,6 +5632,10 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
       al.length ? h('section', { class: 'card' }, h('h3', null, 'Compras fuera de lo habitual (últimos 7 días)'),
         al.map(u => h('div', { class: 'msg info' }, h('strong', null, u.name), ' compró ' + C.formatMoney(u.week) + (u.reason === 'limite' ? ', más que su límite de ' + C.formatMoney(u.limit) + ' por semana.' : ', cuando lo habitual es ' + C.formatMoney(u.usual) + ' por semana.')))) : null,
       h('section', { class: 'card' }, periodPicker(render),
+        rk.length ? exportBar('clientes', () => ({ file: 'clientes', title: 'Ranking de clientes', subtitle: fmtDate(periodRange(period)[0]) + ' al ' + fmtDate(periodRange(period)[1]),
+          cols: [['#', 'num'], ['Cliente', 'text'], ['Compró', 'money'], ['Remitos', 'num'], ['Unidades', 'num'], ['% del total', 'pct'], ['Contra el anterior', 'text']],
+          rows: rk.map((x, i) => [i + 1, x.name, x.total, x.count, x.units, Math.round(x.share * 1000) / 10, x.change == null ? 'Nuevo' : (x.change > 0 ? '+' : '') + x.change + '%']),
+          total: ['', 'Total (' + plural(rk.length, 'cliente', 'clientes') + ')', C.round2(rk.reduce((t2, x) => t2 + x.total, 0)), rk.reduce((t2, x) => t2 + x.count, 0), rk.reduce((t2, x) => t2 + x.units, 0), 100, ''] })) : null,
         rk.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
           h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Compró'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Unidades'), h('th', { class: 'r' }, '% del total'), h('th', { class: 'r' }, 'Contra el anterior'))),
           h('tbody', null, rk.slice(0, 200).map((x, i) => h('tr', { tabindex: '0', onclick: () => open(x.clientId), onkeydown: e => { if (e.key === 'Enter') open(x.clientId); } },
@@ -6416,6 +6437,80 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return cv;
   }
 
+  /* ---------- Descargar una tabla: Excel o imagen (JPG), lo elige el usuario ---------- */
+  // t: { file, title, subtitle, cols: [[título, tipo]], rows: [[valores]], total: [valores] | null }; tipo: text | money | num | pct
+  function cellTxt(v, kind) {
+    if (v == null || v === '') return kind === 'text' ? '' : '—';
+    if (kind === 'money') return C.formatMoney(v);
+    if (kind === 'num') return qtyTxt(v);
+    if (kind === 'pct') return pct(v);
+    return String(v);
+  }
+  function exportBar(key, getTable) {
+    return h('div', { class: 'row', style: 'gap:8px;align-items:center;flex-wrap:wrap' }, h('span', { class: 'small muted' }, 'Descargar:'),
+      h('button', { type: 'button', class: 'small', id: 'dl-' + key + '-xlsx', onclick: () => exportTable(getTable(), 'xlsx') }, 'Excel'),
+      h('button', { type: 'button', class: 'small', id: 'dl-' + key + '-jpg', onclick: () => exportTable(getTable(), 'jpg') }, 'Imagen (JPG)'));
+  }
+  async function exportTable(t, fmt) {
+    if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
+    const base = (C.normalizeText(state.business.name).replace(/ /g, '-') || 'negocio') + '-' + t.file + '-' + today();
+    try {
+      if (fmt === 'xlsx') {
+        const XL = window.XLSX; if (!XL) { toast('No se pudo preparar el Excel: revisá la conexión.'); return; }
+        const conv = (v, i) => (v == null ? '' : t.cols[i][1] === 'pct' && typeof v === 'number' ? v / 100 : v);
+        const aoa = [[state.business.name || ''], [t.title + (t.subtitle ? ' · ' + t.subtitle : '')], ['Descargado el ' + fmtDate(today())], [], t.cols.map(c => c[0]),
+          ...t.rows.map(r => r.map(conv)), ...(t.total ? [t.total.map(conv)] : [])];
+        const ws = XL.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = t.cols.map(c => ({ wch: c[1] === 'text' ? 30 : 15 }));
+        for (let r = 5; r < aoa.length; r++) t.cols.forEach((c, i) => { const cell = ws[XL.utils.encode_cell({ r, c: i })]; if (cell && typeof cell.v === 'number') { if (c[1] === 'money') cell.z = '"$" #,##0.00'; else if (c[1] === 'pct') cell.z = '0.0%'; } });
+        const wb = XL.utils.book_new(); XL.utils.book_append_sheet(wb, ws, t.title.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+        await downloads.save({ filename: base + '.xlsx', data: new Blob([XL.write(wb, { bookType: 'xlsx', type: 'array' })]) });
+        toast('Excel descargado');
+      } else {
+        const cv = await tableCanvas(t);
+        const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92));
+        await downloads.save({ filename: base + '.jpg', data: blob });
+        toast('Imagen descargada');
+      }
+    } catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar.'); }
+  }
+  async function tableCanvas(t) {
+    const MAXR = 300; const rows = t.rows.slice(0, MAXR); const more = t.rows.length - rows.length;
+    const pad = 48, rowH = 46;
+    const F = (w, s) => w + ' ' + s + 'px "Figtree", "Segoe UI", Arial, sans-serif';
+    const M = (w, s) => w + ' ' + s + 'px "IBM Plex Mono", Menlo, monospace';
+    const isText = i => t.cols[i][1] === 'text';
+    const cells = rows.map(r => r.map((v, i) => cellTxt(v, t.cols[i][1])));
+    const tot = t.total ? t.total.map((v, i) => (v == null || v === '' ? '' : cellTxt(v, t.cols[i][1]))) : null;
+    const g0 = document.createElement('canvas').getContext('2d');
+    const widths = t.cols.map((c, i) => { g0.font = F('700', 18); let w = g0.measureText(c[0].toUpperCase()).width;
+      g0.font = isText(i) ? F('500', 22) : M('500', 22); for (const r of tot ? [...cells, tot] : cells) w = Math.max(w, g0.measureText(r[i]).width);
+      return Math.min(w, isText(i) ? 380 : 240) + 36; });
+    const W = Math.max(960, pad * 2 + widths.reduce((a, b) => a + b, 0));
+    const H = 230 + rowH + (cells.length + (tot ? 1 : 0)) * rowH + (more ? 60 : 0) + 90;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'); const b = state.business;
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#0d7468'; g.fillRect(0, 0, W, 12);
+    let x = pad; const y0 = 56;
+    if (b.logo) { try { const im = await loadImage(b.logo); const sc = 90 / Math.max(im.width, im.height); g.drawImage(im, x, y0, im.width * sc, im.height * sc); x += im.width * sc + 24; } catch (e) { /* sin logo */ } }
+    g.fillStyle = '#142624'; g.font = F('700', 38); g.fillText(b.name || 'Mi negocio', x, y0 + 40);
+    g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText(t.title + (t.subtitle ? ' · ' + t.subtitle : ''), x, y0 + 78);
+    g.textAlign = 'right'; g.font = F('500', 20); g.fillText('Al ' + fmtDate(today()), W - pad, y0 + 40); g.textAlign = 'left';
+    let y = 190;
+    const colX = []; { let cx = pad; for (const w of widths) { colX.push(cx); cx += w; } }
+    const put = (txt, i, yy, font) => { g.font = font; let s2 = txt; const maxW = widths[i] - 28; while (g.measureText(s2).width > maxW && s2.length > 3) s2 = s2.slice(0, -2); if (s2 !== txt) s2 += '…';
+      if (isText(i)) { g.textAlign = 'left'; g.fillText(s2, colX[i] + 14, yy); } else { g.textAlign = 'right'; g.fillText(s2, colX[i] + widths[i] - 14, yy); } g.textAlign = 'left'; };
+    g.fillStyle = '#eaf0ee'; g.fillRect(pad, y, W - pad * 2, rowH);
+    g.fillStyle = '#566a67'; t.cols.forEach((c, i) => put(c[0].toUpperCase(), i, y + 30, F('700', 18)));
+    y += rowH;
+    cells.forEach(r => { g.fillStyle = '#142624'; r.forEach((v, i) => put(v, i, y + 31, isText(i) ? F('500', 22) : M('500', 22))); y += rowH; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y - 1, W - pad * 2, 1); });
+    if (tot) { g.fillStyle = '#eaf0ee'; g.fillRect(pad, y, W - pad * 2, rowH); g.fillStyle = '#142624'; tot.forEach((v, i) => put(v, i, y + 31, isText(i) ? F('700', 22) : M('700', 22))); y += rowH; }
+    if (more) { y += 44; g.fillStyle = '#566a67'; g.font = F('500', 22); g.fillText('Y ' + more + ' renglones más: descargá el Excel para verlos todos.', pad, y); }
+    g.fillStyle = '#566a67'; g.font = F('500', 18); g.textAlign = 'right'; g.fillText('Hecho con Cadelo', W - pad, H - 36); g.textAlign = 'left';
+    return cv;
+  }
+
   async function downloadRemito(r) {
     if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
     try {
@@ -6561,6 +6656,11 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, t('accounts')), h('span', { class: 'small muted' }, 'Hoy')),
         h('div', { class: 'big-total' }, money(b.total)),
+        exportBar('caja', () => { const fl = X.accountFlows(state); const sum = k => C.round2(fl.reduce((t2, x) => t2 + (x[k] || 0), 0));
+          return { file: 'caja', title: 'Dónde tenés la plata', subtitle: 'hoy',
+            cols: [['Cuenta', 'text'], ['Arrancó', 'money'], ['Entró', 'money'], ['Salió', 'money'], ['Hoy', 'money'], ['A acreditar', 'money']],
+            rows: fl.map(x => [x.account.name, x.opening, x.in, x.out, x.balance, x.pending || null]),
+            total: ['Total', sum('opening'), sum('in'), sum('out'), sum('balance'), sum('pending') || null] }; }),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Arrancó'), h('th', { class: 'r' }, 'Entró'), h('th', { class: 'r' }, 'Salió'), h('th', { class: 'r' }, 'Hoy'), h('th', { class: 'r' }, 'A acreditar'))),
           h('tbody', null, X.accountFlows(state).map(x => h('tr', { tabindex: '0', class: 'clickrow', title: 'Ver movimientos de ' + x.account.name, onclick: () => { cajaUI = { tab: 'movimientos', acc: x.account.id }; render(); }, onkeydown: e => { if (e.key === 'Enter') { cajaUI = { tab: 'movimientos', acc: x.account.id }; render(); } } },
@@ -6901,6 +7001,10 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('section', { class: 'card' }, h('h3', null, t('receivables')),
         h('div', { class: 'stats' }, statMoney('Total', d.total), statMoney('Hasta ' + d.overdueDays + ' días', d.buckets['al dia']), statMoney('De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada), statMoney('Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'])),
+        d.list.length ? exportBar('deudores', () => ({ file: 'deudores', title: 'Deudores', subtitle: 'hoy',
+          cols: [['Cliente', 'text'], ['Debe', 'money'], ['Remitos', 'num'], ['Días', 'num'], ['Estado', 'text']],
+          rows: d.list.map(x => [(clientById(x.clientId) || {}).name || '—', x.debt, x.remitos, x.days, x.bucket === 'al dia' ? 'Al día' : x.bucket === 'atrasada' ? 'Atrasado' : 'Muy atrasado']),
+          total: ['Total (' + plural(d.list.length, 'cliente', 'clientes') + ')', d.total, d.list.reduce((t2, x) => t2 + x.remitos, 0), null, ''] })) : null,
         d.list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'), h('th', null, 'Resumen'))),
           h('tbody', null, d.list.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
