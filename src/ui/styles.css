@@ -257,3 +257,5 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
 .pill-sobre { background: #e3edfb; color: #1f4f8f; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pill-sobre { background: #1d2d44; color: #9cc1f0; } }
 :root[data-theme="dark"] .pill-sobre { background: #1d2d44; color: #9cc1f0; }
+/* Reportes agrupados por categoría */
+.rep-group-title { font-size: 0.82rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }

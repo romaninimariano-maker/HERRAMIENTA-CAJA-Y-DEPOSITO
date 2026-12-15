@@ -1394,19 +1394,35 @@
     if (repUI.view === 'ranking') return reportRanking(back);
     if (repUI.view === 'reposicion') return reportReposicion(back);
     const card = (id, title, desc, fn) => h('button', { type: 'button', class: 'choice', id: 'rep-' + id, onclick: fn }, h('strong', null, title), h('span', null, desc));
+    // Reportes agrupados por categoría; una categoría sin reportes (según el plan) no se muestra.
+    const groups = gs => h('div', { class: 'stack', style: 'gap:18px' }, gs.map(([title, cards]) => { const cs = cards.filter(Boolean); return cs.length ? h('section', { class: 'rep-group', id: 'repg-' + C.normalizeText(title).replace(/ /g, '-') }, h('h2', { class: 'rep-group-title' }, title), h('div', { class: 'choice-grid' }, cs)) : null; }));
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, '¿Qué querés ver?'))),
-      h('div', { class: 'choice-grid' },
-        card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { fromReports = true; location.hash = '#tablero'; }),
-        card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
-        card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
-        card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
-        !C.has(state, 'stock') ? null : card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
-        !C.has(state, 'stock') ? null : card('ranking', 'Más vendidos', 'Los 10 artículos que más se venden y los 10 que más ganancia dejan.', () => { repUI = { view: 'ranking' }; render(); }),
-        !C.has(state, 'stock') ? null : card('reposicion', 'Reposición', 'Qué está bajo el mínimo y cuánto pedir a cada proveedor.', () => { repUI = { view: 'reposicion' }; render(); }),
-        card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
-        card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { fromReports = true; cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
-        !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; })));
+      groups([
+        ['Cómo está el negocio', [
+          card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { fromReports = true; location.hash = '#tablero'; }),
+        ]],
+        ['Plata', [
+          card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
+          !C.has(state, 'deposito') ? null : card('deudores', 'Deudores', 'Quién te debe, cuánto y hace cuántos días.', () => { fromReports = true; cajaUI = { tab: 'deudores' }; location.hash = '#caja'; }),
+          card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { fromReports = true; cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
+        ]],
+        ['Ventas y clientes', [
+          card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
+          card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
+          !C.has(state, 'stock') ? null : card('ranking', 'Más vendidos', 'Los 10 artículos que más se venden y los 10 que más ganancia dejan.', () => { repUI = { view: 'ranking' }; render(); }),
+        ]],
+        ['Ganancia', [
+          !C.has(state, 'stock') ? null : card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
+        ]],
+        ['Mercadería', [
+          !C.has(state, 'stock') ? null : card('reposicion', 'Reposición', 'Qué está bajo el mínimo y cuánto pedir a cada proveedor.', () => { repUI = { view: 'reposicion' }; render(); }),
+          card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
+        ]],
+        ['Entregas', [
+          !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
+        ]],
+      ]));
   }
 
   function reportRentabilidad(back) {
