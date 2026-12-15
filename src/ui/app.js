@@ -684,6 +684,7 @@
         h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
           h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
           Object.entries(cfg.fields).map(([f, spec]) => fieldRow(f, spec))),
+        cfg.extra ? cfg.extra(u) : null,
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, cfg.cols.map(([l]) => h('th', null, l)))),
@@ -869,10 +870,25 @@
       emptyText: q => 'No encontré «' + q + '». Si es un código nuevo, cargalo en Stock → Nuevo artículo.' });
   }
 
+  // Al importar artículos: elegir un rubro para todos los de la planilla.
+  function importRubroAll(u) {
+    const rs = state.rubros || [];
+    const pickR = id => { stockUI = { ...stockUI, rubroAll: id }; render(); };
+    const addNew = () => { const r = S.addRubro(state, stockUI.newRubro); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } stockUI = { ...stockUI, rubroAll: r.rubro.id, newRubro: '' }; flash = null; if (r.existed) render(); else set(r.state); };
+    return h('section', { class: 'card' }, h('h3', null, '¿De qué rubro son todos?'),
+      h('p', { class: 'muted small' }, 'Tocá el rubro y todos los artículos de la planilla quedan en ese rubro.' + (u.columns.rubro != null ? ' Si no elegís ninguno, se usa la columna de rubro de la planilla.' : '')),
+      h('div', { class: 'chips' },
+        rs.map(x => h('button', { type: 'button', id: 'imp-rub-' + x.id, class: 'chip toggle', 'aria-pressed': String(stockUI.rubroAll === x.id), onclick: () => pickR(x.id) }, x.name)),
+        h('button', { type: 'button', id: 'imp-rub-none', class: 'chip toggle', 'aria-pressed': String(!stockUI.rubroAll), onclick: () => pickR(null) }, u.columns.rubro != null ? 'El de la planilla' : 'Sin rubro')),
+      h('div', { class: 'row' }, h('input', { id: 'imp-rub-new', type: 'text', value: stockUI.newRubro || '', placeholder: 'Rubro nuevo', 'aria-label': 'Rubro nuevo', style: 'flex:1;min-width:0', oninput: e => { stockUI.newRubro = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } } }),
+        h('button', { type: 'button', id: 'imp-rub-add', onclick: addNew }, 'Agregar')));
+  }
+
   function viewStock() {
     if (stockUI.mode === 'ficha' || stockUI.mode === 'nuevo') return viewArticleCard();
     if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', fields: S.IMPORT_FIELDS,
-      detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => S.planImport(state, rows, hr, cols), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
+      detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => { const p = S.planImport(state, rows, hr, cols); const rn = stockUI.rubroAll && rubroName(stockUI.rubroAll); return p.ok && rn ? { ...p, items: p.items.map(it => ({ ...it, rubro: rn })) } : p; },
+      extra: u => importRubroAll(u), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
       cols: [['Código', 'code'], ['Descripción', 'name'], ['Rubro', 'rubro'], ['Proveedor', 'supplier'], ['Stock', 'qty'], ['Costo', 'cost'], ['Venta', 'price']],
       onBack: () => { stockUI = { tab: 'articulos', mode: 'list' }; flash = null; render(); }, onDone: () => { stockUI = { tab: 'articulos', mode: 'list' }; render(); } });
     const tabs = [['articulos', 'Artículos'], ['compras', 'Compras'], ['rubros', 'Rubros'], ['conteo', 'Conteo de stock']];
