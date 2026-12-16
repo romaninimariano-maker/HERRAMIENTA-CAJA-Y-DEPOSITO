@@ -477,6 +477,30 @@ html.nb-inst{--nb-acc:#c2410c}
     if (rec.name !== u.name || rec.role !== u.role) write(K('user'), { id: rec.id, name: rec.name, role: rec.role });
     return null;
   }
+  // A los 15 minutos sin usar (o al volver a la app después de 15 minutos) pide de nuevo la clave y el usuario.
+  function idleLock() {
+    const IDLE = 15 * 60 * 1000;
+    let last = Date.now(), locked = false;
+    const touch = () => { if (!locked) last = Date.now(); };
+    for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel']) document.addEventListener(ev, touch, { passive: true, capture: true });
+    async function lockNow() {
+      if (locked || document.getElementById('nube-login')) return;
+      locked = true;
+      const before = (read(K('user'), null) || {}).id;
+      await new Promise(res => showLogin(null, { unlock: res }));
+      const um = ensureUser(); if (um) { showLogin(um); return; }
+      if ((read(K('user'), null) || {}).id !== before) {
+        // Entró otra persona: se vuelve a armar la pantalla a su nombre.
+        try { sessionStorage.setItem('nube.recien', '1'); } catch (e) { /* nada */ }
+        location.reload(); return;
+      }
+      const app = document.getElementById('app'); if (app) app.style.display = '';
+      const pl = document.getElementById('nube-pill'); if (pl) pl.style.display = '';
+      locked = false; last = Date.now();
+    }
+    setInterval(() => { if (Date.now() - last > IDLE) lockNow(); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > IDLE) lockNow(); });
+  }
   const currentUser = () => (cfg && cfg.users ? read(K('user'), null) : null);
   async function switchUser() {
     try { await syncNow(); } catch (e) { /* sigue */ }
@@ -580,6 +604,7 @@ html.nb-inst{--nb-acc:#c2410c}
       pollTimer = setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 10000);
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(100); });
       window.addEventListener('pagehide', () => { if (SY.pending(ctxNow(), conflictKeys()).length) syncNow(); });
+      if (cfg.users) idleLock();
       return;
     }
     meta = read(K('meta'), null);
