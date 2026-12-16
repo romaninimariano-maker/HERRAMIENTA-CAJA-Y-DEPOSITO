@@ -2661,14 +2661,15 @@
       save();
       remitoUI = { mode: 'detalle', id: r.remito.id, justCreated: true }; render(); scrollTop(); toast((numPending(r.remito) ? 'Remito generado' : 'Remito ' + r.remito.number + ' generado') + (usedCredit ? ' con ' + C.formatMoney(usedCredit) + ' de saldo a favor aplicado' : ''));
     };
-    const addArt = a => { const ex = d.lines.find(x => x.articleId === a.id); if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { d.lines = d.lines.filter(x => x.articleId || C.cleanName(x.desc) || x.qty || x.price); const ln = S.lineFromArticle(a, 1); d.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', ''), addedOn: today() }); } render(); focusLater('rem-scan'); };
-    const saveC = () => { if (noStock()) return; const r = G.saveCarga(state, { clientId: d.clientId, lines: d.lines, today: today(), withStock: C.has(state, 'stock') });
+    const addArt = a => { const ex = d.lines.find(x => x.articleId === a.id && !lineDisc(x)); /* un renglón con descuento no suma unidades nuevas: van aparte */ if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { d.lines = d.lines.filter(x => x.articleId || C.cleanName(x.desc) || x.qty || x.price); const ln = S.lineFromArticle(a, 1); d.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', ''), addedOn: today() }); } render(); focusLater('rem-scan'); };
+    const saveC = () => { if (noStock()) return;
+      if (dscArg(d.dsc)) { flash = { kind: 'error', text: 'El descuento al total se aplica solo al generar el remito: la carga no lo guarda. Sacalo con «Ocultar y sacar el descuento» o tocá «Generar remito».' }; render(); scrollTop(); return; } const r = G.saveCarga(state, { clientId: d.clientId, lines: d.lines, today: today(), withStock: C.has(state, 'stock') });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
       const nm = (clientById(d.clientId) || {}).name || ''; flash = null; draft = null; remitoUI = { mode: 'list' }; set(K.touchRecent(r.state, d.clientId)); scrollTop(); toast('Carga de ' + nm + ' guardada'); };
     const delC = () => { const r = G.deleteCarga(state, d.cargaId); if (!r.ok) return; confirming = null; draft = null; remitoUI = { mode: 'list' }; set(r.state); toast('Carga borrada: lo apartado volvió al stock'); };
     const openC = cli && G.openFor(state, cli.id);
     const lineRow = (l, i) => h('tr', null,
-      l.articleId ? h('td', null, h('strong', null, l.desc), (() => { const a = articleById(l.articleId); const q = a ? C.round2(S.stockOf(state, a.id) + (d.cargaId ? G.reservedIn(state, d.cargaId, a.id) : 0)) : 0; const want = Number(String(l.qty).replace(',', '.')) || 0;
+      l.articleId ? h('td', null, h('strong', null, l.desc), (() => { const a = articleById(l.articleId); const q = a ? C.round2(S.stockOf(state, a.id) + (d.cargaId ? G.reservedIn(state, d.cargaId, a.id) : 0)) : 0; const want = C.round2(d.lines.filter(x => x.articleId === l.articleId).reduce((t, x) => t + (Number(String(x.qty).replace(',', '.')) || 0), 0));
         return h('div', { class: 'small ' + (want > q ? 'neg' : 'muted') }, (lineCode(l) ? 'Código ' + lineCode(l) + ' · ' : '') + 'Stock: ' + qtyTxt(q) + (want > q ? ' (no alcanza: sacá unidades)' : '') + (d.carga && l.addedOn ? ' · Cargado el ' + fmtDate(l.addedOn) : '')); })()) :
       h('td', null, h('input', { id: 'ln-desc-' + i, type: 'text', value: l.desc, placeholder: 'Descripción', 'aria-label': 'Descripción línea ' + (i + 1), oninput: e => { l.desc = e.target.value; } })),
       h('td', { style: 'width:90px', 'data-l': 'Cant.' }, h('input', { id: 'ln-qty-' + i, type: 'text', inputmode: 'numeric', value: l.qty, placeholder: 'Cant.', class: 'money', 'aria-label': 'Cantidad línea ' + (i + 1), onchange: e => { l.qty = e.target.value; render(); } })),
@@ -2702,7 +2703,11 @@
               C.has(state, 'stock') ? scanBox({ id: 'rem-scan', placeholder: 'Escaneá o buscá el artículo (cada pasada suma 1)', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
               h('div', { class: 'row between' }, h('button', { type: 'button', onclick: () => { d.lines.push({ desc: '', qty: '', price: '' }); render(); focusLater('ln-desc-' + (d.lines.length - 1)); } }, '+ Agregar línea'),
                 h('span', null, lt.units + ' unidades · ', h('strong', null, C.formatMoney(lt.total))))),
-        discountBox(d.dsc, subTotal, 'rem'),
+        !d.carga ? discountBox(d.dsc, subTotal, 'rem')
+          : d.dscOpen ? h('div', { class: 'stack', style: 'gap:6px' }, discountBox(d.dsc, subTotal, 'rem'),
+              h('p', { class: 'small muted' }, 'Se aplica al tocar «Generar remito». La carga no lo guarda.'),
+              h('div', { class: 'row' }, h('button', { type: 'button', id: 'rem-dsc-close', onclick: () => { d.dscOpen = false; d.dsc = newDsc(); render(); } }, 'Ocultar y sacar el descuento')))
+          : h('div', { class: 'row' }, h('button', { type: 'button', id: 'rem-dsc-open', onclick: () => { d.dscOpen = true; render(); focusLater('rem-dv'); } }, 'Descuento al total (al generar el remito)')),
         (() => { const withAlias = state.accounts.filter(a => a.alias);
           if (d.aliasAcc === undefined) d.aliasAcc = withAlias.some(a => a.id === state.ui.lastAlias) ? state.ui.lastAlias : (withAlias[0] ? withAlias[0].id : null);
           return h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿A qué alias te transfieren?'),
@@ -2750,7 +2755,7 @@
       const cr = X.clientAccount(res.state, r.clientId).credit;
       toast('Remito corregido: de ' + C.formatMoney(before) + ' a ' + C.formatMoney(res.remito.total) + (detailed && C.has(state, 'stock') ? '. Lo que sacaste volvió al stock' : '') + (cr > 0 && X.remitoBalance(res.state, res.remito).paid > res.remito.total ? '. Lo pagado de más queda a favor' : ''));
     };
-    const addArt = a => { const ex = f.lines.find(x => x.articleId === a.id); if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { const ln = S.lineFromArticle(a, 1); f.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', '') }); } render(); focusLater('fix-scan'); };
+    const addArt = a => { const ex = f.lines.find(x => x.articleId === a.id && !lineDisc(x)); if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { const ln = S.lineFromArticle(a, 1); f.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', '') }); } render(); focusLater('fix-scan'); };
     return h('div', { class: 'confirm', id: 'fix-form' }, h('strong', null, 'Corregir el remito ' + r.number),
       h('span', { class: 'small' }, 'Mantiene el número. ' + (detailed ? 'Cambiá cantidades o sacá renglones: lo que sacás vuelve al stock. ' : 'Corregí el total y las unidades. ') + 'La cuenta del cliente se ajusta sola y queda en el historial.' + (r.source !== 'propio' ? ' Si después se vuelve a importar, se respeta esta corrección.' : '')),
       detailed ? [C.has(state, 'stock') ? scanBox({ id: 'fix-scan', placeholder: 'Escaneá o buscá para agregar un artículo', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
