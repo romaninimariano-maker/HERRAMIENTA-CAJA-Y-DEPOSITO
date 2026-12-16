@@ -1,0 +1,6 @@
+{
+  "buildCommand": "node tools/build.js --cloud",
+  "outputDirectory": "web",
+  "installCommand": "echo sin dependencias",
+  "framework": null
+}

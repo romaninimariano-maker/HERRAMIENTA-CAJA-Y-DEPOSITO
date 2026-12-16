@@ -4597,6 +4597,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const txt = C.serialize(state);
     try { localStorage.setItem(STORE_KEY, txt); storageOk = true; storedChars = txt.length; }
     catch (e) { storageOk = false; }
+    if (storageOk && window.Nube) window.Nube.changed();
   }
   // Regla: nunca deuda y saldo a favor juntos; si pasa, se descuenta solo.
   function settle(s) { const r = X.settleCredits(s, today()); return r.settled.length ? r.state : s; }
@@ -4608,7 +4609,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
 
   if (window.claude && typeof window.claude.use === 'function') {
     window.claude.use('downloads').then(d => { downloads = d; render(); }).catch(() => {});
-  }
+  } else if (window.Nube) downloads = window.Nube.downloads;
 
   /* ---------- Ayudas para armar el DOM (sin innerHTML con datos) ---------- */
   function h(tag, attrs, ...kids) {
@@ -5078,13 +5079,13 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     addReportsBack(route, body);
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
-        h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, EDITION.real ? EDITION.name + ' · datos reales' : 'Cadelo de prueba'))),
+        h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo' : 'Cadelo de prueba'))),
         h('nav', { class: 'nav', 'aria-label': 'Secciones' }, nav),
         h('div', { class: 'side-foot' },
           !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : storagePct() >= 70 ? h('a', { class: 'msg warn', href: '#configuracion', id: 'side-space' }, 'Espacio usado: ' + storagePct() + ' %. Mirá Configuración → Espacio.') : null,
           h('span', null, 'Datos guardados en este navegador.'),
           downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
-      h('main', { class: 'main' }, h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
+      h('main', { class: 'main' }, h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo · versión de prueba en la nube' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
   }
 
   // Al entrar a una sección desde el menú, vuelve a su pantalla principal.
