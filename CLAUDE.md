@@ -19,7 +19,7 @@ que facturan entre $3M y $100M por mes. Nombre provisorio; falta definir el nomb
 - Antes de dar algo por hecho, probarlo en un teléfono simulado y contar qué se probó y qué no.
 
 ## Límites
-- **No tocar** el repositorio `rentabilidad-real` ni su app publicada. Es otro proyecto.
+- `rentabilidad-real`: desde el 16/12/2026 Mariano autorizó trabajar también en ese repositorio y su app (para subirla a Vercel + Supabase). Rigen las mismas reglas: no cambiar nada sin «arrancá».
 - **Privacidad:** este repositorio es público. No subir datos reales de clientas (nombres, direcciones, teléfonos, importes).
   Para pruebas, usar datos inventados.
 
