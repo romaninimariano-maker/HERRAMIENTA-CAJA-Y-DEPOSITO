@@ -39,11 +39,22 @@ if (process.argv.includes('--cloud')) {
   const conf = JSON.parse(r('cloud.config.json'));
   const app = r('src/ui/app.js').replace(/<\/script/gi, '<\\/script');
   const cloud = html
-    .replace('<title>Cadelo</title>', '<title>Cadelo</title>\n<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n<meta name="theme-color" content="#0d7468">')
+    .replace('<title>Cadelo</title>', '<title>Cadelo</title>\n<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">')
     .replace('<script>\n' + r('src/ui/app.js'), () => '<script>\n' + r('src/cloud/nube.js') + '\n</script>\n<script>\nwindow.CADELO_EDITION = { name: "Cadelo", cloud: true };\nwindow.CadeloArrancar = function () {\n' + app + '\n};\nNube.start({ url: ' + JSON.stringify(conf.url) + ', key: ' + JSON.stringify(conf.key) + ', app: "cadelo", storeKey: "cadelo.state.v1", title: "Cadelo", look: "cadelo", onReady: window.CadeloArrancar });');
   if (cloud === html) throw new Error('No encontré dónde enganchar la nube');
-  const doc = '<!doctype html><html lang="es-AR"><head><meta charset="utf-8"></head><body>' + cloud + '</body></html>';
-  fs.mkdirSync(path.join(__dirname, '..', 'web'), { recursive: true });
+  // Acceso directo: ícono, nombre y colores para la pantalla de inicio (y que abra sin señal).
+  const pwa = '<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icono-192.png"><link rel="apple-touch-icon" href="icono-180.png">' +
+    '<meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">' +
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Cadelo">';
+  const doc = '<!doctype html><html lang="es-AR"><head><meta charset="utf-8">' + pwa + '</head><body>' + cloud + '</body></html>';
+  const web = path.join(__dirname, '..', 'web');
+  fs.mkdirSync(web, { recursive: true });
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'pwa'))) fs.copyFileSync(path.join(__dirname, '..', 'pwa', f), path.join(web, f));
+  fs.writeFileSync(path.join(web, 'manifest.webmanifest'), JSON.stringify({
+    name: 'Cadelo', short_name: 'Cadelo', description: 'Caja, depósito y logística', lang: 'es-AR', start_url: '/', scope: '/', display: 'standalone',
+    background_color: '#000000', theme_color: '#000000',
+    icons: [{ src: 'icono-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icono-512.png', sizes: '512x512', type: 'image/png' }, { src: 'icono-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
+  }, null, 2));
   fs.writeFileSync(path.join(__dirname, '..', 'web', 'index.html'), doc);
   console.log('web/index.html', (doc.length / 1024).toFixed(1) + ' KB');
   process.exit(0);

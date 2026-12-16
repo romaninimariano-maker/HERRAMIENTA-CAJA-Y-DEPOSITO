@@ -142,6 +142,11 @@ html.nb-inst{--nb-acc:#c2410c}
 .nb-phrase{font:500 clamp(18px,5vw,24px)/1.35 Figtree,system-ui,sans-serif;color:#d8d8d8;opacity:0;transform:translateY(8px);transition:opacity .7s,transform .7s}
 .nb-phrase em{color:#ff6b1a;font-style:normal;font-weight:700}
 .nb-phrase.on{opacity:1;transform:none}
+#nube-instalar{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9996;width:min(400px,calc(100vw - 20px));background:#000;color:#fff;border-left:8px solid #ff6b1a;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;font:15px Figtree,"Segoe UI",system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+#nube-instalar strong{font-size:16px}#nube-instalar .m{color:#cfcfcf;font-size:14px;line-height:1.4}#nube-instalar ol{margin:0;padding-left:20px;color:#e6e6e6;font-size:14px;line-height:1.5}
+#nube-instalar .row{display:flex;gap:8px;flex-wrap:wrap}
+#nube-instalar button{font:inherit;font-weight:700;font-size:15px;padding:10px 14px;border-radius:10px;border:1px solid #3a3a3a;background:#121212;color:#fff;cursor:pointer}
+#nube-instalar button.p{background:#ff6b1a;border-color:#ff6b1a;color:#160a02;font-weight:800}
 @media (prefers-reduced-motion:reduce){#nube-splash *{animation:none!important;transition:none!important}}
 `));
   }
@@ -167,6 +172,7 @@ html.nb-inst{--nb-acc:#c2410c}
         : el('div', { class: 'm' }, TXT[status] + (status === 'ok' ? '. Entrá con esta cuenta en otro aparato y vas a ver lo mismo.' : '')),
       el('div', { class: 'row' },
         conflict ? null : el('button', { type: 'button', id: 'nube-refrescar', onclick: () => { if (meta.dirty) { push(false); return; } bringCloud().catch(() => setStatus('offline')); } }, 'Traer los de la nube'),
+        instalada() ? null : el('button', { type: 'button', id: 'nube-acceso', onclick: () => { panelOpen = false; paintPanel(); showInstall(true); } }, 'Acceso directo'),
         el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
         el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
   }
@@ -228,9 +234,46 @@ html.nb-inst{--nb-acc:#c2410c}
     location.reload();
   }
 
+  /* ---------- Acceso directo (instalar en la pantalla de inicio) ---------- */
+  let promptInstalar = null;
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptInstalar = e; if (document.getElementById('nube-instalar')) showInstall(true); });
+    window.addEventListener('appinstalled', () => { promptInstalar = null; const c = document.getElementById('nube-instalar'); if (c) c.remove(); });
+  }
+  const instalada = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  const esIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  function showInstall(force) {
+    const old = document.getElementById('nube-instalar'); if (old) old.remove();
+    if (instalada() || !sess) return;
+    if (!force && read(K('acceso'), null)) return;
+    const name = cfg.title;
+    const cerrar = () => { write(K('acceso'), 1); box.remove(); };
+    let cuerpo, acciones;
+    if (promptInstalar) {
+      cuerpo = el('div', { class: 'm' }, 'Queda un ícono en tu pantalla de inicio y se abre con un toque, como una app.');
+      acciones = el('button', { type: 'button', class: 'p', id: 'nube-instalar-si', onclick: async () => {
+        const pr = promptInstalar; promptInstalar = null;
+        try { pr.prompt(); const r = await pr.userChoice; if (r && r.outcome === 'accepted') { write(K('acceso'), 1); box.remove(); return; } } catch (e) { /* nada */ }
+        showInstall(true);
+      } }, 'Agregar');
+    } else if (esIphone()) {
+      cuerpo = el('ol', null, el('li', null, 'Abrí esta página en Safari.'), el('li', null, 'Tocá el botón Compartir (el cuadrado con la flecha para arriba).'), el('li', null, 'Elegí «Agregar a inicio» y después «Agregar».'));
+    } else {
+      cuerpo = el('ol', null, el('li', null, 'Abrí el menú del navegador (los tres puntos ⋮ o el botón Compartir).'), el('li', null, 'Elegí «Instalar app» o «Agregar a la pantalla de inicio».'));
+    }
+    const box = el('div', { id: 'nube-instalar', role: 'dialog', 'aria-label': 'Acceso directo' },
+      el('strong', null, 'Poné ' + name + ' en tu pantalla de inicio'), cuerpo,
+      el('div', { class: 'row' }, acciones || null, el('button', { type: 'button', id: 'nube-instalar-no', onclick: cerrar }, 'Ocultar')));
+    document.body.append(box);
+  }
+  function registerSW() {
+    if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.hostname !== 'localhost')) return;
+    navigator.serviceWorker.register('sw.js').catch(() => { /* sin acceso directo sin conexión */ });
+  }
+
   /* ---------- Arranque ---------- */
   async function start(options) {
-    cfg = options; css(); if (INST()) document.documentElement.classList.add('nb-inst');
+    cfg = options; css(); registerSW(); if (INST()) document.documentElement.classList.add('nb-inst');
     const intro = INST() && !sessionStorage.getItem('nube.intro') ? splash() : Promise.resolve();
     try { sessionStorage.setItem('nube.intro', '1'); } catch (e) { /* nada */ }
     sess = read(K('session'), null);
@@ -263,6 +306,7 @@ html.nb-inst{--nb-acc:#c2410c}
     const app = document.getElementById('app'); if (app) app.style.display = '';
     cfg.onReady();
     paintPill();
+    setTimeout(() => showInstall(false), 2500);
     if (meta.dirty && online && !conflict) schedule(300);
     window.addEventListener('online', () => { if (meta.dirty) schedule(300); });
     setInterval(() => { if (meta.dirty && !busy && !conflict) push(false); }, 30000);
@@ -286,5 +330,5 @@ html.nb-inst{--nb-acc:#c2410c}
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     },
   };
-  root.Nube = { start, changed, downloads };
+  root.Nube = { start, changed, downloads, showInstall };
 })(typeof self !== 'undefined' ? self : this);

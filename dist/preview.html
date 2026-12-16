@@ -5016,7 +5016,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'primary', id: 'start', onclick: () => set({ ...state, setupStep: 1 }) }, 'Empezar'),
         h('span', { class: 'btn file-btn' }, 'Restaurar un respaldo', restoreInput())),
-      h('p', { class: 'muted small' }, 'Versión demo. Tus datos se guardan solo en este navegador: no viajan a ningún servidor. Descargá un respaldo de vez en cuando.'),
+      h('p', { class: 'muted small' }, window.Nube ? 'Tus datos se guardan en tu cuenta: los ves igual desde la compu o el teléfono entrando con tu usuario y contraseña.' : 'Versión demo. Tus datos se guardan solo en este navegador: no viajan a ningún servidor. Descargá un respaldo de vez en cuando.'),
       h('p', { class: 'muted small' }, C.PLANS[C.planOf(state)].label + ' · ', h('button', { type: 'button', class: 'ghost', id: 'welcome-plan', style: 'min-height:auto;padding:0 4px', onclick: () => { welcomePlans = !welcomePlans; render(); } }, 'Habilitación (solo Cadelo)')),
       welcomePlans ? planChooser() : null));
   }
