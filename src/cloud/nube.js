@@ -355,9 +355,11 @@ html.nb-inst{--nb-acc:#c2410c}
     });
   }
   // Con usuarios (cfg.users): mail y clave del negocio + usuario. switching = «Cambiar de usuario» (se puede cancelar).
-  function showLogin(msg, { switching = false } = {}) {
+  function showLogin(msg, { switching = false, unlock = null } = {}) {
+    // unlock = al abrir la app: pide la clave y el usuario de nuevo (un aparato lo usan varias personas).
     const prevUser = sess && sess.userId;
-    if (!switching) { sess = null; write(K('session'), null); const p = document.getElementById('nube-pill'); if (p) p.remove(); }
+    const keepOpen = switching || !!unlock;
+    if (!keepOpen) { sess = null; write(K('session'), null); const p = document.getElementById('nube-pill'); if (p) p.remove(); }
     panelOpen = false; paintPanel();
     const old = document.getElementById('nube-login'); if (old) old.remove();
     const err = el('p', { class: 'err', role: 'alert' }, msg || '');
@@ -373,22 +375,35 @@ html.nb-inst{--nb-acc:#c2410c}
     const form = el('form', { onsubmit: async e => {
       e.preventDefault(); btn.disabled = true; btn.textContent = 'Entrando…'; err.style.display = 'none';
       const keepSess = sess;
-      let m; try { m = await signIn(email.value, pass.value); } catch (x) { m = 'No hay conexión. Revisá internet y probá de nuevo.'; }
-      if (m) { if (switching) { sess = keepSess; write(K('session'), sess); } fail(m); return; }
+      const back = () => { if (keepOpen) { sess = keepSess; write(K('session'), sess); } };
+      const mail = email.value.trim().toLowerCase();
+      let m, offline = false; try { m = await signIn(email.value, pass.value); } catch (x) { offline = true; m = 'No hay conexión. Revisá internet y probá de nuevo.'; }
+      if (offline && unlock && U) {
+        // Sin internet: se compara con la última clave que se usó en este aparato y con los usuarios que ya tiene.
+        back();
+        const lk = read(K('lock'), null);
+        if (!lk || lk.mail !== mail || lk.h !== (await hashKey(mail, pass.value, lk.salt))) { fail('Sin internet: el mail o la clave no coinciden con los que se usaron en este aparato.'); return; }
+        const um = pickUserLocal(user.value); if (um) { fail(um); return; }
+        box.remove(); unlock(); return;
+      }
+      if (m) { back(); fail(m); return; }
       if (U) {
-        write(K('mail'), email.value.trim().toLowerCase());
+        write(K('mail'), mail);
         let um; try { um = await pickUser(user.value); } catch (x) { um = 'No hay conexión. Revisá internet y probá de nuevo.'; }
-        if (um) { if (switching) { sess = keepSess; write(K('session'), sess); } else { sess = null; write(K('session'), null); } fail(um); return; }
-        if (switching && prevUser && prevUser !== sess.userId) {
+        if (um) { if (keepOpen) back(); else { sess = null; write(K('session'), null); } fail(um); return; }
+        await saveLock(mail, pass.value);
+        if (unlock && prevUser === sess.userId) { box.remove(); unlock(); return; }
+        if (keepOpen && prevUser && prevUser !== sess.userId) {
           // Otra cuenta: los datos de este navegador eran de la anterior.
           if (meta && meta.mode === 'rec' && SY.pending(ctxNow(), conflictKeys()).length && !(await ask('Hay cambios sin subir', 'Hay cambios de la otra cuenta que todavía no llegaron a la nube. Si seguís, se pierden.', 'Seguir igual', 'Quedarme'))) { sess = keepSess; write(K('session'), sess); fail('No se cambió de cuenta.'); return; }
           write(K('meta'), null); try { localStorage.removeItem(cfg.storeKey); localStorage.removeItem(K('base')); } catch (x) { /* nada */ }
         }
       }
+      try { sessionStorage.setItem('nube.recien', '1'); } catch (x) { /* nada */ }
       location.reload();
     } },
       INST() ? mark() : el('h1', null, cfg.title),
-      switching ? el('p', null, 'Cambiar de usuario: poné el mail y la clave del negocio y tu usuario.') : INST() ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
+      switching ? el('p', null, 'Cambiar de usuario: poné el mail y la clave del negocio y tu usuario.') : unlock ? el('p', null, 'Para entrar, poné la clave del negocio y tu usuario.') : INST() ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
       el('label', { for: 'nube-email' }, U ? 'Mail del negocio' : INST() ? 'Usuario' : 'Mail', email),
       el('label', { for: 'nube-pass' }, U ? 'Clave del negocio' : INST() ? 'Contraseña' : 'Clave', pass),
       U ? el('label', { for: 'nube-usuario' }, 'Tu usuario', user) : null,
@@ -398,6 +413,7 @@ html.nb-inst{--nb-acc:#c2410c}
     box.append(form);
     document.body.append(box);
     if (!switching) { const app = document.getElementById('app'); if (app) app.style.display = 'none'; }
+    if (unlock) { const p = document.getElementById('nube-pill'); if (p) p.style.display = 'none'; }
     setTimeout(() => { try { (email.value ? (pass) : email).focus(); } catch (x) { /* nada */ } }, 50);
   }
   /* ---------- Usuarios de la cuenta ---------- */
@@ -415,6 +431,28 @@ html.nb-inst{--nb-acc:#c2410c}
     if (!u) return 'No hay un usuario «' + n + '» en esta cuenta. Pedile al dueño que lo cree en Configuración → Usuarios.';
     write(K('user'), { id: u.id, name: u.name, role: u.role });
     return null;
+  }
+  // Sin internet: el usuario se busca en los datos que ya tiene este aparato.
+  function pickUserLocal(name) {
+    const n = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!n || !ukey(n)) return 'Escribí tu usuario.';
+    const st = readJSON(cfg.storeKey, {}) || {};
+    const u = (Array.isArray(st.users) ? st.users : []).find(x => x && x.active !== false && ukey(x.name) === ukey(n));
+    if (!u) return 'No hay un usuario «' + n + '» en esta cuenta. Pedile al dueño que lo cree en Configuración → Usuarios.';
+    write(K('user'), { id: u.id, name: u.name, role: u.role });
+    return null;
+  }
+  // Guarda una huella de la clave (no la clave) para poder entrar sin internet.
+  async function hashKey(mail, pass, salt) {
+    try {
+      const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + '|' + mail + '|' + pass));
+      return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+    } catch (e) { return null; }
+  }
+  async function saveLock(mail, pass) {
+    const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const h = await hashKey(mail, pass, salt);
+    if (h) write(K('lock'), { mail, salt, h });
   }
   // Al abrir: confirma el usuario contra los datos (si lo dieron de baja, no entra).
   function ensureUser() {
@@ -457,7 +495,7 @@ html.nb-inst{--nb-acc:#c2410c}
       await syncNow();
       if (SY.pending(ctxNow(), conflictKeys()).length && !(await ask('Hay cambios sin subir', 'Hay cambios que todavía no llegaron a la nube. Si salís ahora, se pierden.', 'Salir igual', 'Quedarme'))) return;
       try { await call('/auth/v1/logout', { method: 'POST' }); } catch (e) { /* nada */ }
-      write(K('session'), null); write(K('meta'), null); write(K('user'), null);
+      write(K('session'), null); write(K('meta'), null); write(K('user'), null); write(K('lock'), null);
       try { localStorage.removeItem(cfg.storeKey); localStorage.removeItem(K('base')); } catch (e) { /* nada */ }
       location.reload(); return;
     }
@@ -525,6 +563,12 @@ html.nb-inst{--nb-acc:#c2410c}
         const um = ensureUser();
         if (um) { await intro; showLogin(um); return; }
         if (SY.pending(ctxNow(), conflictKeys()).length) schedule(300);
+        // Cada vez que se abre: clave del negocio y usuario (el aparato lo pueden usar varias personas).
+        await intro;
+        let recien = false; try { recien = !!sessionStorage.getItem('nube.recien'); sessionStorage.removeItem('nube.recien'); } catch (e) { /* nada */ }
+        if (!recien) await new Promise(res => showLogin(null, { unlock: res }));
+        const um2 = ensureUser(); if (um2) { showLogin(um2); return; }
+        const pl = document.getElementById('nube-pill'); if (pl) pl.style.display = '';
       }
       await intro;
       const app = document.getElementById('app'); if (app) app.style.display = '';
