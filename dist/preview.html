@@ -284,6 +284,11 @@ button.al-row:hover, button.al-row[aria-pressed="true"] { border-color: var(--ac
 .meter-bad > span { background: var(--danger); }
 a.msg { display: block; text-decoration: none; color: inherit; }
 
+/* Atajos de la ficha del cliente */
+.shortcuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.shortcut { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; min-height: 56px; }
+.shortcut > span:first-child { font-weight: 600; }
+
 </style>
 <div id="app"></div>
 <script>
@@ -6378,6 +6383,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     if (m === 'ficha') return viewClientCard();
     if (m === 'importar') return viewClientImport();
     if (m === 'repetidas') return viewDuplicates();
+    if (m === 'devol') return viewDevolCambio();
     const dups = K.findDuplicates(state.clients, state.notDuplicates);
     const sorted = state.clients.slice().sort((a, b) => a.name.localeCompare(b.name, 'es'));
     return h('div', { class: 'page' },
@@ -6455,6 +6461,19 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-save-b', onclick: saveDraft }, 'Guardar cambios'), h('button', { type: 'button', id: 'cli-cancel-b', onclick: discard }, 'Cancelar')));
   }
 
+  // Atajos: cada acción vive en su área; desde acá se va con el cliente ya elegido.
+  function clientShortcuts(c) {
+    const dep = C.has(state, 'deposito');
+    const cg = dep ? G.openFor(state, c.id) : null;
+    const sc = (id, label, where, fn) => h('button', { type: 'button', class: 'shortcut', id, onclick: fn }, h('span', null, label), h('span', { class: 'small muted' }, 'va a ' + where));
+    return h('section', { class: 'card', id: 'cli-atajos' }, h('h3', null, 'Hacer algo con este cliente'),
+      h('div', { class: 'shortcuts' },
+        sc('cli-go-cobrar', 'Cobrar', 'Caja', () => { cobroForm = newCobro(c.id); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-amount'); }),
+        dep ? sc('cli-go-remito', 'Generar remito', 'Remitos', () => { draft = newDraft(); draft.clientId = c.id; presetAlias(draft, c); remitoUI = { mode: 'nuevo' }; flash = null; location.hash = '#remitos'; render(); scrollTop(); }) : null,
+        dep ? sc('cli-go-carga', cg ? 'Seguir la carga' : 'Empezar carga', 'Remitos', () => startCarga(c.id)) : null,
+        sc('cli-go-devol', 'Devolución o cambio', dep ? 'Remitos' : 'Clientes', () => openDevol(c.id, c.id))));
+  }
+
   // Ficha para mirar: arriba lo que más se consulta (cuenta, carga, compras); abajo los datos.
   function viewClientRead(c) {
     const acc = (state.accounts || []).find(a => a.id === c.aliasAccId && a.alias);
@@ -6464,6 +6483,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha del cliente · ' + (c.code || '')), h('h1', null, c.name)),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cli-edit', onclick: () => { clientUI = { ...clientUI, edit: true, draft: null, draftFor: null, dirty: false, leaving: false }; flash = null; render(); scrollTop(); } }, 'Modificar datos'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      clientShortcuts(c),
       clientAccountCard(c),
       C.has(state, 'deposito') ? clientCargaCard(c) : null,
       clientPurchases(c),
@@ -6612,6 +6632,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     if (m === 'importar') return viewRemitoImport();
     if (m === 'detalle') return viewRemitoDetail();
     if (m === 'mandar') return viewRemitoMandar();
+    if (m === 'devol') return viewDevolCambio();
     const ns = R.notSent(state), zero = R.zeroAmount(state), hoy = R.madeOn(state, today());
     const VIEWS = { sindesc: ['Sin descargar', ns], cero: ['En $ 0', zero], hoy: ['Hechos hoy', hoy.list] };
     const view = remFilter.view && VIEWS[remFilter.view] ? remFilter.view : null;
@@ -6626,6 +6647,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Remitos'), h('h1', null, state.remitos.length ? state.remitos.length + ' remitos' : 'Tus remitos')),
         h('div', { class: 'row' },
           h('button', { type: 'button', id: 'rem-import', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; flash = null; render(); } }, 'Importar desde Excel'),
+          h('button', { type: 'button', id: 'rem-devol', onclick: () => openDevol(null, null) }, 'Devolución o cambio'),
           h('button', { type: 'button', id: 'rem-carga', onclick: () => { startCarga(null); } }, 'Cargar'),
           h('button', { type: 'button', class: 'primary', id: 'rem-new', onclick: () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; flash = null; render(); focusLater('rem-client'); } }, 'Generar remito'))),
       openCargasCard(),
@@ -7775,7 +7797,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   }
 
   /* ----- Cambio de mercadería ----- */
-  function exchangeBox(c, ex) {
+  function exchangeBox(c, ex, done) {
     const add = side => a => { const l = ex[side]; const x = l.find(y => y.articleId === a.id); if (x) x.qty++; else l.push({ articleId: a.id, qty: 1 }); render(); focusLater(side === 'in' ? 'ex-in' : 'ex-out'); };
     const valIn = ex.in.reduce((t, x) => t + x.qty * V.salePrice(state, c.id, x.articleId).price, 0);
     const valOut = ex.out.reduce((t, x) => t + x.qty * ((articleById(x.articleId) || {}).price || 0), 0);
@@ -7785,7 +7807,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const go = () => {
       const r = V.exchange(state, { date: ex.date, clientId: c.id, inItems: ex.in, outItems: ex.out });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-      flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state);
+      flash = null; set(r.state); done(true);
       toast(r.kind === 'mismo' ? 'Cambio anotado: mismo artículo, el stock no cambia' : r.diff > 0 ? 'Cambio hecho: remito ' + r.remito.number + ', falta pagar ' + C.formatMoney(r.diff) : r.diff < 0 ? 'Cambio hecho: le quedan ' + C.formatMoney(-r.diff) + ' a favor' : 'Cambio hecho: no hay diferencia de plata');
     };
     return h('div', { class: 'card flat', id: 'exchange-box', style: 'background:var(--surface-2)' }, h('strong', null, 'Cambio de mercadería'),
@@ -7796,7 +7818,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       ex.in.length && ex.out.length ? h('div', { class: 'msg info', id: 'ex-summary' }, same ? 'Es el mismo artículo (por ejemplo, otro talle con el mismo código): el stock no cambia y no hay plata. Queda anotado en la ficha.'
         : diff > 0 ? ['Lo nuevo sale ', h('strong', null, C.formatMoney(diff)), ' más. Se arma un remito y queda esa diferencia para pagar.']
         : diff < 0 ? ['Lo nuevo sale ', h('strong', null, C.formatMoney(-diff)), ' menos. Esa diferencia le queda a favor.'] : 'Mismo precio: entra uno al stock y sale el otro. No hay plata.') : null,
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ex-save', onclick: go }, 'Hacer el cambio'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; flash = null; render(); } }, 'Cancelar')));
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ex-save', onclick: go }, 'Hacer el cambio'), h('button', { type: 'button', onclick: () => { flash = null; done(false); } }, 'Cancelar')));
   }
 
   /* ----- Cuenta corriente en la ficha del cliente ----- */
@@ -7824,8 +7846,8 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const lim = G.daysFor(state, c.id);
     return h('section', { class: 'card', id: 'cli-carga' }, h('h3', null, 'Carga'),
       cg ? h('div', { class: 'msg ' + (G.listOpen(state, today()).find(x => x.carga.id === cg.id).overdue ? 'warn' : 'info') + ' row between' }, h('span', null, 'Carga abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Todavía no es deuda.'),
-          h('button', { type: 'button', id: 'cli-carga-go', onclick: () => startCarga(c.id) }, 'Seguir cargando'))
-        : h('div', { class: 'row between' }, h('span', { class: 'muted small' }, 'No tiene una carga abierta.'), h('button', { type: 'button', id: 'cli-carga-go', onclick: () => startCarga(c.id) }, 'Empezar carga')),
+          null)
+        : h('p', { class: 'muted small' }, 'No tiene una carga abierta.'),
       h('p', { class: 'small muted' }, 'Avisa si la carga lleva más de ' + plural(lim, 'día', 'días') + (c.cargaDays ? ' (propio de este cliente).' : ' (el general de Configuración).') + ' Se cambia en «Modificar datos».'));
   }
 
@@ -7834,10 +7856,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   const monthShort = ym => { const n = MESES[Number(ym.slice(5, 7)) - 1]; return n.charAt(0).toUpperCase() + n.slice(1, 3) + ' ' + ym.slice(0, 4); };
   function clientAccountCard(c) {
     const ca = X.clientAccount(state, c.id);
-    const u = clientUI.ret;
-    const policy = (state.policy && state.policy.refunds) || 'saldo';
     const cs = X.creditStatus(state, c.id, today());
-    const ex = clientUI.exch;
     const pm = X.clientPurchasesByMonth(state, c.id);
     const mes = clientUI.mes && pm.months.find(m => m.ym === clientUI.mes) ? pm.months.find(m => m.ym === clientUI.mes) : null;
     const shownMonths = clientUI.mesMas ? pm.months : pm.months.slice(0, 12);
@@ -7851,14 +7870,18 @@ a.msg { display: block; text-decoration: none; color: inherit; }
         cs.expired ? h('div', { class: 'row', style: 'margin-top:6px' }, confirming === 'wo-' + c.id ? [h('span', { class: 'small' }, 'Se da de baja ' + C.formatMoney(cs.expired) + ' vencido. No mueve plata.'), h('button', { type: 'button', class: 'danger solid', id: 'credit-wo-yes', onclick: () => { confirming = null; if (apply(X.writeOffCredit(state, { date: today(), clientId: c.id }))) toast('Saldo vencido dado de baja'); } }, 'Sí, dar de baja'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'No')]
           : h('button', { type: 'button', id: 'credit-wo', onclick: () => { confirming = 'wo-' + c.id; render(); } }, 'Dar de baja lo vencido')) : null) : null,
       h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'primary', id: 'cli-cobrar', onclick: () => { cobroForm = newCobro(c.id); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; focusLater('cob-amount'); } }, 'Registrar un cobro'),
         h('button', { type: 'button', id: 'cli-resumen', 'aria-pressed': String(!!clientUI.stmt), onclick: () => { clientUI = { ...clientUI, stmt: !clientUI.stmt }; render(); } }, 'Resumen de cuenta'),
-        !u && !ex ? h('button', { type: 'button', id: 'cli-devol', onclick: () => { clientUI = { ...clientUI, ret: { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } }; render(); } }, 'Registrar devolución') : null,
-        !u && !ex && C.has(state, 'stock') && (state.articles || []).length ? h('button', { type: 'button', id: 'cli-cambio', onclick: () => { clientUI = { ...clientUI, exch: { in: [], out: [], date: today() } }; render(); focusLater('ex-in'); } }, 'Cambio') : null),
+        null),
       clientUI.stmt ? statementBox(c) : null,
-      ex ? exchangeBox(c, ex) : null,
       (state.exchanges || []).some(x => x.clientId === c.id) ? h('details', { class: 'small' }, h('summary', null, 'Cambios'), h('ul', { style: 'margin:0;padding-left:20px' }, state.exchanges.filter(x => x.clientId === c.id).slice().reverse().map(x => h('li', null, fmtDate(x.date) + ' · ' + x.note)))) : null,
-      u ? h('div', { class: 'card flat', style: 'background:var(--surface-2)' }, h('strong', null, 'Devolución de mercadería'),
+      null);
+  }
+
+  // Devolución de mercadería de un cliente (vive en Remitos → Devolución o cambio).
+  function returnBox(c, u, done) {
+    const ca = X.clientAccount(state, c.id);
+    const policy = (state.policy && state.policy.refunds) || 'saldo';
+    return h('div', { class: 'card flat', style: 'background:var(--surface-2)' }, h('strong', null, 'Devolución de mercadería'),
         ca.debt > 0 && !u.refund ? h('p', { class: 'small', id: 'ret-debt-note' }, 'Debe ' + C.formatMoney(ca.debt) + ': la devolución se descuenta de su deuda, empezando por el remito más viejo. Si sobra, queda a favor.') : null,
         h('p', { class: 'small muted' }, policy === 'saldo' ? 'Tu negocio no devuelve dinero: el importe queda como saldo a favor para la próxima compra.' : policy === 'dinero' ? 'Tu negocio devuelve el dinero.' : 'Elegí si queda a favor o se devuelve la plata.'),
         C.has(state, 'stock') && (state.articles || []).length ? h('div', { class: 'stack', style: 'gap:6px' }, h('span', { class: 'small', style: 'font-weight:600' }, '¿Qué devolvió? (vuelve al stock)'),
@@ -7878,10 +7901,49 @@ a.msg { display: block; text-decoration: none; color: inherit; }
           const r = withItems ? V.returnGoods(state, { date: u.date, clientId: c.id, items: u.items, reason: C.cleanName(u.reason) ? 'Devolución: ' + u.reason : null, refund: u.refund, accountId: u.accountId })
             : X.registerReturn(state, { date: u.date, clientId: c.id, amount: u.amount, reason: u.reason, refund: u.refund, accountId: u.accountId });
           if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-          flash = null; clientUI = { mode: 'ficha', id: c.id }; set(r.state);
+          flash = null; set(r.state); done(true);
           const amt = withItems ? r.amount : C.parseMoney(u.amount);
           toast((u.refund ? 'Devolución registrada' : r.applied ? 'Se descontaron ' + C.formatMoney(r.applied) + ' de su deuda' + (amt > r.applied ? ' y quedan ' + C.formatMoney(C.round2(amt - r.applied)) + ' a favor' : '') : 'Saldo a favor registrado') + (withItems ? '. Volvió al stock.' : ''));
-        } }, 'Registrar'), h('button', { type: 'button', onclick: () => { clientUI = { mode: 'ficha', id: c.id }; render(); } }, 'Cancelar'))) : null);
+        } }, 'Registrar'), h('button', { type: 'button', onclick: () => { flash = null; done(false); } }, 'Cancelar')));
+  }
+
+  // Devolución o cambio: un solo lugar (Remitos; si no usa remitos, desde Clientes).
+  let devUI = { clientId: null, kind: null, from: null };
+  function openDevol(clientId, from) {
+    devUI = { clientId: clientId || null, kind: null, from: from || null };
+    flash = null;
+    if (C.has(state, 'deposito')) { remitoUI = { mode: 'devol' }; location.hash = '#remitos'; }
+    else { clientUI = { mode: 'devol' }; location.hash = '#clientes'; }
+    render(); scrollTop();
+  }
+  function viewDevolCambio() {
+    const fromFicha = devUI.from && state.clients.some(x => x.id === devUI.from);
+    const leave = () => { const f = devUI.from; devUI = { clientId: null, kind: null, from: null }; flash = null;
+      if (remitoUI.mode === 'devol') remitoUI = { mode: 'list' }; if (clientUI.mode === 'devol') clientUI = { mode: 'list' };
+      if (f && state.clients.some(x => x.id === f)) { clientUI = { mode: 'ficha', id: f }; location.hash = '#clientes'; }
+      else if (C.has(state, 'deposito')) remitoUI = { mode: 'list' }; else clientUI = { mode: 'list' };
+      render(); scrollTop(); };
+    const c = devUI.clientId ? clientById(devUI.clientId) : null;
+    const ca = c ? X.clientAccount(state, c.id) : null;
+    const canCambio = C.has(state, 'stock') && (state.articles || []).length;
+    const policy = (state.policy && state.policy.refunds) || 'saldo';
+    const pickKind = k => { devUI = { ...devUI, kind: k, ret: k === 'devol' ? { amount: '', reason: '', refund: policy === 'dinero', accountId: null, date: today() } : null, exch: k === 'cambio' ? { in: [], out: [], date: today() } : null }; flash = null; render(); if (k === 'cambio') focusLater('ex-in'); };
+    const done = ok => { if (ok) { devUI = { ...devUI, kind: null, ret: null, exch: null }; if (devUI.from) { leave(); return; } render(); } else { devUI = { ...devUI, kind: null, ret: null, exch: null }; render(); } };
+    return h('div', { class: 'page' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'devol-back', onclick: leave }, fromFicha ? '← Volver a la ficha del cliente' : C.has(state, 'deposito') ? '← Volver a remitos' : '← Volver a clientes')),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Devolución o cambio'), h('h1', null, c ? c.name : '¿De qué cliente?'))),
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('section', { class: 'card' }, h('h3', null, 'Cliente'),
+        c ? h('div', { class: 'row between', id: 'devol-cli' }, h('div', null, h('strong', null, c.name), h('div', { class: 'small muted' }, ca.debt > 0 ? 'Debe ' + C.formatMoney(ca.debt) : ca.credit > 0 ? 'Tiene ' + C.formatMoney(ca.credit) + ' a favor' : 'Al día')),
+            !devUI.kind ? h('button', { type: 'button', id: 'devol-cambiar-cli', onclick: () => { devUI = { ...devUI, clientId: null }; render(); focusLater('devol-client'); } }, 'Cambiar') : null)
+          : clientPicker({ id: 'devol-client', placeholder: 'Escribí el nombre del cliente', allowCreate: false, onPick: x => { devUI = { ...devUI, clientId: x.id }; render(); } })),
+      c ? h('section', { class: 'card' }, h('h3', null, '¿Qué hace?'),
+        h('div', { class: 'chips' },
+          h('button', { type: 'button', id: 'devol-k-devol', class: 'chip toggle', 'aria-pressed': String(devUI.kind === 'devol'), onclick: () => pickKind('devol') }, 'Devuelve mercadería'),
+          canCambio ? h('button', { type: 'button', id: 'devol-k-cambio', class: 'chip toggle', 'aria-pressed': String(devUI.kind === 'cambio'), onclick: () => pickKind('cambio') }, 'Cambia un artículo por otro') : null),
+        devUI.kind === 'devol' && devUI.ret ? returnBox(c, devUI.ret, done) : null,
+        devUI.kind === 'cambio' && devUI.exch ? exchangeBox(c, devUI.exch, done) : null,
+        (state.exchanges || []).some(x => x.clientId === c.id) ? h('details', { class: 'small' }, h('summary', null, 'Cambios anteriores'), h('ul', { style: 'margin:0;padding-left:20px' }, state.exchanges.filter(x => x.clientId === c.id).slice().reverse().map(x => h('li', null, fmtDate(x.date) + ' · ' + x.note)))) : null) : null);
   }
 
   /* ---------- Depósito ---------- */
