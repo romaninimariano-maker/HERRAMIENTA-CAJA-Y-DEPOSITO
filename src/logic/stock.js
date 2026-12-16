@@ -149,6 +149,29 @@
   function stockOf(state, articleId, upTo = null) {
     return r2(moves(state).filter(m => m.articleId === articleId && (!upTo || m.date <= upTo)).reduce((t, m) => t + m.qty, 0));
   }
+  // Sin stock no se carga: qué artículos de estos renglones no alcanzan.
+  // cargaId: lo apartado en esa carga cuenta como disponible. plus: unidades que ya tomó el remito que se corrige.
+  function shortages(state, lines, { cargaId = null, plus = {} } = {}) {
+    const want = new Map();
+    for (const l of lines || []) {
+      if (!l || !l.articleId) continue;
+      const q = typeof l.qty === 'number' ? l.qty : Number(String(l.qty == null ? '' : l.qty).replace(',', '.')) || 0;
+      want.set(l.articleId, r2((want.get(l.articleId) || 0) + q));
+    }
+    const out = [];
+    for (const [articleId, w] of want) {
+      if (w <= 0) continue;
+      const a = arts(state).find(x => x.id === articleId);
+      const reserved = cargaId ? -moves(state).filter(m => m.kind === 'carga' && m.refId === cargaId && m.articleId === articleId).reduce((t, m) => t + m.qty, 0) : 0;
+      const have = r2(stockOf(state, articleId) + reserved + (plus[articleId] || 0));
+      if (w > have) out.push({ articleId, name: a ? a.name : 'Artículo', want: w, have });
+    }
+    return out;
+  }
+  function shortageText(list) {
+    const fmt = n => String(n).replace('.', ',');
+    return 'No hay stock suficiente: ' + list.map(x => x.name + ' (hay ' + fmt(Math.max(0, x.have)) + ', querés ' + fmt(x.want) + ')').join('; ') + '. Sacá unidades o cargá primero la mercadería que entró.';
+  }
   function stockMap(state) {
     const m = new Map();
     for (const x of moves(state)) m.set(x.articleId, r2((m.get(x.articleId) || 0) + x.qty));
@@ -341,7 +364,7 @@
     TYPES, MOVE_KINDS, REASONS, addRubro, renameRubro, removeRubro,
     priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search, resetStock,
     applyRemito, revertRemito, returnArticles, lineFromArticle, writeOff, WRITE_OFF_REASONS,
-    addMove, stockOf, stockMap, articleMoves, countDiff, applyCount, summary,
+    addMove, stockOf, stockMap, articleMoves, shortages, shortageText, countDiff, applyCount, summary,
     IMPORT_FIELDS, detectColumns, planImport, applyImport, stockStatus, setLimitsBulk, reposicion,
   };
 });

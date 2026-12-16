@@ -137,3 +137,20 @@ test('resumen de stock filtrado por rubro y proveedor', () => {
   assert.deepStrictEqual([r.units, r.atCost, r.atPrice, r.potentialGain], [5, 400, 800, 400]);
   assert.deepStrictEqual([rp.units, rp.atCost, rp.atPrice], [3, 300, 600]);
 });
+
+test('sin stock no se carga: avisa qué falta (cuenta lo apartado y lo que ya tenía el remito)', () => {
+  let s = base();
+  let r = S.addArticle(s, { name: 'Taza', cost: '1000', markup: 50, initialQty: 3 }, '2026-12-01'); s = r.state; const a = r.article;
+  assert.deepStrictEqual(S.shortages(s, [{ articleId: a.id, qty: '3' }]), []);
+  const sh = S.shortages(s, [{ articleId: a.id, qty: '2' }, { articleId: a.id, qty: '2' }]);
+  assert.strictEqual(sh.length, 1); assert.strictEqual(sh[0].want, 4); assert.strictEqual(sh[0].have, 3);
+  assert.match(S.shortageText(sh), /Taza \(hay 3, querés 4\)/);
+  // Lo apartado en la carga propia cuenta como disponible.
+  s = S.addMove(s, { articleId: a.id, qty: -2, kind: 'carga', refId: 'cga1' }).state;
+  assert.strictEqual(S.shortages(s, [{ articleId: a.id, qty: 3 }], { cargaId: 'cga1' }).length, 0);
+  assert.strictEqual(S.shortages(s, [{ articleId: a.id, qty: 3 }]).length, 1);
+  // Al corregir un remito, lo que ya tenía vuelve a contar.
+  assert.strictEqual(S.shortages(s, [{ articleId: a.id, qty: 4 }], { plus: { [a.id]: 3 } }).length, 0);
+  // Renglones escritos a mano no cuentan.
+  assert.deepStrictEqual(S.shortages(s, [{ desc: 'Envío', qty: 1, price: 500 }]), []);
+});

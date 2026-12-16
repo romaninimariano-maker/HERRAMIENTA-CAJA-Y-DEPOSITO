@@ -6,10 +6,14 @@
  * Uso: Nube.start({ url, key, app, storeKey, title, onReady })
  *      Nube.changed()  → avisar que la app guardó algo (se sube a los 1,5 segundos)
  *      Nube.downloads  → descarga común del navegador (fuera de claude.ai)
+ *      Con records: true guarda cosa por cosa (tabla app_records): varias personas cargan a la vez;
+ *      lo que cargan los demás llega solo y se avisa a la app con window.CadeloRemoto(cambió).
  */
 (function (root) {
   'use strict';
   let cfg = null, sess = null, meta = null, timer = null, busy = false, status = 'ok', panelOpen = false, conflict = false;
+  // Modo «cosa por cosa» (cfg.records): varias personas cargan a la vez sin pisarse.
+  let SY = null, conflicts = [], online = true, pollTimer = null, panelShownFor = false;
   const K = s => 'nube.' + cfg.app + '.' + s;
   const read = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const write = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* nada */ } };
@@ -90,12 +94,145 @@
     if (!data || (typeof data === 'object' && !Object.keys(data).length)) localStorage.removeItem(cfg.storeKey);
     else localStorage.setItem(cfg.storeKey, JSON.stringify(data));
   }
-  function schedule(ms = 1500) { clearTimeout(timer); timer = setTimeout(() => push(false), ms); }
+  function schedule(ms = 1500) { clearTimeout(timer); timer = setTimeout(() => (cfg.records ? syncNow() : push(false)), ms); }
   async function bringCloud() {
     const rm = await remote(true);
     if (rm) { putLocal(rm.data); meta.version = rm.version; }
     meta.dirty = false; saveMeta(); location.reload();
   }
+
+  /* ---------- Cosa por cosa (varias personas a la vez) ---------- */
+  const BATCH = 300;
+  function readJSON(k, d) { try { const t = localStorage.getItem(k); return t ? JSON.parse(t) : d; } catch (e) { return d; } }
+  // Estado del aparato: lo de acá (local), lo último acordado con la nube (base) y qué revisión vio de cada cosa.
+  function ctxNow() { return { local: readJSON(cfg.storeKey, {}) || {}, base: readJSON(K('base'), {}) || {}, revs: meta.revs || {} }; }
+  function saveCtx(r, localChanged) {
+    try { localStorage.setItem(K('base'), JSON.stringify(r.base)); } catch (e) { /* nada */ }
+    meta.revs = r.revs; saveMeta();
+    if (localChanged) { try { localStorage.setItem(cfg.storeKey, JSON.stringify(r.local)); } catch (e) { /* nada */ } }
+  }
+  function addConflicts(list) {
+    for (const c of list || []) { conflicts = conflicts.filter(x => x.key !== c.key); conflicts.push(c); }
+    meta.conflicts = conflicts; saveMeta();
+  }
+  const conflictKeys = () => new Set(conflicts.map(c => c.key));
+  async function rpcPush(items, seed) {
+    const r = await call('/rest/v1/rpc/push_records', { method: 'POST', body: JSON.stringify({ items: items.map(({ coll, rid, data, deleted, base }) => ({ coll, rid, data, deleted, base })), p_device: device(), p_by: null, p_seed: !!seed }) });
+    if (!r.ok) throw new NetError('guardado');
+    return r.body;
+  }
+  // Trae de la nube lo que cambió desde la última vez (con un margen, por si algo llegó tarde).
+  async function pullRows(sinceIso) {
+    const out = []; let offset = 0;
+    const filt = sinceIso ? '&updated_at=gte.' + encodeURIComponent(new Date(new Date(sinceIso).getTime() - 120000).toISOString()) : '';
+    for (;;) {
+      const r = await call('/rest/v1/app_records?select=coll,rid,rev,pos,data,deleted,by:by_user,device,updated_at&order=rev.asc&limit=1000&offset=' + offset + filt);
+      if (!r.ok) throw new NetError('lectura');
+      out.push(...r.body);
+      if (r.body.length < 1000) break;
+      offset += 1000;
+    }
+    return out;
+  }
+  function notifyApp(localChanged) { if (typeof window.CadeloRemoto === 'function') { try { window.CadeloRemoto(!!localChanged); } catch (e) { /* nada */ } } }
+  async function syncNow() {
+    if (busy || !meta || meta.mode !== 'rec') return;
+    busy = true;
+    try {
+      if (!(await fresh())) { showLogin('Tu sesión venció: volvé a entrar.'); return; }
+      let any = false;
+      // 1) Subir lo de este aparato.
+      for (let round = 0; round < 3; round++) {
+        const sent = SY.pending(ctxNow(), conflictKeys()).slice(0, BATCH);
+        if (!sent.length) break;
+        setStatus('saving');
+        const res = await rpcPush(sent, false);
+        const before = localStorage.getItem(cfg.storeKey);
+        const r = SY.afterPush(ctxNow(), sent, res);
+        saveCtx(r, r.changed); addConflicts(r.conflicts);
+        if (r.changed || before !== localStorage.getItem(cfg.storeKey)) any = true;
+        any = true;
+      }
+      // 2) Traer lo de los demás.
+      const rows = await pullRows(meta.seen);
+      if (rows.length) {
+        const r = SY.applyRemote(ctxNow(), rows);
+        saveCtx(r, r.changed); addConflicts(r.conflicts);
+        meta.seen = rows.reduce((m, x) => (x.updated_at > m ? x.updated_at : m), meta.seen || ''); saveMeta();
+        if (r.changed) any = true;
+      }
+      online = true;
+      const left = SY.pending(ctxNow(), conflictKeys()).length;
+      setStatus(conflicts.length ? 'conflict' : left ? 'saving' : 'ok');
+      if (any) notifyApp(true);
+      if (left && !conflicts.length) schedule(400);
+    } catch (e) {
+      online = !(e instanceof NetError);
+      setStatus(e instanceof NetError ? 'offline' : 'error');
+    } finally { busy = false; }
+  }
+  // Primera vez con el modo nuevo en este navegador: arma los datos desde la nube, o sube los que hay.
+  async function initRecords(intro) {
+    const head = await call('/rest/v1/app_records?select=rid&limit=1');
+    if (!head.ok) throw new NetError('lectura');
+    if (head.body.length) {
+      // La cuenta ya está cosa por cosa: se arma todo desde la nube.
+      const old = localStorage.getItem(cfg.storeKey);
+      if (old && meta.dirty && meta.userId === sess.userId) { try { localStorage.setItem(K('respaldo'), old); } catch (e) { /* nada */ } }
+      const rows = await pullRows(null);
+      const st = SY.build(rows);
+      const revs = {}; for (const x of rows) revs[SY.key(x.coll, x.rid)] = x.rev;
+      try { localStorage.setItem(cfg.storeKey, JSON.stringify(st)); localStorage.setItem(K('base'), JSON.stringify(st)); } catch (e) { /* nada */ }
+      meta = { userId: sess.userId, mode: 'rec', revs, seen: rows.reduce((m, x) => (x.updated_at > m ? x.updated_at : m), ''), conflicts: [] };
+      saveMeta(); return;
+    }
+    // Cuenta sin datos cosa por cosa: se pasan los que hay (los de la nube vieja o los de este navegador).
+    let data = null;
+    const rm = await remote(true);
+    const sameUser = meta && meta.userId === sess.userId;
+    if (sameUser && meta.dirty && localStorage.getItem(cfg.storeKey)) data = readJSON(cfg.storeKey, null);
+    else if (rm && rm.data && Object.keys(rm.data).length) data = rm.data;
+    else if (localStorage.getItem(cfg.storeKey)) {
+      await intro;
+      const up = await ask('¿Subir los datos de este navegador?', 'Tu cuenta todavía está vacía y este navegador tiene datos cargados.', 'Sí, subirlos a mi cuenta', 'No, empezar de cero');
+      data = up ? readJSON(cfg.storeKey, null) : null;
+    }
+    meta = { userId: sess.userId, mode: 'rec', revs: {}, seen: '', conflicts: [] };
+    try { localStorage.setItem(K('base'), '{}'); } catch (e) { /* nada */ }
+    if (!data) { try { localStorage.removeItem(cfg.storeKey); } catch (e) { /* nada */ } saveMeta(); return; }
+    try { localStorage.setItem(cfg.storeKey, JSON.stringify(data)); } catch (e) { /* nada */ }
+    const items = SY.seedItems(data);
+    const revs = {};
+    for (let i = 0; i < items.length; i += BATCH) {
+      const chunk = items.slice(i, i + BATCH);
+      const res = await rpcPush(chunk, true);
+      for (const a of res.applied || []) revs[SY.key(a.coll, a.rid)] = a.rev;
+    }
+    try { localStorage.setItem(K('base'), JSON.stringify(data)); } catch (e) { /* nada */ }
+    meta.revs = revs; saveMeta();
+  }
+  async function startRecords(intro) {
+    SY = root.CadeloSync;
+    meta = read(K('meta'), null);
+    const ready = meta && meta.mode === 'rec' && meta.userId === sess.userId;
+    if (!ready && meta && meta.userId && meta.userId !== sess.userId) { try { localStorage.removeItem(cfg.storeKey); localStorage.removeItem(K('base')); } catch (e) { /* nada */ } meta = null; }
+    if (!ready) {
+      try { await initRecords(intro); } catch (e) {
+        await intro;
+        showLogin('Para abrir por primera vez en este aparato hace falta internet. Revisá la conexión y probá de nuevo.'); return false;
+      }
+    }
+    conflicts = meta.conflicts || [];
+    return true;
+  }
+  function resolveAll(choice) {
+    let ctx = ctxNow();
+    for (const c of conflicts) ctx = SY.resolve(ctx, c, choice);
+    conflicts = []; meta.conflicts = []; saveCtx(ctx, true);
+    notifyApp(true); setStatus('saving'); panelOpen = false; paintPanel(); schedule(100);
+  }
+  // ¿Esta cosa todavía no llegó a la nube? (por ejemplo, un remito sin número confirmado)
+  function pendingRec(coll, id) { return !!(meta && meta.mode === 'rec' && meta.revs && meta.revs[coll + '|' + id] == null); }
 
   /* ---------- Pantallas ---------- */
   function css() {
@@ -151,18 +288,21 @@ html.nb-inst{--nb-acc:#c2410c}
 `));
   }
   const TXT = { ok: '✓ Guardado en la nube', saving: 'Guardando…', offline: 'Sin conexión: se guarda cuando vuelva', conflict: '⚠ Cambios desde otro aparato', error: '⚠ No se pudo guardar' };
-  function setStatus(s) { status = s; paintPill(); }
+  const TXT_REC = { ...TXT, ok: '✓ Al día con la nube', saving: 'Guardando…', conflict: '⚠ Hay que elegir' };
+  function setStatus(s) { const was = status; status = s; paintPill(); if (cfg && cfg.records && was !== s) notifyApp(false); }
   function paintPill() {
     let p = document.getElementById('nube-pill');
     if (!sess) { if (p) p.remove(); return; }
     if (!p) { p = el('button', { type: 'button', id: 'nube-pill', onclick: () => { panelOpen = !panelOpen; paintPanel(); } }); document.body.append(p); document.body.classList.add('nube-con-pill'); }
-    p.className = status; p.textContent = TXT[status] || '';
-    if (status === 'conflict' && !panelOpen) { panelOpen = true; }
+    p.className = status; p.textContent = (cfg.records ? TXT_REC : TXT)[status] || '';
+    if (status === 'conflict' && !panelOpen && !panelShownFor) { panelOpen = true; panelShownFor = true; }
+    if (status !== 'conflict') panelShownFor = false;
     paintPanel();
   }
   function paintPanel() {
     const old = document.getElementById('nube-panel'); if (old) old.remove();
     if (!panelOpen || !sess) return;
+    if (cfg.records) { paintPanelRec(); return; }
     document.body.append(el('div', { id: 'nube-panel', role: 'dialog', 'aria-label': 'Cuenta' },
       el('div', null, el('strong', null, 'Cuenta: '), sess.email || ''),
       conflict ? [el('strong', { style: 'color:var(--nb-bad)' }, 'Hay cambios más nuevos desde otro aparato.'),
@@ -172,6 +312,23 @@ html.nb-inst{--nb-acc:#c2410c}
         : el('div', { class: 'm' }, TXT[status] + (status === 'ok' ? '. Entrá con esta cuenta en otro aparato y vas a ver lo mismo.' : '')),
       el('div', { class: 'row' },
         conflict ? null : el('button', { type: 'button', id: 'nube-refrescar', onclick: () => { if (meta.dirty) { push(false); return; } bringCloud().catch(() => setStatus('offline')); } }, 'Traer los de la nube'),
+        instalada() ? null : el('button', { type: 'button', id: 'nube-acceso', onclick: () => { panelOpen = false; paintPanel(); showInstall(true); } }, 'Acceso directo'),
+        el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
+        el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
+  }
+  function paintPanelRec() {
+    const quien = c => (c.by ? c.by : 'Otro aparato') + (c.device ? ' (' + c.device + ')' : '');
+    const n = conflicts.length;
+    document.body.append(el('div', { id: 'nube-panel', role: 'dialog', 'aria-label': 'Cuenta' },
+      el('div', null, el('strong', null, 'Cuenta: '), sess.email || ''),
+      n ? [el('strong', { style: 'color:var(--nb-bad)' }, n === 1 ? 'Alguien cambió lo mismo que vos al mismo tiempo.' : n + ' cosas las cambió otra persona al mismo tiempo que vos.'),
+        el('ul', { id: 'nube-choques', style: 'margin:0;padding-left:18px;font-size:14px' }, conflicts.slice(0, 6).map(c => el('li', null, SY.describe(c), el('span', { class: 'm' }, ' · ' + quien(c)))), n > 6 ? el('li', null, 'y ' + (n - 6) + ' más') : null),
+        el('div', { class: 'm' }, 'Elegí con qué quedarte. Todo lo demás que cargaron los dos ya quedó guardado.'),
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'p', id: 'nube-mios', onclick: () => resolveAll('mine') }, 'Quedarme con lo mío'),
+          el('button', { type: 'button', id: 'nube-traer', onclick: () => resolveAll('theirs') }, 'Usar lo del otro'))]
+        : el('div', { class: 'm' }, status === 'ok' ? 'Todo guardado. Lo que cargan otras personas de la cuenta aparece solo en unos segundos.' : status === 'offline' ? 'Sin conexión: seguí cargando, se sube todo cuando vuelva internet.' : (TXT_REC[status] || '')),
+      el('div', { class: 'row' },
+        n ? null : el('button', { type: 'button', id: 'nube-refrescar', onclick: () => syncNow() }, 'Actualizar ahora'),
         instalada() ? null : el('button', { type: 'button', id: 'nube-acceso', onclick: () => { panelOpen = false; paintPanel(); showInstall(true); } }, 'Acceso directo'),
         el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
         el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
@@ -224,6 +381,14 @@ html.nb-inst{--nb-acc:#c2410c}
     });
   }
   async function signOut() {
+    if (cfg.records && meta && meta.mode === 'rec') {
+      await syncNow();
+      if (SY.pending(ctxNow(), conflictKeys()).length && !(await ask('Hay cambios sin subir', 'Hay cambios que todavía no llegaron a la nube. Si salís ahora, se pierden.', 'Salir igual', 'Quedarme'))) return;
+      try { await call('/auth/v1/logout', { method: 'POST' }); } catch (e) { /* nada */ }
+      write(K('session'), null); write(K('meta'), null);
+      try { localStorage.removeItem(cfg.storeKey); localStorage.removeItem(K('base')); } catch (e) { /* nada */ }
+      location.reload(); return;
+    }
     if (meta && meta.dirty) {
       try { await push(false); } catch (e) { /* nada */ }
       if (meta.dirty && !(await ask('Hay cambios sin subir', 'No hay conexión y hay cambios que todavía no llegaron a la nube. Si salís ahora, se pierden.', 'Salir igual', 'Quedarme'))) return;
@@ -280,6 +445,22 @@ html.nb-inst{--nb-acc:#c2410c}
     if (!sess) { await intro; showLogin(); return; }
     let online = true;
     try { if (!(await fresh())) { await intro; showLogin('Tu sesión venció: volvé a entrar.'); return; } } catch (e) { online = false; }
+    if (cfg.records) {
+      if (!(await startRecords(intro))) return;
+      if (online) { try { await syncNow(); } catch (e) { /* sigue sin conexión */ } } else status = 'offline';
+      if (!online) status = 'offline';
+      await intro;
+      const app = document.getElementById('app'); if (app) app.style.display = '';
+      cfg.onReady();
+      paintPill();
+      setTimeout(() => showInstall(false), 2500);
+      window.addEventListener('online', () => schedule(300));
+      // Cada 10 segundos (con la app a la vista) trae lo que cargaron los demás.
+      pollTimer = setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 10000);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(100); });
+      window.addEventListener('pagehide', () => { if (SY.pending(ctxNow(), conflictKeys()).length) syncNow(); });
+      return;
+    }
     meta = read(K('meta'), null);
     if (!meta || meta.userId !== sess.userId) {
       // Otra cuenta en este navegador: no se mezclan datos.
@@ -318,6 +499,7 @@ html.nb-inst{--nb-acc:#c2410c}
   }
   function changed() {
     if (!meta) return;
+    if (cfg.records) { if (status !== 'offline' && status !== 'conflict') setStatus('saving'); schedule(800); return; }
     meta.dirty = true; saveMeta();
     if (!conflict) { if (status !== 'offline') setStatus('saving'); schedule(); }
   }
@@ -330,5 +512,5 @@ html.nb-inst{--nb-acc:#c2410c}
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     },
   };
-  root.Nube = { start, changed, downloads, showInstall };
+  root.Nube = { start, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline' };
 })(typeof self !== 'undefined' ? self : this);
