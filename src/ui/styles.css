@@ -292,3 +292,33 @@ a.msg { display: block; text-decoration: none; color: inherit; }
 /* Configuración → Colores */
 .color-chip { display: inline-flex; align-items: center; gap: 8px; padding-left: 6px; }
 .color-chip .swatch { width: 24px; height: 24px; border-radius: 50%; flex: none; border: 1px solid rgb(0 0 0 / 15%); }
+
+/* Lo marcado como oculto no se ve nunca (antes un recuadro vacío aparecía en «Cobrar»). */
+[hidden] { display: none !important; }
+/* Recuadros que se tocan (Deudores) y botón con forma de link */
+button.stat-btn { text-align: left; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; min-height: 0; align-items: flex-start; }
+button.stat-btn:hover:not(:disabled), button.stat-btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+button.stat-btn:disabled { cursor: default; opacity: .7; }
+button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Solo celu (la compu no cambia) */
+@media (max-width: 640px) {
+  /* Tablas como tarjetas: un renglón = una tarjeta, cada dato con su nombre */
+  .table-wrap:has(> table.m-cards) { overflow: visible; }
+  table.m-cards, table.m-cards tbody, table.m-cards tfoot { display: block; width: 100%; }
+  table.m-cards thead { display: none; }
+  table.m-cards tr { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; background: var(--surface); }
+  table.m-cards td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 3px 0; border: 0 !important; text-align: right; min-width: 0; }
+  table.m-cards td::before { content: attr(data-l); color: var(--muted); font-size: .85rem; text-align: left; flex: none; }
+  table.m-cards td.mc-t { order: -1; display: block; text-align: left; font-weight: 700; font-size: 1.02rem; padding-bottom: 6px; }
+  table.m-cards td.mc-t::before, table.m-cards td[data-l=""]::before { content: none; }
+  table.m-cards td[data-l=""] { justify-content: flex-end; }
+  table.m-cards td[data-l=""]:empty { display: none; }
+  table.m-cards td > :only-child { overflow-wrap: anywhere; }
+  /* Caja: «Cobrar» y «Gasto u otro movimiento» como botones grandes; el resto, botones chicos abajo */
+  .caja-tabs { flex-wrap: wrap; gap: 8px; overflow: visible; border-bottom: 0; padding-bottom: 4px; }
+  .caja-tabs button { border: 1px solid var(--line); border-radius: 999px; min-height: 40px; padding: 8px 14px; color: var(--fg); background: var(--surface); }
+  .caja-tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .caja-tabs #tab-cobrar, .caja-tabs #tab-movimiento { order: -1; flex: 1 1 40%; min-height: 56px; border-radius: 12px; white-space: normal; font-weight: 700; font-size: 1.02rem; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .caja-tabs #tab-cobrar[aria-selected="true"], .caja-tabs #tab-movimiento[aria-selected="true"] { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); }
+}

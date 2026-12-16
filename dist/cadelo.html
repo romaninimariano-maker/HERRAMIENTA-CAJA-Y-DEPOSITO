@@ -301,6 +301,36 @@ a.msg { display: block; text-decoration: none; color: inherit; }
 .color-chip { display: inline-flex; align-items: center; gap: 8px; padding-left: 6px; }
 .color-chip .swatch { width: 24px; height: 24px; border-radius: 50%; flex: none; border: 1px solid rgb(0 0 0 / 15%); }
 
+/* Lo marcado como oculto no se ve nunca (antes un recuadro vacío aparecía en «Cobrar»). */
+[hidden] { display: none !important; }
+/* Recuadros que se tocan (Deudores) y botón con forma de link */
+button.stat-btn { text-align: left; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; min-height: 0; align-items: flex-start; }
+button.stat-btn:hover:not(:disabled), button.stat-btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+button.stat-btn:disabled { cursor: default; opacity: .7; }
+button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Solo celu (la compu no cambia) */
+@media (max-width: 640px) {
+  /* Tablas como tarjetas: un renglón = una tarjeta, cada dato con su nombre */
+  .table-wrap:has(> table.m-cards) { overflow: visible; }
+  table.m-cards, table.m-cards tbody, table.m-cards tfoot { display: block; width: 100%; }
+  table.m-cards thead { display: none; }
+  table.m-cards tr { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; background: var(--surface); }
+  table.m-cards td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 3px 0; border: 0 !important; text-align: right; min-width: 0; }
+  table.m-cards td::before { content: attr(data-l); color: var(--muted); font-size: .85rem; text-align: left; flex: none; }
+  table.m-cards td.mc-t { order: -1; display: block; text-align: left; font-weight: 700; font-size: 1.02rem; padding-bottom: 6px; }
+  table.m-cards td.mc-t::before, table.m-cards td[data-l=""]::before { content: none; }
+  table.m-cards td[data-l=""] { justify-content: flex-end; }
+  table.m-cards td[data-l=""]:empty { display: none; }
+  table.m-cards td > :only-child { overflow-wrap: anywhere; }
+  /* Caja: «Cobrar» y «Gasto u otro movimiento» como botones grandes; el resto, botones chicos abajo */
+  .caja-tabs { flex-wrap: wrap; gap: 8px; overflow: visible; border-bottom: 0; padding-bottom: 4px; }
+  .caja-tabs button { border: 1px solid var(--line); border-radius: 999px; min-height: 40px; padding: 8px 14px; color: var(--fg); background: var(--surface); }
+  .caja-tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .caja-tabs #tab-cobrar, .caja-tabs #tab-movimiento { order: -1; flex: 1 1 40%; min-height: 56px; border-radius: 12px; white-space: normal; font-weight: 700; font-size: 1.02rem; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .caja-tabs #tab-cobrar[aria-selected="true"], .caja-tabs #tab-movimiento[aria-selected="true"] { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); }
+}
+
 </style>
 <div id="app"></div>
 <script>
@@ -4987,6 +5017,23 @@ a.msg { display: block; text-decoration: none; color: inherit; }
         h('button', { type: 'button', onclick: add }, 'Agregar')));
   }
 
+  // Lleva a una parte de Configuración (por ejemplo, «Dónde tenés la plata»).
+  function goConfig(sectionId) {
+    const scroll = () => setTimeout(() => { const el = document.getElementById(sectionId); if (el) el.scrollIntoView({ block: 'start' }); }, 60);
+    if (location.hash === '#configuracion') { render(); scroll(); return; }
+    location.hash = '#configuracion'; scroll();
+  }
+  // Tablas que en el celu se ven como tarjetas: cada dato lleva el nombre de su columna.
+  function cardLabels(rootEl) {
+    rootEl.querySelectorAll('table.m-cards').forEach(tb => {
+      const hs = tb.tHead && tb.tHead.rows[0] ? [...tb.tHead.rows[0].cells].map(c => c.textContent.trim()) : [];
+      tb.querySelectorAll('tbody tr, tfoot tr').forEach(tr => {
+        const cs = [...tr.cells];
+        if (cs[0] && !cs.some(c => c.classList.contains('mc-t'))) cs[0].classList.add('mc-t');
+        cs.forEach((c, i) => { if (!c.hasAttribute('data-l')) c.setAttribute('data-l', hs[i] || ''); });
+      });
+    });
+  }
   function focusLater(id) { setTimeout(() => { const el = document.getElementById(id); if (el) el.focus(); }, 0); }
 
   const LEADS = {
@@ -7427,7 +7474,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   function cajaTabs() {
     const dep = C.has(state, 'deposito');
     const tabs = [['resumen', 'Resumen'], ['cobrar', dep ? 'Cobrar' : 'Registrar venta'], ['movimiento', 'Gasto u otro movimiento'], ['movimientos', 'Movimientos'], dep ? ['deudores', t('receivables')] : null, ['impuestos', 'Impuestos'], ['arqueo', 'Arqueo y cierre']].filter(Boolean);
-    return h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) =>
+    return h('div', { class: 'tabs caja-tabs', role: 'tablist' }, tabs.map(([k, l]) =>
       h('button', { type: 'button', role: 'tab', id: 'tab-' + k, 'aria-selected': String(cajaUI.tab === k), onclick: () => { cajaUI = { tab: k }; flash = null; confirming = null; if (k === 'cobrar' && !cobroForm) cobroForm = newCobro(); if (k === 'movimiento' && !movForm) movForm = newMov(); render(); } }, l)));
   }
 
@@ -7457,7 +7504,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
             cols: [['Cuenta', 'text'], ['Arrancó', 'money'], ['Entró', 'money'], ['Salió', 'money'], ['Hoy', 'money'], ['A acreditar', 'money']],
             rows: fl.map(x => [x.account.name, x.opening, x.in, x.out, x.balance, x.pending || null]),
             total: ['Total', sum('opening'), sum('in'), sum('out'), sum('balance'), sum('pending') || null] }; }),
-        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'res-cuentas' },
           h('thead', null, h('tr', null, h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Arrancó'), h('th', { class: 'r' }, 'Entró'), h('th', { class: 'r' }, 'Salió'), h('th', { class: 'r' }, 'Hoy'), h('th', { class: 'r' }, 'A acreditar'))),
           h('tbody', null, X.accountFlows(state).map(x => h('tr', { tabindex: '0', class: 'clickrow', title: 'Ver movimientos de ' + x.account.name, onclick: () => { cajaUI = { tab: 'movimientos', acc: x.account.id }; render(); }, onkeydown: e => { if (e.key === 'Enter') { cajaUI = { tab: 'movimientos', acc: x.account.id }; render(); } } },
             h('td', null, h('strong', null, x.account.name)), h('td', { class: 'r' }, money(x.opening)), h('td', { class: 'r pos' }, x.in ? money(x.in) : '—'), h('td', { class: 'r neg' }, x.out ? money(x.out) : '—'), h('td', { class: 'r' }, h('strong', null, money(x.balance))), h('td', { class: 'r' }, x.pending ? money(x.pending) : h('span', { class: 'muted' }, '—'))))))),
@@ -7476,7 +7523,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
             C.has(state, 'deposito') ? [h('strong', null, 'Resultado de envíos'), h('table', { class: 'list' }, h('tbody', null, row('Envíos cobrados a clientes', s.envios.cobrado), row('Pagado a mensajería', s.envios.pagado),
               h('tr', null, h('td', null, h('strong', null, 'Resultado')), h('td', { class: 'r' }, h('strong', { class: s.envios.resultado < 0 ? 'neg' : '' }, money(s.envios.resultado))))))] : null))),
       h('section', { class: 'card' }, h('h3', null, 'Cortes semanales (lunes a domingo)'),
-        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'res-cortes' },
           h('thead', null, h('tr', null, h('th', null, 'Semana'), h('th', { class: 'r' }, 'Cobrado'), h('th', { class: 'r' }, 'Egresos'), h('th', { class: 'r' }, 'Retiros'), h('th', { class: 'r' }, 'Neto'))),
           h('tbody', null, cuts.map(c => h('tr', null, h('td', { class: 'num small' }, fmtDate(c.from) + ' – ' + fmtDate(c.to)), h('td', { class: 'r' }, money(c.cobrado)), h('td', { class: 'r' }, money(c.egresos)), h('td', { class: 'r' }, money(c.retiros)), h('td', { class: 'r' }, money(c.neto)))))))));
   }
@@ -7776,54 +7823,116 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     return -mv.amount;
   }
 
+  // Movimientos: arriba «Para atender» y cómo vino el período; la lista se abre al buscar, filtrar o tocar «Ver».
+  // Los usos de saldo a favor no mueven plata: van aparte.
+  const MV_OPEN = [['entradas', 'Entradas'], ['salidas', 'Salidas'], ['pases', 'Pases entre cuentas'], ['sinplata', 'Saldo a favor (no mueve plata)']];
+  const movesCash = m => m.type === 'transferencia' || !!m.accountId;
   function cajaMovimientos() {
     const [f, to] = periodRange(period);
     const accF = cajaUI.acc;
-    const list = (state.movements || []).filter(m => m.date >= f && m.date <= to && (!accF || m.accountId === accF || m.fromAccountId === accF || m.toAccountId === accF)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-    return h('section', { class: 'card' }, periodPicker(render),
-      accF ? h('div', { class: 'row' }, h('span', { class: 'pill pill-info' }, 'Cuenta: ' + accName(accF)), h('button', { type: 'button', class: 'ghost', onclick: () => { cajaUI = { tab: 'movimientos' }; render(); } }, 'Ver todas')) : null,
-      list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-        h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Importe'), h('th', null, ''))),
-        h('tbody', null, list.map(mv => {
-          const sa = signedAmount(mv);
-          const closed = X.isClosed(state, mv.date);
-          return h('tr', null, h('td', { class: 'num small' }, fmtDate(mv.date)), h('td', null, describe(mv)),
-            h('td', { class: 'small' }, mv.type === 'transferencia' ? '—' : mv.accountId ? accName(mv.accountId) : '—'),
-            h('td', { class: 'r' }, sa === 0 ? money(mv.amount) : h('span', { class: sa < 0 ? 'neg' : 'pos' }, sa < 0 ? '−' : '+', money(Math.abs(sa)))),
-            h('td', { class: 'r' },
-              mv.type === 'cobro' && !mv.settled ? h('button', { type: 'button', class: 'icon', onclick: () => { if (apply(X.settleCobro(state, mv.id, today()))) toast('Marcado como acreditado'); } }, 'Acreditado') : null,
-              closed ? h('span', { class: 'tag' }, 'Cerrado') : confirming === 'mv-' + mv.id
-                ? h('span', { class: 'row', style: 'gap:4px;justify-content:flex-end' }, h('button', { type: 'button', class: 'icon danger solid', onclick: () => { confirming = null; if (apply(X.deleteMovement(state, mv.id))) toast('Movimiento borrado'); } }, 'Borrar'), h('button', { type: 'button', class: 'icon', onclick: () => { confirming = null; render(); } }, 'No'))
-                : h('button', { type: 'button', class: 'icon', 'aria-label': 'Borrar movimiento', onclick: () => { confirming = 'mv-' + mv.id; render(); } }, '×')));
-        })))) : h('div', { class: 'empty' }, h('p', null, 'No hay movimientos en este período.')));
+    const byAcc = m => !accF || m.accountId === accF || m.fromAccountId === accF || m.toAccountId === accF;
+    const all = (state.movements || []).filter(m => m.date >= f && m.date <= to && byAcc(m)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+    const cash = all.filter(movesCash), noCash = all.filter(m => !movesCash(m));
+    const pendAcr = (state.movements || []).filter(m => m.type === 'cobro' && !m.settled && byAcc(m)).sort((a, b) => b.date.localeCompare(a.date));
+    const inSum = C.round2(cash.reduce((t2, m) => t2 + Math.max(0, signedAmount(m)), 0));
+    const outSum = C.round2(cash.reduce((t2, m) => t2 + Math.max(0, -signedAmount(m)), 0));
+    const q = cajaUI.q || '';
+    const open = cajaUI.open || (accF ? 'todos' : null);
+    const set = patch => { cajaUI = { tab: 'movimientos', acc: cajaUI.acc, q: cajaUI.q, open: cajaUI.open, ...patch }; confirming = null; render(); };
+    const toggle = k => set({ open: open === k ? null : k, lim: null });
+    const n = C.normalizeText(q.trim());
+    const match = m => !n || C.normalizeText([describe(m), m.notes, accName(m.accountId), String(m.amount), C.formatMoney(m.amount)].filter(Boolean).join(' ')).includes(n);
+    let rows = null, title = '';
+    if (n) { rows = all.filter(match); title = 'Lo que coincide con «' + q.trim() + '»'; }
+    else if (open === 'acreditar') { rows = pendAcr; title = 'Cobros por acreditar'; }
+    else if (open === 'todos') { rows = cash; title = accF ? 'Movimientos de ' + accName(accF) : 'Todos los movimientos de plata'; }
+    else if (open === 'entradas') { rows = cash.filter(m => m.type !== 'transferencia' && signedAmount(m) > 0); title = 'Entradas'; }
+    else if (open === 'salidas') { rows = cash.filter(m => m.type !== 'transferencia' && signedAmount(m) < 0); title = 'Salidas'; }
+    else if (open === 'pases') { rows = cash.filter(m => m.type === 'transferencia'); title = 'Pases entre cuentas'; }
+    else if (open === 'sinplata') { rows = noCash; title = 'Saldo a favor (no mueve plata)'; }
+    const lim = cajaUI.lim || 100;
+    const hide = () => set({ open: null, q: '', lim: null, acc: null });
+    return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card', id: 'mv-alerts' }, h('h3', null, 'Para atender'),
+        h('div', { class: 'alert-list' },
+          alertRow('al-mv-acreditar', pendAcr.length ? 'warn' : 'ok', pendAcr.length ? plural(pendAcr.length, 'cobro por acreditar', 'cobros por acreditar') + ' · ' + C.formatMoney(C.round2(pendAcr.reduce((t2, m) => t2 + m.amount, 0))) : 'No hay cobros esperando acreditarse', pendAcr.length ? 'Marcalos cuando la plata llegue a la cuenta.' : '', pendAcr.length ? () => toggle('acreditar') : null, open === 'acreditar' && !n))),
+      h('section', { class: 'card', id: 'mv-periodo' }, periodPicker(render),
+        accF ? h('div', { class: 'row' }, h('span', { class: 'pill pill-info' }, 'Cuenta: ' + accName(accF)), h('button', { type: 'button', class: 'ghost', id: 'mv-all-acc', onclick: () => set({ acc: null, open: null }) }, 'Todas las cuentas')) : null,
+        h('p', { class: 'small', id: 'mv-sum' }, plural(cash.length, 'movimiento de plata', 'movimientos de plata'), ' · entró ', h('strong', { class: 'pos' }, money(inSum)), ' · salió ', h('strong', { class: 'neg' }, money(outSum))),
+        h('input', { id: 'mv-q', type: 'search', placeholder: 'Buscar: cliente, detalle o importe', value: q, 'aria-label': 'Buscar movimientos', oninput: e => set({ q: e.target.value, lim: null }) }),
+        h('div', { class: 'chips', id: 'mv-filtros' },
+          h('button', { type: 'button', class: 'chip toggle', id: 'mv-ver', 'aria-pressed': String(open === 'todos' && !n), onclick: () => toggle('todos') }, 'Ver todos (' + cash.length + ')'),
+          MV_OPEN.map(([k, l]) => (k === 'sinplata' && !noCash.length) ? null : h('button', { type: 'button', class: 'chip toggle', id: 'mv-f-' + k, 'aria-pressed': String(open === k && !n), onclick: () => toggle(k) }, l)))),
+      rows ? h('section', { class: 'card', id: 'mv-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'mv-hide', onclick: hide }, 'Ocultar')),
+        open === 'sinplata' && !n ? h('p', { class: 'small muted' }, 'Son pagos hechos con plata que el cliente ya tenía a favor, o saldos a favor dados de baja. No entran ni salen de ninguna cuenta.') : null,
+        rows.length ? movTable(rows.slice(0, lim)) : h('div', { class: 'empty' }, h('p', null, n ? 'No hay movimientos que coincidan en este período.' : 'No hay movimientos.')),
+        rows.length > lim ? h('button', { type: 'button', id: 'mv-mas', onclick: () => set({ lim: lim + 100 }) }, 'Ver ' + Math.min(100, rows.length - lim) + ' más (son ' + rows.length + ')') : null) : null);
+  }
+  function movTable(list) {
+    return h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'mv-table' },
+      h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Cuenta'), h('th', { class: 'r' }, 'Importe'), h('th', null, ''))),
+      h('tbody', null, list.map(mv => {
+        const sa = signedAmount(mv);
+        const closed = X.isClosed(state, mv.date);
+        return h('tr', null, h('td', { class: 'num small' }, fmtDate(mv.date)), h('td', { class: 'mc-t' }, describe(mv)),
+          h('td', { class: 'small' }, mv.type === 'transferencia' ? accName(mv.fromAccountId) + ' → ' + accName(mv.toAccountId) : mv.accountId ? accName(mv.accountId) : '—'),
+          h('td', { class: 'r' }, sa === 0 ? money(mv.amount) : h('span', { class: sa < 0 ? 'neg' : 'pos' }, sa < 0 ? '−' : '+', money(Math.abs(sa)))),
+          h('td', { class: 'r' },
+            mv.type === 'cobro' && !mv.settled ? h('button', { type: 'button', class: 'icon', onclick: () => { if (apply(X.settleCobro(state, mv.id, today()))) toast('Marcado como acreditado'); } }, 'Acreditado') : null,
+            closed ? h('span', { class: 'tag' }, 'Cerrado') : confirming === 'mv-' + mv.id
+              ? h('span', { class: 'row', style: 'gap:4px;justify-content:flex-end' }, h('button', { type: 'button', class: 'icon danger solid', onclick: () => { confirming = null; if (apply(X.deleteMovement(state, mv.id))) toast('Movimiento borrado'); } }, 'Borrar'), h('button', { type: 'button', class: 'icon', onclick: () => { confirming = null; render(); } }, 'No'))
+              : h('button', { type: 'button', class: 'icon', 'aria-label': 'Borrar movimiento', onclick: () => { confirming = 'mv-' + mv.id; render(); } }, '×')));
+      }))));
   }
 
   /* ----- Deudores y saldo a favor ----- */
+  // Deudores: los recuadros de arriba abren la lista ya filtrada (con «Ocultar»); también se abre al buscar.
   function cajaDeudores() {
     const d = X.debtors(state, today());
     const cr = X.creditors(state);
     const bucketPill = b => h('span', { class: 'pill ' + (b === 'al dia' ? 'pill-ok' : b === 'atrasada' ? 'pill-warn' : 'pill-bad') }, b === 'al dia' ? 'Al día' : b === 'atrasada' ? t('overdue') : 'Muy atrasado');
     const go = id => { clientUI = { mode: 'ficha', id }; location.hash = '#clientes'; };
+    const q = cajaUI.q || '', n = C.normalizeText(q.trim());
+    const open = cajaUI.open || null;
+    const set = patch => { cajaUI = { tab: 'deudores', q: cajaUI.q, open: cajaUI.open, cr: cajaUI.cr, ...patch }; render(); };
+    const toggle = k => set({ open: open === k ? null : k });
+    const statBtn = (k, label, v, count) => h('button', { type: 'button', class: 'stat stat-btn', id: 'deu-' + k.replace(' ', '_'), 'aria-pressed': String(open === k && !n), disabled: !count, onclick: () => toggle(k) },
+      h('span', { class: 'stat-v' }, money(v)), h('span', { class: 'stat-l' }, label + (count ? ' · ' + plural(count, 'cliente', 'clientes') : '')));
+    const cnt = k => d.list.filter(x => k === 'todos' || x.bucket === k).length;
+    const muy = d.list.filter(x => x.bucket === 'muy atrasada');
+    let rows = null, title = '';
+    if (n) { rows = d.list.filter(x => C.normalizeText((clientById(x.clientId) || {}).name || '').includes(n)); title = 'Lo que coincide con «' + q.trim() + '»'; }
+    else if (open) { rows = d.list.filter(x => open === 'todos' || x.bucket === open); title = open === 'todos' ? 'Todos los que deben' : open === 'al dia' ? 'Deben hasta ' + d.overdueDays + ' días' : open === 'atrasada' ? 'Deben de ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días' : 'Deben hace más de ' + d.overdueDays * 2 + ' días'; }
+    const crOpen = !!cajaUI.cr;
+    const crTotal = C.round2(cr.reduce((t2, x) => t2 + x.credit, 0));
     return h('div', { class: 'stack', style: 'gap:16px' },
+      h('section', { class: 'card', id: 'deu-alerts' }, h('h3', null, 'Para atender'),
+        h('div', { class: 'alert-list' },
+          alertRow('al-deu-muy', muy.length ? 'warn' : 'ok', muy.length ? plural(muy.length, 'cliente debe', 'clientes deben') + ' hace más de ' + d.overdueDays * 2 + ' días · ' + C.formatMoney(d.buckets['muy atrasada']) : 'Nadie debe hace más de ' + d.overdueDays * 2 + ' días', muy.length ? 'Mandales el resumen por WhatsApp.' : '', muy.length ? () => toggle('muy atrasada') : null, open === 'muy atrasada' && !n))),
       h('section', { class: 'card' }, h('h3', null, t('receivables')),
-        h('div', { class: 'stats' }, statMoney('Total', d.total), statMoney('Hasta ' + d.overdueDays + ' días', d.buckets['al dia']), statMoney('De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada), statMoney('Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'])),
+        h('div', { class: 'stats' }, statBtn('todos', 'Total', d.total, cnt('todos')), statBtn('al dia', 'Hasta ' + d.overdueDays + ' días', d.buckets['al dia'], cnt('al dia')), statBtn('atrasada', 'De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada, cnt('atrasada')), statBtn('muy atrasada', 'Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'], cnt('muy atrasada'))),
+        d.list.length ? h('p', { class: 'small muted' }, 'Tocá un recuadro para ver quiénes son, o buscá un cliente.') : h('p', { class: 'muted' }, 'Nadie te debe plata.'),
+        d.list.length ? h('input', { id: 'deu-q', type: 'search', placeholder: 'Buscar cliente', value: q, 'aria-label': 'Buscar deudor', oninput: e => set({ q: e.target.value }) }) : null,
         d.list.length ? exportBar('deudores', () => ({ file: 'deudores', title: 'Deudores', subtitle: 'hoy',
           cols: [['Cliente', 'text'], ['Debe', 'money'], ['Remitos', 'num'], ['Días', 'num'], ['Estado', 'text']],
           rows: d.list.map(x => [(clientById(x.clientId) || {}).name || '—', x.debt, x.remitos, x.days, x.bucket === 'al dia' ? 'Al día' : x.bucket === 'atrasada' ? 'Atrasado' : 'Muy atrasado']),
-          total: ['Total (' + plural(d.list.length, 'cliente', 'clientes') + ')', d.total, d.list.reduce((t2, x) => t2 + x.remitos, 0), null, ''] })) : null,
-        d.list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+          total: ['Total (' + plural(d.list.length, 'cliente', 'clientes') + ')', d.total, d.list.reduce((t2, x) => t2 + x.remitos, 0), null, ''] })) : null),
+      rows ? h('section', { class: 'card', id: 'deu-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'deu-hide', onclick: () => set({ open: null, q: '' }) }, 'Ocultar')),
+        rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable m-cards', id: 'deu-table' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'), h('th', null, 'Resumen'))),
-          h('tbody', null, d.list.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
+          h('tbody', null, rows.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
             h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.debt)), h('td', { class: 'r num' }, String(x.remitos)), h('td', { class: 'r num' }, String(x.days)), h('td', null, bucketPill(x.bucket)),
-            h('td', null, c && c.phone ? h('a', { class: 'btn small', id: 'deu-wa-' + c.id, href: statementLink(c), target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, x.bucket === 'al dia' ? 'Mandar' : 'Mandar resumen') : h('span', { class: 'small muted' }, 'Sin celular'))); })))) : h('p', { class: 'muted' }, 'Nadie te debe plata.')),
-      h('section', { class: 'card' }, h('h3', null, t('credit')),
-        cr.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+            h('td', null, c && c.phone ? h('a', { class: 'btn small', id: 'deu-wa-' + c.id, href: statementLink(c), target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, x.bucket === 'al dia' ? 'Mandar' : 'Mandar resumen') : h('span', { class: 'small muted' }, 'Sin celular'))); })))) : h('p', { class: 'muted' }, 'Ningún deudor coincide.')) : null,
+      h('section', { class: 'card', id: 'deu-credito' }, h('div', { class: 'row between' }, h('h3', null, t('credit')), cr.length ? h('button', { type: 'button', id: 'deu-cr-toggle', onclick: () => set({ cr: !crOpen }) }, crOpen ? 'Ocultar' : 'Ver') : null),
+        cr.length ? h('p', { class: 'small' }, plural(cr.length, 'cliente tiene', 'clientes tienen'), ' saldo a favor · ', h('strong', null, money(crTotal))) : h('p', { class: 'muted' }, 'Ningún cliente tiene saldo a favor.'),
+        cr.length && crOpen ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable m-cards', id: 'deu-cr-table' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'A favor'), (state.policy && state.policy.creditDays) ? h('th', null, 'Vence') : null)),
           h('tbody', null, cr.map(x => { const c = clientById(x.clientId); const cs = X.creditStatus(state, x.clientId, today()); const next = cs.lots.find(l => l.expires);
             return h('tr', { tabindex: '0', onclick: () => go(x.clientId) }, h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.credit)),
-              (state.policy && state.policy.creditDays) ? h('td', { class: 'small' }, cs.expired ? h('span', { class: 'neg' }, C.formatMoney(cs.expired) + ' vencido') : next ? fmtDate(next.expires) : '—') : null); }))),
-          h('p', { class: 'small muted' }, 'Es mercadería que les debés a tus clientes: ya está cobrada y se descuenta del próximo remito.')) : h('p', { class: 'muted' }, 'Ningún cliente tiene saldo a favor.')));
+              (state.policy && state.policy.creditDays) ? h('td', { class: 'small' }, cs.expired ? h('span', { class: 'neg' }, C.formatMoney(cs.expired) + ' vencido') : next ? fmtDate(next.expires) : '—') : null); })))) : null,
+        cr.length ? h('p', { class: 'small muted' }, 'Es mercadería que les debés a tus clientes: ya está cobrada y se descuenta del próximo remito.') : null));
   }
+
 
   /* ----- Impuestos ----- */
   function cajaImpuestos() {
@@ -7837,16 +7946,17 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const al = F.alertasMonotributo(state, td);
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('div', { class: 'msg info' }, 'Cadelo no liquida impuestos: registra lo que pagaste y te avisa de los topes. Los cálculos de impuestos a pagar están en Rentabilidad Real. Verificá siempre con tu contador.'),
-      al.map(a => h('div', { class: 'msg ' + (a.nivel === 'atencion' ? 'warn' : 'info') }, state.business.language === 'tecnico' ? a.tecnico : a.sencillo)),
+      al.map(a => h('div', { class: 'msg ' + (a.nivel === 'atencion' ? 'warn' : 'info') }, state.business.language === 'tecnico' ? a.tecnico : a.sencillo,
+        a.codigo === 'cuentas_sin_titular' ? h('div', { style: 'margin-top:8px' }, h('button', { type: 'button', id: 'imp-asignar', onclick: () => goConfig('cfg-cuentas') }, 'Decir de quién es cada cuenta')) : null)),
       fac ? h('section', { class: 'card' }, h('h3', null, 'Tope de monotributo: últimos 12 meses'),
         h('p', { class: 'muted small' }, state.business.socios === 'socios' ? 'Lo que entró a las cuentas de cada socio, más lo que facturó antes de empezar a usar Cadelo.' : 'Todo lo que entró a tus cuentas, más lo que facturaste antes de empezar a usar Cadelo.'),
-        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'imp-tope' },
           h('thead', null, h('tr', null, h('th', null, 'Socio'), h('th', null, 'Categoría'), h('th', { class: 'r' }, 'Cuota'), h('th', { class: 'r' }, 'Ingresos Brutos'), h('th', { class: 'r' }, 'Facturado 12 meses'), h('th', { class: 'r' }, 'Tope'), h('th', { class: 'r' }, 'Uso'))),
           h('tbody', null, fac.socios.map(x => { const p = state.partners.find(y => y.id === x.socioId); const cuota = p ? F.cuotaMonotributo(p, td, state) : null;
             return h('tr', null, h('td', null, x.nombre, x.completo ? null : h('div', { class: 'small muted' }, 'Falta lo facturado antes de empezar')), h('td', null, x.categoria || h('span', { class: 'muted' }, 'Sin cargar')),
               h('td', { class: 'r' }, cuota == null ? '—' : money(cuota)), h('td', { class: 'r' }, (() => { const ib = p ? F.cuotaIIBB(p, td, state) : null; return ib == null ? (p && (p.regimenIIBB === 'local' || p.regimenIIBB === 'convenio') ? (p.alicuotaIIBB == null ? '—' : String(Math.round(p.alicuotaIIBB * 10000) / 100).replace('.', ',') + '%') : '—') : money(ib); })()), h('td', { class: 'r' }, money(x.total)), h('td', { class: 'r' }, x.tope == null ? '—' : money(x.tope)),
               h('td', { class: 'r' }, x.usoTope == null ? '—' : h('span', { class: 'pill ' + (x.usoTope > 1 ? 'pill-bad' : x.usoTope >= 0.9 ? 'pill-warn' : 'pill-ok') }, Math.round(x.usoTope * 100) + '%'))); })))),
-        fac.unassigned ? h('p', { class: 'small muted' }, C.formatMoney(fac.unassigned) + ' entraron a cuentas sin socio titular y no se cuentan. Asignalas en Configuración → Dónde tenés la plata.') : null,
+        fac.unassigned ? h('p', { class: 'small muted' }, C.formatMoney(fac.unassigned) + ' entraron a cuentas sin socio titular y no se cuentan. ', h('button', { type: 'button', class: 'linkish', id: 'imp-asignar-2', onclick: () => goConfig('cfg-cuentas') }, 'Asignalas en Configuración → Dónde tenés la plata')) : null,
         (() => { const ts = F.tablesStatus(state, td); return h('p', { class: 'small muted' }, 'Valores de ARCA: versión ' + ts.version + ' · ' + ts.fuente + (ts.vigenteHasta ? ' · vigentes hasta el ' + fmtDate(ts.vigenteHasta) : '') + '. En la versión en línea se actualizan solos, con su fecha de corte.'); })()) : null,
       h('section', { class: 'card' }, h('h3', null, 'Impuestos pagados en el período'), periodPicker(render),
         Object.keys(paid).length ? h('table', { class: 'list' }, h('tbody', null, Object.entries(paid).map(([k, v]) => h('tr', null, h('td', null, k), h('td', { class: 'r' }, money(v)))))) : h('p', { class: 'muted small' }, 'No cargaste pagos de impuestos en el período. Se cargan en «Gasto u otro movimiento» → Pago de gastos → Impuestos.'),
@@ -8544,6 +8654,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     if (!state.setupDone) view = state.setupStep > 0 ? viewSetup() : viewWelcome();
     else view = viewShell();
     root.replaceChildren(view);
+    cardLabels(root);
     if (focusId) {
       const el = document.getElementById(focusId);
       if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* nada */ } }
