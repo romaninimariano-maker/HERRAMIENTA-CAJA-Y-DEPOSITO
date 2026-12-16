@@ -160,12 +160,12 @@
     return { ok: true, state: { ...c.state, shipments: c.state.shipments.map(s => s.id === sh.id ? sh : s) }, shipment: sh };
   }
 
-  function cancelShipment(state, id) {
+  function cancelShipment(state, id, { date, reason } = {}) {
     const sh = ships(state).find(s => s.id === id);
     if (!sh) return { ok: false, error: 'No encontré ese envío.' };
     if (sh.status === 'entregado' || sh.status === 'en_camino') return { ok: false, error: 'Ya salió: no se puede deshacer.' };
     const routes = (state.routes || []).map(r => r.status === 'armando' && r.shipmentIds.includes(id) ? { ...r, shipmentIds: r.shipmentIds.filter(x => x !== id) } : r);
-    return { ok: true, state: { ...state, routes, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'cancelado', routeId: null } : s) } };
+    return { ok: true, state: { ...state, routes, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'cancelado', routeId: null, cancelledAt: date || C.isoDate(new Date()), cancelReason: C.cleanName(reason || '') || null } : s) } };
   }
 
   /* ---------- Mensajeros y tarifario ---------- */

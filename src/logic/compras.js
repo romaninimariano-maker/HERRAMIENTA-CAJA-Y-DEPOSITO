@@ -101,10 +101,10 @@
   function applyCostUpdate(state, articleId, newCost, { keepMarkup = true } = {}) {
     const a = (state.articles || []).find(x => x.id === articleId);
     if (!a) return { ok: false, error: 'No encontré ese artículo.' };
-    if (!keepMarkup) return S.updateArticle(state, articleId, { cost: newCost, priceMode: 'precio', price: a.price });
+    if (!keepMarkup) return S.updateArticle(state, articleId, { cost: newCost, priceMode: 'precio', price: a.price }, { source: 'compra' });
     const mk = a.priceMode === 'recargo' && a.markup != null ? a.markup : (a.cost ? S.margin(a.cost, a.price).markup : null);
-    if (mk == null) return S.updateArticle(state, articleId, { cost: newCost });
-    return S.updateArticle(state, articleId, { cost: newCost, priceMode: 'recargo', markup: mk });
+    if (mk == null) return S.updateArticle(state, articleId, { cost: newCost }, { source: 'compra' });
+    return S.updateArticle(state, articleId, { cost: newCost, priceMode: 'recargo', markup: mk }, { source: 'compra' });
   }
 
   // Anular: solo si todavía no se recibió. Se borra el pago o se anula la factura a pagar.

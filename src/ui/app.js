@@ -17,6 +17,8 @@
   const W = window.CadeloSueldos;
   const V = window.CadeloDevoluciones;
   const PL = window.CadeloPlanillas;
+  const Q = window.CadeloControl;
+  let shCancelWhy = '';
   const STORE_KEY = 'cadelo.state.v1';
   // Qué versión es: la de datos reales (armada con --edition) o la de prueba.
   const EDITION = window.CADELO_EDITION || { name: 'Cadelo de prueba', real: false };
@@ -1124,6 +1126,7 @@
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       h('section', { class: 'card', id: 'art-read-stock' }, h('h3', null, 'Stock'),
         h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, estPill(S.stockStatus(a, q))), h('span', { class: 'stat-l' }, 'Estado')), stat('Mínimo / máximo', qtyOr(a.minStock) + ' / ' + qtyOr(a.maxStock)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null)),
+      writeOffCard(a, q),
       h('section', { class: 'card', id: 'art-read-precio' }, h('h3', null, 'Precio'),
         h('div', { class: 'stats' }, a.cost != null ? statMoney('Costo' + ivaNote(), a.cost) : stat('Costo', '—'), a.price != null ? statMoney('Precio de venta' + ivaNote(), a.price) : stat('Precio de venta', '—'),
           mg.gain == null ? stat('Ganancia bruta por unidad', '—') : statMoney('Ganancia bruta por unidad', mg.gain), stat('Recargo sobre el costo', pct(mg.markup)), stat('Margen bruto', pct(mg.margin)))),
@@ -1142,13 +1145,37 @@
           h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Detalle'), h('th', { class: 'r' }, 'Cantidad'))),
           h('tbody', null, mv.slice(0, 40).map(m => h('tr', null, h('td', { class: 'num small' }, fmtDate(m.date)), h('td', { class: 'small' }, S.MOVE_KINDS[m.kind]), h('td', { class: 'small muted' }, m.note || '—'),
             h('td', { class: 'r num' }, h('span', { class: m.qty < 0 ? 'neg' : 'pos' }, (m.qty > 0 ? '+' : '') + qtyTxt(m.qty)))))))) : h('p', { class: 'muted small' }, 'Sin movimientos.'),
-        h('p', { class: 'small muted' }, 'El stock se mueve solo con las compras, las ventas y las devoluciones. Para corregirlo, usá «Conteo de stock».')),
+        h('p', { class: 'small muted' }, 'El stock se mueve con las compras, las ventas, las devoluciones y las bajas de mercadería. Para corregirlo, usá «Conteo de stock».')),
       h('section', { class: 'card' }, h('div', { class: 'row' },
         h('button', { type: 'button', id: 'art-toggle', onclick: () => { if (apply(S.updateArticle(state, a.id, { active: !a.active }))) toast(a.active ? 'Artículo dado de baja' : 'Artículo activo otra vez'); } }, a.active ? 'Dar de baja' : 'Volver a activar'),
         confirming === 'dela-' + a.id
           ? h('span', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(S.removeArticle(state, a.id))) { stockUI = { tab: 'articulos', mode: 'list' }; render(); toast('Artículo borrado'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar'))
           : h('button', { type: 'button', class: 'danger', id: 'art-del', onclick: () => { confirming = 'dela-' + a.id; render(); } }, 'Borrar artículo')),
         h('p', { class: 'small muted' }, 'Dado de baja no aparece para vender ni comprar, pero queda su historia.')));
+  }
+
+  // Baja de mercadería (rotura, robo, regalo…): sale del stock en el momento, con motivo; queda en el reporte de Control.
+  function writeOffCard(a, q) {
+    const wo = stockUI.wo && stockUI.wo.id === a.id ? stockUI.wo : null;
+    const open = () => { stockUI = { ...stockUI, wo: { id: a.id, qty: '1', reason: '', date: today() } }; flash = null; render(); };
+    const close = () => { stockUI = { ...stockUI, wo: null }; flash = null; render(); };
+    if (!wo) return h('section', { class: 'card', id: 'art-wo' }, h('div', { class: 'row between' }, h('h3', null, 'Baja de mercadería'),
+      h('button', { type: 'button', id: 'wo-open', onclick: open }, 'Dar de baja unidades')),
+      h('p', { class: 'small muted' }, 'Para lo que se rompió, se perdió, se regaló o se usó en el negocio. Sale del stock con su motivo.'));
+    const go = () => {
+      const r = S.writeOff(state, { articleId: a.id, qty: wo.qty, date: wo.date, reason: wo.reason });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      stockUI = { ...stockUI, wo: null }; flash = null; set(r.state); toast('Listo: ' + qtyTxt(Math.abs(r.move.qty)) + ' fuera del stock (' + r.move.note + ')');
+    };
+    return h('section', { class: 'card', id: 'art-wo' }, h('div', { class: 'row between' }, h('h3', null, 'Baja de mercadería'), h('button', { type: 'button', id: 'wo-hide', onclick: close }, 'Ocultar')),
+      h('p', { class: 'small muted' }, 'Hay ahora: ' + qtyTxt(q) + '. ¿Por qué sale?'),
+      h('div', { class: 'chips' }, S.WRITE_OFF_REASONS.map(m => h('button', { type: 'button', class: 'chip toggle', id: 'wo-r-' + C.normalizeText(m).replace(/ /g, '-'), 'aria-pressed': String(wo.reason === m), onclick: () => { wo.reason = m; render(); } }, m))),
+      h('div', { class: 'grid2' },
+        h('label', { class: 'field', for: 'wo-reason' }, 'Motivo', h('input', { id: 'wo-reason', type: 'text', value: wo.reason, placeholder: 'U otro motivo', oninput: e => { wo.reason = e.target.value; } })),
+        h('label', { class: 'field', for: 'wo-qty' }, 'Cuántas', h('input', { id: 'wo-qty', type: 'text', inputmode: 'decimal', value: wo.qty, oninput: e => { wo.qty = e.target.value; } })),
+        h('label', { class: 'field', for: 'wo-date' }, 'Fecha', h('input', { id: 'wo-date', type: 'date', value: wo.date, onchange: e => { wo.date = e.target.value; } }))),
+      a.cost != null ? h('p', { class: 'small muted' }, 'Se pierde a costo ' + C.formatMoney(a.cost) + ' por unidad.') : null,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', id: 'wo-go', onclick: go }, 'Sacar del stock'), h('button', { type: 'button', onclick: close }, 'Cancelar')));
   }
 
   function stockRubros() {
@@ -1458,6 +1485,7 @@
     if (repUI.view === 'rentabilidad') return reportRentabilidad(back);
     if (repUI.view === 'ranking') return reportRanking(back);
     if (repUI.view === 'reposicion') return reportReposicion(back);
+    if (repUI.view === 'control') return reportControl(back);
     const card = (id, title, desc, fn) => h('button', { type: 'button', class: 'choice', id: 'rep-' + id, onclick: fn }, h('strong', null, title), h('span', null, desc));
     // Reportes agrupados por categoría; una categoría sin reportes (según el plan) no se muestra.
     const groups = gs => h('div', { class: 'stack', style: 'gap:18px' }, gs.map(([title, cards]) => { const cs = cards.filter(Boolean); return cs.length ? h('section', { class: 'rep-group', id: 'repg-' + C.normalizeText(title).replace(/ /g, '-') }, h('h2', { class: 'rep-group-title' }, title), h('div', { class: 'choice-grid' }, cs)) : null; }));
@@ -1466,6 +1494,7 @@
       groups([
         ['Cómo está el negocio', [
           card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { fromReports = true; location.hash = '#tablero'; }),
+          card('control', 'Control', 'Lo que salió de lo normal: anulaciones, cambios, ajustes de caja, bajas de mercadería y más.', () => { repUI = { view: 'control' }; render(); }),
         ]],
         ['Plata', [
           card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
@@ -1488,6 +1517,99 @@
           !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
         ]],
       ]));
+  }
+
+  // Reporte de Control: lo que salió de la operatoria normal. Arriba «Para atender» (cuántos casos hay de cada cosa);
+  // cada renglón abre su lista con «Ocultar» y se descarga en Excel, PDF o imagen.
+  function controlSections(q) {
+    const dep = C.has(state, 'deposito'), stk = C.has(state, 'stock');
+    const yes = b => (b ? 'Sí' : 'No');
+    const signed = v => v; // los importes ya vienen con signo
+    return [
+      { key: 'anulados', title: 'Remitos anulados', n: q.anulados.length, amount: q.anuladosTotal,
+        groups: q.anuladosPorMotivo, cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha del remito', 'text'], ['Anulado el', 'text'], ['Motivo', 'text'], ['Importe', 'money'], ['Unidades', 'num'], ['Tenía pagos', 'money'], ['Volvió al stock', 'text'], ['Origen', 'text']],
+        rows: q.anulados.map(x => [x.number, x.client, fmtDate(x.date), fmtDate(x.annulDate), x.reason, x.total, x.units, x.paid || null, stk ? yes(x.backToStock) : '—', x.origin]),
+        note: 'Si tenía pagos, esa plata quedó a favor del cliente.' },
+      { key: 'modificados', title: 'Remitos modificados', n: q.modificados.length, amount: q.modificadosDiff, amountLabel: 'diferencia',
+        cols: [['Número', 'text'], ['Cliente', 'text'], ['Cambiado el', 'text'], ['Motivo', 'text'], ['Antes', 'money'], ['Después', 'money'], ['Diferencia', 'money'], ['Unidades', 'text'], ['Qué cambió', 'text']],
+        rows: q.modificados.map(x => [x.number, x.client, fmtDate(x.date), x.what, x.fromTotal, x.toTotal, signed(x.diff), (x.fromUnits == null ? '—' : x.fromUnits) + ' → ' + (x.toUnits == null ? '—' : x.toUnits), x.fromDesc || x.toDesc ? (x.fromDesc || '—') + ' → ' + (x.toDesc || '—') : '']) },
+      { key: 'ajustes', title: 'Ajustes de caja', n: q.ajustes.length, amount: C.round2(q.sobrantesCaja - q.faltantes), amountLabel: 'faltó ' + C.formatMoney(q.faltantes) + ' · sobró ' + C.formatMoney(q.sobrantesCaja),
+        groups: q.ajustesPorCuenta, cols: [['Fecha', 'text'], ['Cuenta', 'text'], ['De dónde', 'text'], ['Decía Cadelo', 'money'], ['Se contó', 'money'], ['Diferencia', 'money'], ['Nota', 'text']],
+        rows: q.ajustes.map(x => [fmtDate(x.date), x.account, x.origen, x.expected, x.counted, x.amount, x.notes]),
+        note: 'Diferencia negativa: faltó plata. Positiva: sobró.' },
+      { key: 'borrados', title: 'Movimientos de caja borrados', n: q.borrados.length, amount: C.round2(q.borrados.reduce((t2, x) => t2 + x.amount, 0)),
+        cols: [['Borrado el', 'text'], ['Qué era', 'text'], ['Fecha del movimiento', 'text'], ['Cuenta', 'text'], ['Detalle', 'text'], ['Importe', 'money']],
+        rows: q.borrados.map(x => [fmtDate(x.at), x.what, x.date ? fmtDate(x.date) : '—', x.account || '—', x.full ? (x.detail || '') : 'Borrado antes del 17/12/2026: sin detalle', x.amount]) },
+      stk ? { key: 'bajas', title: 'Bajas de mercadería', n: q.bajas.length, amount: q.bajasValor, amountLabel: 'a costo',
+        groups: q.bajasPorMotivo, groups2: q.bajasPorRubro, cols: [['Fecha', 'text'], ['Artículo', 'text'], ['Código', 'text'], ['Cantidad', 'num'], ['Motivo', 'text'], ['Cómo', 'text'], ['Costo unitario', 'money'], ['Se perdió a costo', 'money']],
+        rows: q.bajas.map(x => [fmtDate(x.date), x.article, x.code, Math.abs(x.qty), x.reason, x.how, x.cost, x.value]),
+        note: q.sobrantes.length ? 'En los conteos también sobraron ' + qtyTxt(q.sobrantes.reduce((t2, x) => t2 + x.qty, 0)) + ' unidades (' + plural(q.sobrantes.length, 'artículo', 'artículos') + ').' : '' } : null,
+      { key: 'saldos', title: 'Saldos a favor dados de baja y plata devuelta', n: q.saldosBaja.length + q.devPlata.length, amount: C.round2(q.saldosBajaTotal + q.devPlataTotal),
+        cols: [['Fecha', 'text'], ['Cliente', 'text'], ['Qué', 'text'], ['Cuenta', 'text'], ['Importe', 'money']],
+        rows: [...q.saldosBaja.map(x => [fmtDate(x.date), x.client, 'Saldo a favor dado de baja', '—', x.amount]), ...q.devPlata.map(x => [fmtDate(x.date), x.client, 'Devolución de plata', x.account, x.amount])] },
+      stk ? { key: 'devoluciones', title: 'Devoluciones y cambios de mercadería', n: q.devMerc.length + q.cambios.length, amount: q.devMercTotal,
+        cols: [['Fecha', 'text'], ['Cliente', 'text'], ['Tipo', 'text'], ['Qué', 'text'], ['Remito', 'text'], ['Importe', 'money']],
+        rows: [...q.devMerc.map(x => [fmtDate(x.date), x.client, 'Devolución', x.items, x.remito, x.amount]), ...q.cambios.map(x => [fmtDate(x.date), x.client, 'Cambio', x.note, '', x.diff || null])] } : null,
+      { key: 'tarde', title: 'Cargado con fecha vieja', n: q.late.length, amount: null,
+        cols: [['Qué', 'text'], ['Fecha que dice', 'text'], ['Cargado el', 'text'], ['Días después', 'num'], ['Importe', 'money']],
+        rows: q.late.map(x => [x.what, fmtDate(x.date), fmtDate(x.loadedOn), x.days, x.amount]),
+        note: 'Cosas cargadas más de ' + q.lateDays + ' días después de la fecha que dicen. No cuenta lo que vino de las planillas.' },
+      dep ? { key: 'cancelados', title: 'Envíos cancelados', n: q.cancelados.length, amount: null,
+        cols: [['Envío', 'text'], ['Cliente', 'text'], ['Remitos', 'text'], ['Cancelado el', 'text'], ['Motivo', 'text']],
+        rows: q.cancelados.map(x => [x.number, x.client, x.remitos, x.date ? fmtDate(x.date) : 'Sin fecha (antes del 17/12/2026)', x.reason]) } : null,
+      dep ? { key: 'rendiciones', title: 'Rendiciones del mensajero con diferencia', n: q.rendiciones.length, amount: q.rendicionesDiff,
+        cols: [['Hoja de ruta', 'text'], ['Mensajero', 'text'], ['Fecha', 'text'], ['Tenía que traer', 'money'], ['Trajo', 'money'], ['Diferencia', 'money']],
+        rows: q.rendiciones.map(x => [x.number, x.courier, fmtDate(x.date), x.shouldBring, x.brought, x.diff]) } : null,
+      { key: 'cero', title: 'Remitos en $ 0', n: q.enCero.length, amount: null,
+        cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha', 'text'], ['Unidades', 'num'], ['Origen', 'text']],
+        rows: q.enCero.map(x => [x.number, x.client, fmtDate(x.date), x.units, x.origin]), note: 'Completalos con «Corregir» en el remito.' },
+      stk ? { key: 'descuentos', title: 'Vendido por debajo del precio de lista', n: q.bajoLista.length, amount: q.bajoListaTotal, amountLabel: 'de descuento',
+        cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha', 'text'], ['Importe', 'money'], ['Descuento', 'money'], ['Renglones', 'text']],
+        rows: q.bajoLista.map(x => [x.number, x.client, fmtDate(x.date), x.total, x.discount, x.lines + (x.totalDisc ? (x.lines ? ' · ' : '') + 'Descuento en el total: ' + C.formatMoney(x.totalDisc) : '')]),
+        note: 'Se compara con el precio de lista que tenía el artículo al hacer el remito (desde el 17/12/2026).' } : null,
+      stk ? { key: 'precios', title: 'Cambios de costo y de precio', n: q.precios.length, amount: null,
+        cols: [['Fecha', 'text'], ['Artículo', 'text'], ['De dónde', 'text'], ['Costo antes', 'money'], ['Costo después', 'money'], ['Precio antes', 'money'], ['Precio después', 'money']],
+        rows: q.precios.map(x => [fmtDate(x.date), x.article, x.source, x.fromCost, x.toCost, x.fromPrice, x.toPrice]), note: 'Se registran desde el 17/12/2026.' } : null,
+    ].filter(Boolean);
+  }
+  function reportControl(back) {
+    const [f, to] = periodRange(period);
+    const q = Q.report(state, f, to);
+    const secs = controlSections(q);
+    const open = repUI.open || null;
+    const toggle = k => { repUI = { view: 'control', open: open === k ? null : k }; render(); };
+    const sub = (period ? '' : '') + fmtDate(f) + ' al ' + fmtDate(to);
+    const withCases = secs.filter(x => x.n), without = secs.filter(x => !x.n);
+    const amountTxt = x => x.amount == null || (!x.amount && !x.amountLabel) ? '' : x.amountLabel && /faltó/.test(x.amountLabel) ? x.amountLabel : C.formatMoney(x.amount) + (x.amountLabel ? ' ' + x.amountLabel : '');
+    const sec = secs.find(x => x.key === open && x.n);
+    const cell = (v, kind) => v == null || v === '' ? h('span', { class: 'muted' }, '—') : kind === 'money' ? (v < 0 ? h('span', { class: 'neg' }, '−', money(-v)) : money(v)) : kind === 'num' ? qtyTxt(v) : String(v);
+    const table = x => h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'ctl-table' },
+      h('thead', null, h('tr', null, x.cols.map(([l, k]) => h('th', { class: k === 'money' || k === 'num' ? 'r' : null }, l)))),
+      h('tbody', null, x.rows.map(r => h('tr', null, r.map((v, i) => h('td', { class: (x.cols[i][1] === 'money' || x.cols[i][1] === 'num' ? 'r' : '') + (i === 0 && x.key === 'tarde' ? ' mc-t' : '') }, cell(v, x.cols[i][1]))))))));
+    const groupList = (title, g, isMoney) => g && g.length ? h('div', { class: 'stack', style: 'gap:4px' }, h('strong', { class: 'small' }, title),
+      h('div', { class: 'chips' }, g.map(y => h('span', { class: 'chip', style: 'padding:5px 12px' }, y.key + ': ' + y.count + (isMoney && y.amount ? ' · ' + C.formatMoney(y.amount) : ''))))) : null;
+    const exportAll = async () => {
+      const XL = window.XLSX; if (!XL) { toast('No se pudo preparar el Excel: revisá la conexión.'); return; }
+      if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
+      const wb = XL.utils.book_new();
+      XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet([[state.business.name || ''], ['Control · ' + sub], ['Descargado el ' + fmtDate(today())], [], ['Qué', 'Casos', 'Importe'], ...secs.map(x => [x.title, x.n, x.amount == null ? '' : x.amount])]), 'Resumen');
+      for (const x of secs) if (x.n) XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet([x.cols.map(c => c[0]), ...x.rows.map(r => r.map(v => v == null ? '' : v))]), x.title.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+      try { await downloads.save({ filename: (C.normalizeText(state.business.name).replace(/ /g, '-') || 'negocio') + '-control-' + today() + '.xlsx', data: new Blob([XL.write(wb, { bookType: 'xlsx', type: 'array' })]) }); toast('Excel descargado'); }
+      catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar.'); }
+    };
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Control'))),
+      h('section', { class: 'card' }, h('p', { class: 'small muted' }, 'Todo lo que salió de lo normal en el período: qué pasó, cuándo y por qué. Más adelante, con una clave por persona, también va a decir quién lo hizo.'),
+        periodPicker(render),
+        h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('button', { type: 'button', id: 'ctl-xlsx-all', onclick: exportAll }, 'Todo en Excel'))),
+      h('section', { class: 'card', id: 'ctl-alerts' }, h('h3', null, 'Para atender'),
+        withCases.length ? h('div', { class: 'alert-list' }, withCases.map(x => alertRow('al-ctl-' + x.key, 'warn', plural(x.n, 'caso', 'casos') + ' · ' + x.title, amountTxt(x), () => toggle(x.key), open === x.key))) : h('p', { class: 'muted' }, 'Nada fuera de lo normal en este período.'),
+        without.length ? h('p', { class: 'small muted', id: 'ctl-sin' }, 'Sin novedades: ' + without.map(x => x.title).join(' · ') + '.') : null),
+      sec ? h('section', { class: 'card', id: 'ctl-open' }, h('div', { class: 'row between' }, h('h3', null, sec.title), h('button', { type: 'button', id: 'ctl-hide', onclick: () => toggle(sec.key) }, 'Ocultar')),
+        sec.note ? h('p', { class: 'small muted' }, sec.note) : null,
+        groupList(sec.key === 'ajustes' ? 'Por cuenta' : 'Por motivo', sec.groups, true), groupList('Por rubro', sec.groups2, true),
+        exportBar('ctl-' + sec.key, () => ({ file: 'control-' + sec.key, title: sec.title, subtitle: sub, cols: sec.cols, rows: sec.rows })),
+        table(sec)) : null);
   }
 
   function reportRentabilidad(back) {
@@ -3703,7 +3825,12 @@
       sh.status === 'armando' ? h('section', { class: 'card' },
         bl.length ? h('div', { class: 'msg warn' }, h('strong', null, 'Todavía no puede salir:'), h('ul', { style: 'margin:6px 0 0;padding-left:18px' }, bl.map(x => h('li', null, x)))) : h('div', { class: 'msg info' }, 'Todo controlado.'),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-ready', disabled: bl.length > 0, onclick: () => { const r = D.markReady(state, sh.id); if (r.ok && state.pendingFlow && state.pendingFlow.shipmentId === sh.id) r.state = { ...r.state, pendingFlow: null }; if (apply(r)) toast(onRoute ? 'Listo para salir. Gestión terminada: queda para la hoja de ruta.' : 'Listo para salir. Gestión terminada.'); } }, 'Marcar listo para salir'),
-          h('button', { type: 'button', class: 'danger', onclick: () => { const r = D.cancelShipment(state, sh.id); if (r.ok && state.pendingFlow && state.pendingFlow.shipmentId === sh.id) r.state = { ...r.state, pendingFlow: null }; if (apply(r)) { depUI = { ...(depUI.back || {}) }; render(); toast('Envío cancelado'); } } }, 'Cancelar envío'))) : null,
+          confirming === 'shc-' + sh.id ? null : h('button', { type: 'button', class: 'danger', id: 'sh-cancel', onclick: () => { confirming = 'shc-' + sh.id; shCancelWhy = ''; render(); } }, 'Cancelar envío')),
+        confirming === 'shc-' + sh.id ? h('div', { class: 'confirm', id: 'sh-cancel-box' }, h('strong', null, '¿Por qué se cancela?'),
+          h('div', { class: 'chips' }, ['El cliente ya no lo quiere', 'Lo retira en persona', 'Error de carga', 'Falta mercadería'].map(m => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(shCancelWhy === m), onclick: () => { shCancelWhy = m; render(); } }, m))),
+          h('input', { id: 'sh-cancel-why', type: 'text', placeholder: 'U otro motivo (opcional)', value: shCancelWhy, 'aria-label': 'Motivo', oninput: e => { shCancelWhy = e.target.value; } }),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', id: 'sh-cancel-yes', onclick: () => { confirming = null; const r = D.cancelShipment(state, sh.id, { reason: shCancelWhy }); if (r.ok && state.pendingFlow && state.pendingFlow.shipmentId === sh.id) r.state = { ...r.state, pendingFlow: null }; if (apply(r)) { depUI = { ...(depUI.back || {}) }; render(); toast('Envío cancelado'); } } }, 'Sí, cancelar el envío'),
+            h('button', { type: 'button', id: 'sh-cancel-no', onclick: () => { confirming = null; render(); } }, 'No'))) : null) : null,
       sh.status === 'listo' ? h('section', { class: 'card' },
         pickup ? [h('p', null, 'Cuando el cliente lo retire, marcalo como entregado.'), inf.toCollect ? h('p', { class: 'small muted' }, 'Si paga al retirar, registrá el cobro en Caja.') : null,
             h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-pickup', onclick: () => { if (apply(D.dispatch(state, sh.id, { date: today(), delivered: true }))) toast('Entregado'); } }, 'Entregado en el local'))]

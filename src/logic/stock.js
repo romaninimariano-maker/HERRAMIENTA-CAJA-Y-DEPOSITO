@@ -12,8 +12,9 @@
   'use strict';
   const r2 = C.round2;
   const TYPES = { producto: 'Para vender', material: 'Material para servicios' };
-  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito', carga: 'Apartado en una carga' };
+  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', baja: 'Baja de mercadería', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito', carga: 'Apartado en una carga' };
   const REASONS = ['Rotura', 'Pérdida o robo', 'Error de carga', 'Vencimiento', 'Uso interno', 'Sobrante'];
+  const WRITE_OFF_REASONS = ['Rotura', 'Falla', 'Pérdida o robo', 'Regalo o muestra', 'Uso interno', 'Vencimiento'];
   const arts = s => s.articles || [];
   const moves = s => s.stockMoves || [];
   const rubros = s => s.rubros || [];
@@ -86,13 +87,16 @@
     if (q) s = addMove(s, { articleId: art.id, date: data.date || today, qty: q, kind: 'inicial', cost: art.cost }).state;
     return { ok: true, article: art, state: s };
   }
-  function updateArticle(state, id, patch) {
+  function updateArticle(state, id, patch, opts = {}) {
     const cur = arts(state).find(a => a.id === id);
     if (!cur) return { ok: false, error: 'No encontré ese artículo.' };
     const a = { ...cur, ...normalize({ ...cur, ...patch }) };
     if (!a.code) a.code = cur.code;
     const err = validate(state, a, id); if (err) return { ok: false, error: err };
-    return { ok: true, state: { ...state, articles: arts(state).map(x => x.id === id ? a : x) } };
+    let s = { ...state, articles: arts(state).map(x => x.id === id ? a : x) };
+    // Historial de costo y precio (para el reporte de Control).
+    if (cur.cost !== a.cost || cur.price !== a.price) s = { ...s, priceLog: [...(state.priceLog || []), { id: C.uid('prc'), date: opts.date || C.isoDate(new Date()), articleId: id, source: opts.source || 'ficha', from: { cost: cur.cost, price: cur.price }, to: { cost: a.cost, price: a.price } }] };
+    return { ok: true, state: s };
   }
   function removeArticle(state, id) {
     if (moves(state).some(m => m.articleId === id && m.kind !== 'inicial')) return { ok: false, error: 'Tiene movimientos: no se puede borrar. Podés darlo de baja para que no aparezca.' };
@@ -175,7 +179,17 @@
     return s;
   }
   // Renglón de remito armado desde un artículo (precio de venta y costo del momento).
-  function lineFromArticle(a, qty = 1) { return { desc: a.name, code: a.barcode || a.code || '', qty, price: a.price == null ? '' : a.price, articleId: a.id, cost: a.cost, decimal: a.unit && a.unit !== 'unidad' }; }
+  function lineFromArticle(a, qty = 1) { return { desc: a.name, code: a.barcode || a.code || '', qty, price: a.price == null ? '' : a.price, listPrice: a.price == null ? null : a.price, articleId: a.id, cost: a.cost, decimal: a.unit && a.unit !== 'unidad' }; }
+  // Baja de mercadería (rotura, robo, regalo…): sale del stock en el momento, con su motivo y su costo.
+  function writeOff(state, { articleId, qty, date, reason }) {
+    const a = arts(state).find(x => x.id === articleId);
+    if (!a) return { ok: false, error: 'No encontré ese artículo.' };
+    const q = qtyOf(qty);
+    if (q == null || q <= 0) return { ok: false, error: 'Poné cuántas unidades salen.' };
+    const why = C.cleanName(reason || '');
+    if (!why) return { ok: false, error: 'Elegí o escribí el motivo.' };
+    return addMove(state, { articleId, date: date || C.isoDate(new Date()), qty: -q, kind: 'baja', note: why, cost: a.cost == null ? null : a.cost });
+  }
 
   /* ---------- Conteo de stock ---------- */
   // Se cuenta lo que hay; la diferencia se ajusta con un motivo.
@@ -314,7 +328,7 @@
         if (it.color && !cur.color) patch.color = it.color;
         if (it.minStock != null) patch.minStock = it.minStock;
         if (it.maxStock != null) patch.maxStock = it.maxStock;
-        const r = updateArticle(s, cur.id, patch); if (r.ok) s = r.state;
+        const r = updateArticle(s, cur.id, patch, { source: 'importación' }); if (r.ok) s = r.state;
       } else {
         const r = addArticle(s, { name: it.name, code: it.code, barcode: it.barcode, size: it.size, color: it.color, rubroId, supplierId, cost: it.cost, price: it.price, priceMode: 'precio', type, initialQty: it.qty, minStock: it.minStock, maxStock: it.maxStock, date }, date);
         if (r.ok) s = r.state;
@@ -326,7 +340,7 @@
   return {
     TYPES, MOVE_KINDS, REASONS, addRubro, renameRubro, removeRubro,
     priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search, resetStock,
-    applyRemito, revertRemito, returnArticles, lineFromArticle,
+    applyRemito, revertRemito, returnArticles, lineFromArticle, writeOff, WRITE_OFF_REASONS,
     addMove, stockOf, stockMap, articleMoves, countDiff, applyCount, summary,
     IMPORT_FIELDS, detectColumns, planImport, applyImport, stockStatus, setLimitsBulk, reposicion,
   };

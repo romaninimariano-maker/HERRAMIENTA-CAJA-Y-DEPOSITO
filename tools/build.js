@@ -19,6 +19,7 @@ const html = r('src/index.html')
   .replace('/*DEVOLUCIONES*/', () => r('src/logic/devoluciones.js'))
   .replace('/*CARGAS*/', () => r('src/logic/cargas.js'))
   .replace('/*REPORTES*/', () => r('src/logic/reportes.js'))
+  .replace('/*CONTROL*/', () => r('src/logic/control.js'))
   .replace('/*PLANILLAS*/', () => r('src/logic/planillas.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
 // Con --seed datos.json --out archivo.html arma una versión que arranca con esos datos (solo si el navegador no tiene nada guardado).

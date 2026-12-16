@@ -291,7 +291,7 @@
     const mv = movs(state).find(m => m.id === id);
     if (!mv) return { ok: false, error: 'No encontré ese movimiento.' };
     const g = guardOpen(state, mv.date); if (g) return g;
-    return { ok: true, state: { ...state, movements: movs(state).filter(m => m.id !== id), log: [...(state.log || []), { at: new Date().toISOString(), what: 'Baja: ' + TYPES[mv.type], amount: mv.amount }] } };
+    return { ok: true, state: { ...state, movements: movs(state).filter(m => m.id !== id), log: [...(state.log || []), { at: new Date().toISOString(), what: 'Baja: ' + TYPES[mv.type], amount: mv.amount, mv }] } };
   }
 
   /* ---------- Saldos de cuentas ---------- */
