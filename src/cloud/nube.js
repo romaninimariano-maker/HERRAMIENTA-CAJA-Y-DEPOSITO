@@ -100,6 +100,7 @@
   /* ---------- Pantallas ---------- */
   function css() {
     if (document.getElementById('nube-css')) return;
+    if (cfg.look === 'cadelo') document.head.append(el('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Sora:wght@800&display=swap' }));
     document.head.append(el('style', { id: 'nube-css' }, `
 :root{--nb-bg:#f3f6f5;--nb-card:#fff;--nb-ink:#142624;--nb-mut:#566a67;--nb-line:#d5dfdc;--nb-acc:#0d7468;--nb-ok:#1d7448;--nb-warn:#9a5b00;--nb-bad:#b42318}
 @media (prefers-color-scheme: dark){:root{--nb-bg:#0f1716;--nb-card:#16211f;--nb-ink:#e6efed;--nb-mut:#9db1ad;--nb-line:#2b3a37;--nb-acc:#3fb3a3;--nb-ok:#5cc28a;--nb-warn:#e3a33c;--nb-bad:#f07a6e}}
@@ -116,6 +117,29 @@ body.nube-con-pill{padding-bottom:58px}
 #nube-pill.ok{color:var(--nb-ok)}#nube-pill.offline,#nube-pill.saving{color:var(--nb-warn)}#nube-pill.conflict,#nube-pill.error{color:#fff;background:var(--nb-bad);border-color:var(--nb-bad)}
 #nube-panel{position:fixed;left:10px;bottom:52px;z-index:9997;width:min(340px,calc(100vw - 20px));background:var(--nb-card);color:var(--nb-ink);border:1px solid var(--nb-line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;font:15px Figtree,"Segoe UI",system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.18)}
 #nube-panel .m{color:var(--nb-mut);font-size:13px}#nube-panel .row{display:flex;gap:8px;flex-wrap:wrap}
+#nube-login.look-cadelo,#nube-splash{background:#000;color:#fff}
+.nb-band-l{position:absolute;top:0;left:0;bottom:0;width:min(13vw,72px);background:#ff6b1a}
+.nb-band-b{position:absolute;left:0;right:0;bottom:0;height:min(7vh,56px);background:#ff6b1a}
+#nube-login.look-cadelo form{position:relative;z-index:1;background:transparent;border:0;box-shadow:none;margin-left:min(13vw,72px);margin-bottom:min(7vh,56px)}
+#nube-login.look-cadelo h1,.nb-mark{font:800 clamp(40px,11vw,56px)/1 Sora,Figtree,system-ui,sans-serif;letter-spacing:-.02em;text-align:center;color:#fff}
+.nb-mark i{font-style:normal;color:#ff6b1a}
+#nube-login.look-cadelo label{color:#d0d0d0}
+#nube-login.look-cadelo input{background:#121212;border-color:#3a3a3a;color:#fff}
+#nube-login.look-cadelo p{color:#a0a0a0;text-align:center}
+#nube-login.look-cadelo .err{color:#ff8a70}
+#nube-login.look-cadelo button.p{background:#ff6b1a;border-color:#ff6b1a;color:#160a02;font-weight:800}
+#nube-login.look-cadelo button:not(.p){background:#121212;color:#fff;border-color:#3a3a3a}
+#nube-splash{position:fixed;inset:0;z-index:9999;transition:opacity .5s}
+#nube-splash.out{opacity:0}
+#nube-splash .nb-band-l{transform-origin:top;animation:nbBajar .9s .1s cubic-bezier(.6,0,.2,1) both}
+#nube-splash .nb-band-b{transform-origin:left;animation:nbCorrer .8s .9s cubic-bezier(.6,0,.2,1) both}
+@keyframes nbBajar{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes nbCorrer{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.nb-center{position:absolute;left:min(13vw,72px);right:0;top:0;bottom:min(7vh,56px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:0 20px;text-align:center}
+.nb-phrase{font:500 clamp(18px,5vw,24px)/1.35 Figtree,system-ui,sans-serif;color:#d8d8d8;opacity:0;transform:translateY(8px);transition:opacity .7s,transform .7s}
+.nb-phrase em{color:#ff6b1a;font-style:normal;font-weight:700}
+.nb-phrase.on{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){#nube-splash *{animation:none!important;transition:none!important}}
 `));
   }
   const TXT = { ok: '✓ Guardado en la nube', saving: 'Guardando…', offline: 'Sin conexión: se guarda cuando vuelva', conflict: '⚠ Cambios desde otro aparato', error: '⚠ No se pudo guardar' };
@@ -143,6 +167,21 @@ body.nube-con-pill{padding-bottom:58px}
         el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
         el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
   }
+  const mark = () => { const m = el('div', { class: 'nb-mark' }, 'Ca', el('i', null, 'de'), 'lo'); return m; };
+  // Presentación al abrir: negro, franja naranja que baja por la izquierda y corre por abajo, el nombre y la frase.
+  function splash() {
+    return new Promise(res => {
+      const phrase = el('div', { class: 'nb-phrase' }, 'Por emprendedores,', el('br'), el('em', null, 'para emprendedores.'));
+      const box = el('div', { id: 'nube-splash', role: 'presentation' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' }), el('div', { class: 'nb-center' }, mark(), phrase));
+      let done = false; const ts = [];
+      const end = () => { if (done) return; done = true; ts.forEach(clearTimeout); res(); box.classList.add('out'); setTimeout(() => box.remove(), 500); };
+      box.addEventListener('click', end);
+      document.body.append(box);
+      ts.push(setTimeout(() => phrase.classList.add('on'), 1700));
+      ts.push(setTimeout(() => phrase.classList.remove('on'), 4100));
+      ts.push(setTimeout(end, 4700));
+    });
+  }
   function showLogin(msg) {
     sess = null; write(K('session'), null);
     const p = document.getElementById('nube-pill'); if (p) p.remove();
@@ -159,15 +198,15 @@ body.nube-con-pill{padding-bottom:58px}
       if (m) { err.textContent = m; err.style.display = ''; btn.disabled = false; btn.textContent = 'Entrar'; return; }
       location.reload();
     } },
-      el('h1', null, cfg.title), el('p', null, 'Entrá con el mail y la clave que te dieron.'),
-      el('label', { for: 'nube-email' }, 'Mail', email), el('label', { for: 'nube-pass' }, 'Clave', pass), err, btn,
-      el('p', null, '¿Olvidaste la clave? Pedísela a quien te dio la cuenta.'));
-    document.body.append(el('div', { id: 'nube-login' }, form));
+      cfg.look === 'cadelo' ? mark() : el('h1', null, cfg.title), cfg.look === 'cadelo' ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
+      el('label', { for: 'nube-email' }, cfg.look === 'cadelo' ? 'Usuario' : 'Mail', email), el('label', { for: 'nube-pass' }, cfg.look === 'cadelo' ? 'Contraseña' : 'Clave', pass), err, btn,
+      el('p', null, cfg.look === 'cadelo' ? '¿Olvidaste la contraseña? Pedísela a quien te dio la cuenta.' : '¿Olvidaste la clave? Pedísela a quien te dio la cuenta.'));
+    document.body.append(cfg.look === 'cadelo' ? el('div', { id: 'nube-login', class: 'look-cadelo' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' }), form) : el('div', { id: 'nube-login' }, form));
     const app = document.getElementById('app'); if (app) app.style.display = 'none';
   }
   function ask(title, text, yes, no) {
     return new Promise(res => {
-      const box = el('div', { id: 'nube-login' }, el('form', { onsubmit: e => e.preventDefault() }, el('h1', { style: 'font-size:22px' }, title), el('p', null, text),
+      const box = el('div', { id: 'nube-login', class: cfg.look === 'cadelo' ? 'look-cadelo' : null }, cfg.look === 'cadelo' ? [el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' })] : null, el('form', { onsubmit: e => e.preventDefault() }, el('h1', { style: 'font-size:22px' }, title), el('p', null, text),
         el('button', { type: 'button', class: 'p', id: 'nube-si', onclick: () => { box.remove(); res(true); } }, yes),
         el('button', { type: 'button', id: 'nube-no', onclick: () => { box.remove(); res(false); } }, no)));
       document.body.append(box);
@@ -187,10 +226,12 @@ body.nube-con-pill{padding-bottom:58px}
   /* ---------- Arranque ---------- */
   async function start(options) {
     cfg = options; css();
+    const intro = cfg.look === 'cadelo' && !sessionStorage.getItem('nube.intro') ? splash() : Promise.resolve();
+    try { sessionStorage.setItem('nube.intro', '1'); } catch (e) { /* nada */ }
     sess = read(K('session'), null);
-    if (!sess) { showLogin(); return; }
+    if (!sess) { await intro; showLogin(); return; }
     let online = true;
-    try { if (!(await fresh())) { showLogin('Tu sesión venció: volvé a entrar.'); return; } } catch (e) { online = false; }
+    try { if (!(await fresh())) { await intro; showLogin('Tu sesión venció: volvé a entrar.'); return; } } catch (e) { online = false; }
     meta = read(K('meta'), null);
     if (!meta || meta.userId !== sess.userId) {
       // Otra cuenta en este navegador: no se mezclan datos.
@@ -205,6 +246,7 @@ body.nube-con-pill{padding-bottom:58px}
         if (meta.dirty && !meta.firstTime && meta.version !== rm.version) conflict = true;
         else if (!meta.dirty || meta.firstTime) { putLocal(rm.data); meta.version = rm.version; meta.dirty = false; }
       } else if (localStorage.getItem(cfg.storeKey) && meta.version == null && meta.firstTime) {
+        await intro;
         const up = await ask('¿Subir los datos de este navegador?', 'Tu cuenta todavía está vacía y este navegador tiene datos cargados.', 'Sí, subirlos a mi cuenta', 'No, empezar de cero');
         if (!up) localStorage.removeItem(cfg.storeKey);
         meta.dirty = up;
@@ -212,6 +254,7 @@ body.nube-con-pill{padding-bottom:58px}
       meta.firstTime = false; saveMeta();
     }
     status = conflict ? 'conflict' : !online ? 'offline' : meta.dirty ? 'saving' : 'ok';
+    await intro;
     const app = document.getElementById('app'); if (app) app.style.display = '';
     cfg.onReady();
     paintPill();

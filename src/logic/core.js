@@ -391,7 +391,40 @@
     return 'cadelo-respaldo-' + slug + '-' + isoDate(now) + '.json';
   }
 
+  /* ---------- Colores de la app (Configuración → Colores) ---------- */
+  // Cada paleta: color principal para fondo claro y para fondo oscuro. «noche» deja la app siempre oscura.
+  const PALETTES = [
+    { id: 'cadelo', name: 'Naranja Cadelo', light: '#c2410c', dark: '#ff8a3d', swatch: '#ff6b1a' },
+    { id: 'verde', name: 'Verde', light: '#0d7468', dark: '#3cc0ae', swatch: '#0d7468' },
+    { id: 'azul', name: 'Azul', light: '#2257c9', dark: '#79a3ff', swatch: '#2f6fe4' },
+    { id: 'bordo', name: 'Bordó', light: '#a3213a', dark: '#ff8097', swatch: '#b3263e' },
+    { id: 'violeta', name: 'Violeta', light: '#6d3fc9', dark: '#b8a0ff', swatch: '#7a4fd6' },
+    { id: 'noche', name: 'Noche', light: '#ff8a3d', dark: '#ff8a3d', swatch: '#ff6b1a', forceDark: true },
+  ];
+  const hexRgb = hx => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hx || '').trim()); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  const rgbHex = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  function luminance(hx) { const c = hexRgb(hx); if (!c) return 0; const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
+  function contrast(a, b) { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function mixHex(a, b, t) { const A = hexRgb(a), B = hexRgb(b); if (!A || !B) return a; return rgbHex(A.map((v, i) => v + (B[i] - v) * t)); }
+  // Ajusta un color hasta que se lea bien sobre el fondo (oscureciendo o aclarando de a poco).
+  function readableOn(hx, bg, min = 4.5) {
+    let c = hexRgb(hx) ? rgbHex(hexRgb(hx)) : '#0d7468';
+    const toward = luminance(bg) > 0.4 ? '#000000' : '#ffffff';
+    for (let i = 0; i < 40 && contrast(c, bg) < min; i++) c = mixHex(c, toward, 0.06);
+    return c;
+  }
+  // Colores finales: { id, light: {accent, ink, soft}, dark: {...}, forceDark }.
+  function themeColors(theme) {
+    const t = theme || {};
+    let base = PALETTES.find(p => p.id === t.id);
+    if (t.id === 'logo' && hexRgb(t.logoColor)) base = { id: 'logo', light: t.logoColor, dark: t.logoColor };
+    if (!base) base = PALETTES[0];
+    const mk = (hx, bg, surface) => { const accent = readableOn(hx, bg); return { accent, ink: contrast('#ffffff', accent) >= contrast('#111111', accent) ? '#ffffff' : '#111111', soft: mixHex(accent, surface, 0.84) }; };
+    return { id: base.id, forceDark: !!base.forceDark, light: mk(base.light, '#ffffff', '#ffffff'), dark: mk(base.dark, '#15201e', '#15201e') };
+  }
+
   return {
+    PALETTES, themeColors, contrast, readableOn, mixHex,
     PLANS, FEATURE_LABEL, planOf, has, setPlan,
     SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
     parseMoney, formatMoney, round2, usesIva, splitIva, term,

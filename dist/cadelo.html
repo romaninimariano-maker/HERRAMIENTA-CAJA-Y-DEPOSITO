@@ -297,6 +297,10 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   #carga-info.m-compact { font-size: 0.85rem; padding: 8px 12px; }
 }
 
+/* Configuración → Colores */
+.color-chip { display: inline-flex; align-items: center; gap: 8px; padding-left: 6px; }
+.color-chip .swatch { width: 24px; height: 24px; border-radius: 50%; flex: none; border: 1px solid rgb(0 0 0 / 15%); }
+
 </style>
 <div id="app"></div>
 <script>
@@ -693,7 +697,40 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     return 'cadelo-respaldo-' + slug + '-' + isoDate(now) + '.json';
   }
 
+  /* ---------- Colores de la app (Configuración → Colores) ---------- */
+  // Cada paleta: color principal para fondo claro y para fondo oscuro. «noche» deja la app siempre oscura.
+  const PALETTES = [
+    { id: 'cadelo', name: 'Naranja Cadelo', light: '#c2410c', dark: '#ff8a3d', swatch: '#ff6b1a' },
+    { id: 'verde', name: 'Verde', light: '#0d7468', dark: '#3cc0ae', swatch: '#0d7468' },
+    { id: 'azul', name: 'Azul', light: '#2257c9', dark: '#79a3ff', swatch: '#2f6fe4' },
+    { id: 'bordo', name: 'Bordó', light: '#a3213a', dark: '#ff8097', swatch: '#b3263e' },
+    { id: 'violeta', name: 'Violeta', light: '#6d3fc9', dark: '#b8a0ff', swatch: '#7a4fd6' },
+    { id: 'noche', name: 'Noche', light: '#ff8a3d', dark: '#ff8a3d', swatch: '#ff6b1a', forceDark: true },
+  ];
+  const hexRgb = hx => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hx || '').trim()); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  const rgbHex = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  function luminance(hx) { const c = hexRgb(hx); if (!c) return 0; const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
+  function contrast(a, b) { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function mixHex(a, b, t) { const A = hexRgb(a), B = hexRgb(b); if (!A || !B) return a; return rgbHex(A.map((v, i) => v + (B[i] - v) * t)); }
+  // Ajusta un color hasta que se lea bien sobre el fondo (oscureciendo o aclarando de a poco).
+  function readableOn(hx, bg, min = 4.5) {
+    let c = hexRgb(hx) ? rgbHex(hexRgb(hx)) : '#0d7468';
+    const toward = luminance(bg) > 0.4 ? '#000000' : '#ffffff';
+    for (let i = 0; i < 40 && contrast(c, bg) < min; i++) c = mixHex(c, toward, 0.06);
+    return c;
+  }
+  // Colores finales: { id, light: {accent, ink, soft}, dark: {...}, forceDark }.
+  function themeColors(theme) {
+    const t = theme || {};
+    let base = PALETTES.find(p => p.id === t.id);
+    if (t.id === 'logo' && hexRgb(t.logoColor)) base = { id: 'logo', light: t.logoColor, dark: t.logoColor };
+    if (!base) base = PALETTES[0];
+    const mk = (hx, bg, surface) => { const accent = readableOn(hx, bg); return { accent, ink: contrast('#ffffff', accent) >= contrast('#111111', accent) ? '#ffffff' : '#111111', soft: mixHex(accent, surface, 0.84) }; };
+    return { id: base.id, forceDark: !!base.forceDark, light: mk(base.light, '#ffffff', '#ffffff'), dark: mk(base.dark, '#15201e', '#15201e') };
+  }
+
   return {
+    PALETTES, themeColors, contrast, readableOn, mixHex,
     PLANS, FEATURE_LABEL, planOf, has, setPlan,
     SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
     parseMoney, formatMoney, round2, usesIva, splitIva, term,
@@ -6260,6 +6297,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       h('div', { class: 'chips' },
         h('button', { type: 'button', id: 'svc-si', class: 'chip toggle', 'aria-pressed': String(!!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: true } }) }, 'Sí, hago trabajos'),
         h('button', { type: 'button', id: 'svc-no', class: 'chip toggle', 'aria-pressed': String(!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: false } }) }, 'No, solo vendo'))));
+    sections.push(colorsSection());
     sections.push(salarySection());
     sections.push(h('section', { class: 'card', id: 'cfg-clave' }, h('h2', null, 'Clave para ver los números'),
       h('p', { class: 'muted small' }, 'Protegé los Reportes, el Tablero y el Resumen de caja con una clave de 4 a 6 números, para que no los vea cualquiera que use la compu. En la versión en línea esto pasa a ser por usuario y permisos.'),
@@ -7055,13 +7093,13 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const F = (w, s) => w + ' ' + s + 'px "Figtree", "Segoe UI", Arial, sans-serif';
     const M = (w, s) => w + ' ' + s + 'px "IBM Plex Mono", Menlo, monospace';
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#0d7468'; g.fillRect(0, 0, W, 12);
+    g.fillStyle = BRAND(); g.fillRect(0, 0, W, 12);
     let y = 64;
     let x = pad;
     if (b.logo) { try { const im = await loadImage(b.logo); const s = 110 / Math.max(im.width, im.height); g.drawImage(im, x, y, im.width * s, im.height * s); x += im.width * s + 28; } catch (e) { /* sin logo */ } }
     g.fillStyle = '#142624'; g.font = F('700', 44); g.fillText(b.name || 'Mi negocio', x, y + 50);
     g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText(C.FISCAL[b.fiscal] && b.fiscal !== 'nose' ? C.FISCAL[b.fiscal].label : '', x, y + 88);
-    g.textAlign = 'right'; g.fillStyle = '#0d7468'; g.font = F('800', 30); g.fillText('REMITO', W - pad, y + 30);
+    g.textAlign = 'right'; g.fillStyle = BRAND(); g.font = F('800', 30); g.fillText('REMITO', W - pad, y + 30);
     g.fillStyle = '#142624'; g.font = M('600', 28); g.fillText(r.number, W - pad, y + 70);
     g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText('Fecha: ' + fmtDate(r.date), W - pad, y + 106);
     g.textAlign = 'left';
@@ -7092,12 +7130,12 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     if (cr > 0) {
       y += 56; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('SALDO A FAVOR APLICADO', W - pad - 300, y);
       g.fillStyle = '#142624'; g.font = M('500', 32); g.fillText('−' + C.formatMoney(cr), W - pad - 18, y);
-      y += 56; g.fillStyle = '#0d7468'; g.font = F('700', 26); g.fillText('A PAGAR', W - pad - 300, y);
+      y += 56; g.fillStyle = BRAND(); g.font = F('700', 26); g.fillText('A PAGAR', W - pad - 300, y);
       g.fillStyle = '#142624'; g.font = M('600', 44); g.fillText(C.formatMoney(Math.max(r.total - cr, 0)), W - pad - 18, y + 4); g.textAlign = 'left';
     }
     if (r.payTo) {
       y += 50; g.fillStyle = '#dcefeb'; g.fillRect(pad, y, W - pad * 2, 130);
-      g.fillStyle = '#0d7468'; g.font = F('700', 26); g.fillText('TRANSFERÍ A ESTE ALIAS', pad + 24, y + 42);
+      g.fillStyle = BRAND(); g.font = F('700', 26); g.fillText('TRANSFERÍ A ESTE ALIAS', pad + 24, y + 42);
       g.fillStyle = '#142624'; g.font = M('600', 46); g.fillText(r.payTo.alias, pad + 24, y + 100);
       g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('500', 22); g.fillText(r.payTo.account, W - pad - 24, y + 42); g.textAlign = 'left';
       y += 130;
@@ -7206,7 +7244,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d'); const b = state.business;
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#0d7468'; g.fillRect(0, 0, W, 12);
+    g.fillStyle = BRAND(); g.fillRect(0, 0, W, 12);
     let x = pad; const y0 = 56;
     if (b.logo) { try { const im = await loadImage(b.logo); const sc = 90 / Math.max(im.width, im.height); g.drawImage(im, x, y0, im.width * sc, im.height * sc); x += im.width * sc + 24; } catch (e) { /* sin logo */ } }
     g.fillStyle = '#142624'; g.font = F('700', 38); g.fillText(b.name || 'Mi negocio', x, y0 + 40);
@@ -8369,7 +8407,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const M = (w, s) => w + ' ' + s + 'px "IBM Plex Mono", Menlo, monospace';
     const fit = (txt, max) => { let s = txt || ''; while (g.measureText(s).width > max && s.length > 3) s = s.slice(0, -2); return s === (txt || '') ? s : s + '…'; };
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#0d7468'; g.fillRect(0, 0, W, 150);
+    g.fillStyle = BRAND(); g.fillRect(0, 0, W, 150);
     let x = pad;
     if (b.logo) { try { const im = await loadImage(b.logo); const s = 90 / Math.max(im.width, im.height); g.drawImage(im, x, 30, im.width * s, im.height * s); x += im.width * s + 24; } catch (e) { /* sin logo */ } }
     g.fillStyle = '#ffffff'; g.font = F('800', 44); g.fillText('Hoja de ruta', x, 74);
@@ -8379,7 +8417,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     sum.shipments.forEach((sh, i) => {
       const c = clientById(sh.clientId); const inf = D.shipmentInfo(state, sh);
       g.fillStyle = i % 2 ? '#ffffff' : '#f3f6f5'; g.fillRect(0, y - 20, W, rowH);
-      g.fillStyle = '#0d7468'; g.font = F('800', 52); g.fillText(String(i + 1), pad, y + 46);
+      g.fillStyle = BRAND(); g.font = F('800', 52); g.fillText(String(i + 1), pad, y + 46);
       const tx = pad + 80, maxW = W - tx - pad - 260;
       g.fillStyle = '#142624'; g.font = F('700', 38); g.fillText(fit(c ? c.name : '—', maxW), tx, y + 36);
       g.font = F('500', 30); g.fillStyle = '#142624'; g.fillText(fit([c && c.address, c && c.locality].filter(Boolean).join(' · ') || 'Sin dirección', maxW), tx, y + 82);
@@ -8445,7 +8483,58 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   const release = () => { pointerDown = false; if (pendingRender) setTimeout(() => { if (pendingRender) { pendingRender = false; render(); } }, 0); };
   document.addEventListener('pointerup', release, true);
   document.addEventListener('pointercancel', release, true);
+  /* ---------- Colores elegidos en Configuración ---------- */
+  let themeKey = '', themeForcedDark = false;
+  function applyTheme() {
+    const th = (state.ui && state.ui.theme) || null;
+    const key = JSON.stringify(th);
+    if (key === themeKey) return;
+    themeKey = key;
+    const t = C.themeColors(th);
+    const v = c => '--accent:' + c.accent + ';--accent-ink:' + c.ink + ';--accent-soft:' + c.soft + ';';
+    let el = document.getElementById('cadelo-theme');
+    if (!el) { el = document.createElement('style'); el.id = 'cadelo-theme'; document.body.append(el); }
+    el.textContent = ':root{' + v(t.light) + '}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){' + v(t.dark) + '}}:root[data-theme="dark"]{' + v(t.dark) + '}';
+    if (t.forceDark) { document.documentElement.setAttribute('data-theme', 'dark'); themeForcedDark = true; }
+    else if (themeForcedDark) { document.documentElement.removeAttribute('data-theme'); themeForcedDark = false; }
+  }
+  const BRAND = () => C.themeColors((state.ui && state.ui.theme) || null).light.accent;
+  // Color principal del logo: el más vivo que no sea casi blanco.
+  function logoColor(src) {
+    return loadImage(src).then(im => {
+      const k = 48, cv = document.createElement('canvas'); cv.width = k; cv.height = k;
+      const g = cv.getContext('2d'); g.drawImage(im, 0, 0, k, k);
+      const d = g.getImageData(0, 0, k, k).data; let best = null, score = -1;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 200) continue;
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]), sat = mx ? (mx - mn) / mx : 0, l = mx / 255;
+        if (l > 0.15 && sat * l > score) { score = sat * l; best = [d[i], d[i + 1], d[i + 2]]; }
+      }
+      if (!best || score < 0.12) { // logo sin color vivo (blanco y negro, o un solo tono apagado): se usa el tono medio más oscuro
+        let r = 0, gg = 0, b = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; const l = Math.max(d[i], d[i + 1], d[i + 2]) / 255; if (l < 0.85) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; } }
+        if (!n) return null; best = [r / n, gg / n, b / n];
+      }
+      return '#' + best.map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
+    }).catch(() => null);
+  }
+  function colorsSection() {
+    const th = (state.ui && state.ui.theme) || { id: 'cadelo' };
+    const pick = theme => set({ ...state, ui: { ...state.ui, theme } });
+    const chip = (id, label, sw, on, onclick) => h('button', { type: 'button', class: 'chip toggle color-chip', id: 'col-' + id, 'aria-pressed': String(on), onclick },
+      h('span', { class: 'swatch', style: 'background:' + sw }), label);
+    return h('section', { class: 'card', id: 'cfg-colores' }, h('h2', null, 'Colores'),
+      h('p', { class: 'muted small' }, 'Elegí los colores de Cadelo, o que tome los de tu logo. Se ven en botones, menú y remitos.'),
+      h('div', { class: 'chips' },
+        C.PALETTES.map(p => chip(p.id, p.name, p.forceDark ? 'linear-gradient(135deg,' + p.swatch + ' 50%,#111 50%)' : p.swatch, th.id === p.id, () => pick({ id: p.id }))),
+        state.business.logo ? chip('logo', 'Los de mi logo', th.id === 'logo' && th.logoColor ? th.logoColor : 'conic-gradient(#ff6b1a,#2f6fe4,#1f9d6b,#ff6b1a)', th.id === 'logo', () => {
+          logoColor(state.business.logo).then(c => { if (!c) { flash = { kind: 'error', text: 'No pude sacar un color de ese logo. Elegí una paleta.' }; render(); return; } pick({ id: 'logo', logoColor: c }); toast('Listo: colores tomados del logo'); });
+        }) : null),
+      state.business.logo ? null : h('p', { class: 'small muted' }, 'Para usar los colores de tu logo, primero cargalo en los datos del negocio.'));
+  }
+
   function render() {
+    applyTheme();
     if (pointerDown) { pendingRender = true; return; }
     pendingRender = false;
     const active = document.activeElement;

@@ -40,7 +40,7 @@ if (process.argv.includes('--cloud')) {
   const app = r('src/ui/app.js').replace(/<\/script/gi, '<\\/script');
   const cloud = html
     .replace('<title>Cadelo</title>', '<title>Cadelo</title>\n<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n<meta name="theme-color" content="#0d7468">')
-    .replace('<script>\n' + r('src/ui/app.js'), () => '<script>\n' + r('src/cloud/nube.js') + '\n</script>\n<script>\nwindow.CADELO_EDITION = { name: "Cadelo", cloud: true };\nwindow.CadeloArrancar = function () {\n' + app + '\n};\nNube.start({ url: ' + JSON.stringify(conf.url) + ', key: ' + JSON.stringify(conf.key) + ', app: "cadelo", storeKey: "cadelo.state.v1", title: "Cadelo", onReady: window.CadeloArrancar });');
+    .replace('<script>\n' + r('src/ui/app.js'), () => '<script>\n' + r('src/cloud/nube.js') + '\n</script>\n<script>\nwindow.CADELO_EDITION = { name: "Cadelo", cloud: true };\nwindow.CadeloArrancar = function () {\n' + app + '\n};\nNube.start({ url: ' + JSON.stringify(conf.url) + ', key: ' + JSON.stringify(conf.key) + ', app: "cadelo", storeKey: "cadelo.state.v1", title: "Cadelo", look: "cadelo", onReady: window.CadeloArrancar });');
   if (cloud === html) throw new Error('No encontré dónde enganchar la nube');
   const doc = '<!doctype html><html lang="es-AR"><head><meta charset="utf-8"></head><body>' + cloud + '</body></html>';
   fs.mkdirSync(path.join(__dirname, '..', 'web'), { recursive: true });
