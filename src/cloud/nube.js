@@ -117,7 +117,7 @@
   }
   const conflictKeys = () => new Set(conflicts.map(c => c.key));
   async function rpcPush(items, seed) {
-    const r = await call('/rest/v1/rpc/push_records', { method: 'POST', body: JSON.stringify({ items: items.map(({ coll, rid, data, deleted, base }) => ({ coll, rid, data, deleted, base })), p_device: device(), p_by: null, p_seed: !!seed }) });
+    const r = await call('/rest/v1/rpc/push_records', { method: 'POST', body: JSON.stringify({ items: items.map(({ coll, rid, data, deleted, base }) => ({ coll, rid, data, deleted, base })), p_device: device(), p_by: (currentUser() || {}).name || null, p_seed: !!seed }) });
     if (!r.ok) throw new NetError('guardado');
     return r.body;
   }
@@ -166,6 +166,8 @@
       setStatus(conflicts.length ? 'conflict' : left ? 'saving' : 'ok');
       if (any) notifyApp(true);
       if (left && !conflicts.length) schedule(400);
+      // Si al usuario lo dieron de baja desde otro aparato, deja de poder trabajar.
+      if (cfg.users && sess) { const u = read(K('user'), null); if (u && !u.create) { const um = ensureUser(); if (um) { clearInterval(pollTimer); showLogin(um); } } }
     } catch (e) {
       online = !(e instanceof NetError);
       setStatus(e instanceof NetError ? 'offline' : 'error');
@@ -321,6 +323,7 @@ html.nb-inst{--nb-acc:#c2410c}
     const n = conflicts.length;
     document.body.append(el('div', { id: 'nube-panel', role: 'dialog', 'aria-label': 'Cuenta' },
       el('div', null, el('strong', null, 'Cuenta: '), sess.email || ''),
+      currentUser() ? el('div', null, el('strong', null, 'Usuario: '), currentUser().name) : null,
       n ? [el('strong', { style: 'color:var(--nb-bad)' }, n === 1 ? 'Alguien cambió lo mismo que vos al mismo tiempo.' : n + ' cosas las cambió otra persona al mismo tiempo que vos.'),
         el('ul', { id: 'nube-choques', style: 'margin:0;padding-left:18px;font-size:14px' }, conflicts.slice(0, 6).map(c => el('li', null, SY.describe(c), el('span', { class: 'm' }, ' · ' + quien(c)))), n > 6 ? el('li', null, 'y ' + (n - 6) + ' más') : null),
         el('div', { class: 'm' }, 'Elegí con qué quedarte. Todo lo demás que cargaron los dos ya quedó guardado.'),
@@ -329,6 +332,7 @@ html.nb-inst{--nb-acc:#c2410c}
         : el('div', { class: 'm' }, status === 'ok' ? 'Todo guardado. Lo que cargan otras personas de la cuenta aparece solo en unos segundos.' : status === 'offline' ? 'Sin conexión: seguí cargando, se sube todo cuando vuelva internet.' : (TXT_REC[status] || '')),
       el('div', { class: 'row' },
         n ? null : el('button', { type: 'button', id: 'nube-refrescar', onclick: () => syncNow() }, 'Actualizar ahora'),
+        currentUser() ? el('button', { type: 'button', id: 'nube-cambiar', onclick: () => switchUser() }, 'Cambiar de usuario') : null,
         instalada() ? null : el('button', { type: 'button', id: 'nube-acceso', onclick: () => { panelOpen = false; paintPanel(); showInstall(true); } }, 'Acceso directo'),
         el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
         el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
@@ -350,27 +354,95 @@ html.nb-inst{--nb-acc:#c2410c}
       ts.push(setTimeout(end, 4700));
     });
   }
-  function showLogin(msg) {
-    sess = null; write(K('session'), null);
-    const p = document.getElementById('nube-pill'); if (p) p.remove();
+  // Con usuarios (cfg.users): mail y clave del negocio + usuario. switching = «Cambiar de usuario» (se puede cancelar).
+  function showLogin(msg, { switching = false } = {}) {
+    const prevUser = sess && sess.userId;
+    if (!switching) { sess = null; write(K('session'), null); const p = document.getElementById('nube-pill'); if (p) p.remove(); }
     panelOpen = false; paintPanel();
     const old = document.getElementById('nube-login'); if (old) old.remove();
     const err = el('p', { class: 'err', role: 'alert' }, msg || '');
     if (!msg) err.style.display = 'none';
+    const U = !!cfg.users;
     const email = el('input', { id: 'nube-email', type: 'email', autocomplete: 'username', inputmode: 'email', required: true });
+    if (U && read(K('mail'), null)) email.value = read(K('mail'), '');
     const pass = el('input', { id: 'nube-pass', type: 'password', autocomplete: 'current-password', required: true });
+    const user = U ? el('input', { id: 'nube-usuario', type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true }) : null;
     const btn = el('button', { type: 'submit', class: 'p', id: 'nube-entrar' }, 'Entrar');
+    const box = INST() ? el('div', { id: 'nube-login', class: 'look-cadelo' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' })) : el('div', { id: 'nube-login' });
+    const fail = m => { err.textContent = m; err.style.display = ''; btn.disabled = false; btn.textContent = 'Entrar'; };
     const form = el('form', { onsubmit: async e => {
       e.preventDefault(); btn.disabled = true; btn.textContent = 'Entrando…'; err.style.display = 'none';
+      const keepSess = sess;
       let m; try { m = await signIn(email.value, pass.value); } catch (x) { m = 'No hay conexión. Revisá internet y probá de nuevo.'; }
-      if (m) { err.textContent = m; err.style.display = ''; btn.disabled = false; btn.textContent = 'Entrar'; return; }
+      if (m) { if (switching) { sess = keepSess; write(K('session'), sess); } fail(m); return; }
+      if (U) {
+        write(K('mail'), email.value.trim().toLowerCase());
+        let um; try { um = await pickUser(user.value); } catch (x) { um = 'No hay conexión. Revisá internet y probá de nuevo.'; }
+        if (um) { if (switching) { sess = keepSess; write(K('session'), sess); } else { sess = null; write(K('session'), null); } fail(um); return; }
+        if (switching && prevUser && prevUser !== sess.userId) {
+          // Otra cuenta: los datos de este navegador eran de la anterior.
+          if (meta && meta.mode === 'rec' && SY.pending(ctxNow(), conflictKeys()).length && !(await ask('Hay cambios sin subir', 'Hay cambios de la otra cuenta que todavía no llegaron a la nube. Si seguís, se pierden.', 'Seguir igual', 'Quedarme'))) { sess = keepSess; write(K('session'), sess); fail('No se cambió de cuenta.'); return; }
+          write(K('meta'), null); try { localStorage.removeItem(cfg.storeKey); localStorage.removeItem(K('base')); } catch (x) { /* nada */ }
+        }
+      }
       location.reload();
     } },
-      INST() ? mark() : el('h1', null, cfg.title), INST() ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
-      el('label', { for: 'nube-email' }, INST() ? 'Usuario' : 'Mail', email), el('label', { for: 'nube-pass' }, INST() ? 'Contraseña' : 'Clave', pass), err, btn,
-      el('p', null, INST() ? '¿Olvidaste la contraseña? Pedísela a quien te dio la cuenta.' : '¿Olvidaste la clave? Pedísela a quien te dio la cuenta.'));
-    document.body.append(INST() ? el('div', { id: 'nube-login', class: 'look-cadelo' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' }), form) : el('div', { id: 'nube-login' }, form));
-    const app = document.getElementById('app'); if (app) app.style.display = 'none';
+      INST() ? mark() : el('h1', null, cfg.title),
+      switching ? el('p', null, 'Cambiar de usuario: poné el mail y la clave del negocio y tu usuario.') : INST() ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
+      el('label', { for: 'nube-email' }, U ? 'Mail del negocio' : INST() ? 'Usuario' : 'Mail', email),
+      el('label', { for: 'nube-pass' }, U ? 'Clave del negocio' : INST() ? 'Contraseña' : 'Clave', pass),
+      U ? el('label', { for: 'nube-usuario' }, 'Tu usuario', user) : null,
+      err, btn,
+      switching ? el('button', { type: 'button', id: 'nube-cancelar', onclick: () => { box.remove(); } }, 'Cancelar') : null,
+      el('p', null, U ? '¿No tenés usuario? Pedíselo al dueño de la cuenta (Configuración → Usuarios).' : INST() ? '¿Olvidaste la contraseña? Pedísela a quien te dio la cuenta.' : '¿Olvidaste la clave? Pedísela a quien te dio la cuenta.'));
+    box.append(form);
+    document.body.append(box);
+    if (!switching) { const app = document.getElementById('app'); if (app) app.style.display = 'none'; }
+    setTimeout(() => { try { (email.value ? (pass) : email).focus(); } catch (x) { /* nada */ } }, 50);
+  }
+  /* ---------- Usuarios de la cuenta ---------- */
+  const ukey = n => (root.CadeloUsuarios ? root.CadeloUsuarios.key(n) : String(n || '').toLowerCase().replace(/\s+/g, ''));
+  const newId = () => 'usr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  // Después de entrar con mail y clave: ¿existe ese usuario en la cuenta? Si la cuenta no tiene ninguno, el primero queda como dueño.
+  async function pickUser(name) {
+    const n = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!n || !ukey(n)) return 'Escribí tu usuario.';
+    const r = await call('/rest/v1/app_records?select=data&coll=eq.users&deleted=eq.false');
+    if (!r.ok) throw new NetError('lectura');
+    const act = (r.body || []).map(x => x.data).filter(u => u && u.active !== false);
+    if (!act.length) { write(K('user'), { id: newId(), name: n, role: 'dueno', create: true }); return null; }
+    const u = act.find(x => ukey(x.name) === ukey(n));
+    if (!u) return 'No hay un usuario «' + n + '» en esta cuenta. Pedile al dueño que lo cree en Configuración → Usuarios.';
+    write(K('user'), { id: u.id, name: u.name, role: u.role });
+    return null;
+  }
+  // Al abrir: confirma el usuario contra los datos (si lo dieron de baja, no entra).
+  function ensureUser() {
+    const u = read(K('user'), null);
+    if (!u) return 'Ahora cada persona entra con su usuario.';
+    const st = readJSON(cfg.storeKey, {}) || {};
+    const users = Array.isArray(st.users) ? st.users : [];
+    const act = users.filter(x => x && x.active !== false);
+    if (u.create) {
+      if (!act.length) {
+        const rec = { id: u.id, name: u.name, role: 'dueno', active: true, createdAt: new Date().toISOString().slice(0, 10) };
+        st.users = [...users, rec];
+        try { localStorage.setItem(cfg.storeKey, JSON.stringify(st)); } catch (e) { /* nada */ }
+        write(K('user'), { id: rec.id, name: rec.name, role: rec.role }); return null;
+      }
+      const m = act.find(x => ukey(x.name) === ukey(u.name));
+      if (!m) { write(K('user'), null); return 'No hay un usuario «' + u.name + '» en esta cuenta.'; }
+      write(K('user'), { id: m.id, name: m.name, role: m.role }); return null;
+    }
+    const rec = users.find(x => x && x.id === u.id);
+    if (!rec || rec.active === false) { write(K('user'), null); return rec ? 'Tu usuario fue dado de baja. Pedile al dueño que lo vuelva a habilitar.' : 'Ahora cada persona entra con su usuario.'; }
+    if (rec.name !== u.name || rec.role !== u.role) write(K('user'), { id: rec.id, name: rec.name, role: rec.role });
+    return null;
+  }
+  const currentUser = () => (cfg && cfg.users ? read(K('user'), null) : null);
+  async function switchUser() {
+    try { await syncNow(); } catch (e) { /* sigue */ }
+    showLogin(null, { switching: true });
   }
   function ask(title, text, yes, no) {
     return new Promise(res => {
@@ -385,7 +457,7 @@ html.nb-inst{--nb-acc:#c2410c}
       await syncNow();
       if (SY.pending(ctxNow(), conflictKeys()).length && !(await ask('Hay cambios sin subir', 'Hay cambios que todavía no llegaron a la nube. Si salís ahora, se pierden.', 'Salir igual', 'Quedarme'))) return;
       try { await call('/auth/v1/logout', { method: 'POST' }); } catch (e) { /* nada */ }
-      write(K('session'), null); write(K('meta'), null);
+      write(K('session'), null); write(K('meta'), null); write(K('user'), null);
       try { localStorage.removeItem(cfg.storeKey); localStorage.removeItem(K('base')); } catch (e) { /* nada */ }
       location.reload(); return;
     }
@@ -449,6 +521,11 @@ html.nb-inst{--nb-acc:#c2410c}
       if (!(await startRecords(intro))) return;
       if (online) { try { await syncNow(); } catch (e) { /* sigue sin conexión */ } } else status = 'offline';
       if (!online) status = 'offline';
+      if (cfg.users) {
+        const um = ensureUser();
+        if (um) { await intro; showLogin(um); return; }
+        if (SY.pending(ctxNow(), conflictKeys()).length) schedule(300);
+      }
       await intro;
       const app = document.getElementById('app'); if (app) app.style.display = '';
       cfg.onReady();
@@ -512,5 +589,5 @@ html.nb-inst{--nb-acc:#c2410c}
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     },
   };
-  root.Nube = { start, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline' };
+  root.Nube = { start, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline', user: currentUser, switchUser };
 })(typeof self !== 'undefined' ? self : this);

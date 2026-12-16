@@ -18,6 +18,7 @@
   const V = window.CadeloDevoluciones;
   const PL = window.CadeloPlanillas;
   const Q = window.CadeloControl;
+  const U = window.CadeloUsuarios;
   let shCancelWhy = '';
   const STORE_KEY = 'cadelo.state.v1';
   // Qué versión es: la de datos reales (armada con --edition) o la de prueba.
@@ -41,6 +42,9 @@
   } catch (e) { /* nada */ }
   // Clientes que deben y tienen saldo a favor a la vez (de antes de esta regla): se descuenta solo.
   try { const st = window.CadeloCaja.settleCredits(state, C.isoDate(new Date())); if (st.settled.length) { state = st.state; localStorage.setItem(STORE_KEY, C.serialize(state)); } } catch (e) { /* nada */ }
+  // Usuario que está trabajando (versión en la nube): firma lo que se carga.
+  const curUser = () => (window.Nube && typeof window.Nube.user === 'function' ? window.Nube.user() : null);
+  let lastSaved = state;
   let storageOk = true;
   // Espacio que ocupa lo guardado en este navegador (el navegador da unos 5 millones de caracteres por página).
   const STORE_LIMIT = 5000000;
@@ -64,6 +68,8 @@
   }
   function save() {
     state = settle(state);
+    const me = curUser(); if (me && U) state = U.stamp(lastSaved, state, me.name);
+    lastSaved = state;
     const txt = C.serialize(state);
     try { localStorage.setItem(STORE_KEY, txt); storageOk = true; storedChars = txt.length; }
     catch (e) { storageOk = false; }
@@ -78,7 +84,7 @@
     if (a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { remotePaintT = setTimeout(remotePaint, 1500); return; }
     render();
   }
-  window.CadeloRemoto = changed => { if (changed) state = load(); remotePaint(); };
+  window.CadeloRemoto = changed => { if (changed) { state = load(); lastSaved = state; } remotePaint(); };
   // Remito hecho acá que todavía no tiene el número confirmado por la nube.
   const numPending = r => !!(r && r.source === 'propio' && window.Nube && typeof window.Nube.pending === 'function' && window.Nube.pending('remitos', r.id));
   const pendingMsg = () => (window.Nube && window.Nube.isOnline && !window.Nube.isOnline() ? 'Sin internet: el número se confirma cuando vuelva la conexión.' : 'La nube está dando el número: un segundo.');
@@ -579,7 +585,8 @@
     addReportsBack(route, body);
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
-        h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo' : 'Cadelo de prueba'))),
+        h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo' : 'Cadelo de prueba'),
+          curUser() ? h('button', { type: 'button', class: 'user-chip', id: 'user-switch', title: 'Cambiar de usuario', onclick: () => window.Nube.switchUser() }, h('span', { 'aria-hidden': 'true' }, '👤 '), h('strong', { id: 'user-name' }, curUser().name), h('span', { class: 'muted uc-sep' }, ' · '), h('span', { class: 'muted uc-act' }, 'Cambiar de usuario')) : null)),
         h('nav', { class: 'nav', 'aria-label': 'Secciones' }, nav),
         h('div', { class: 'side-foot' },
           !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : storagePct() >= 70 ? h('a', { class: 'msg warn', href: '#configuracion', id: 'side-space' }, 'Espacio usado: ' + storagePct() + ' %. Mirá Configuración → Espacio.') : null,
@@ -1539,51 +1546,55 @@
     const yes = b => (b ? 'Sí' : 'No');
     const signed = v => v; // los importes ya vienen con signo
     return [
-      { key: 'anulados', title: 'Remitos anulados', n: q.anulados.length, amount: q.anuladosTotal,
+      { key: 'anulados', src: q.anulados, title: 'Remitos anulados', n: q.anulados.length, amount: q.anuladosTotal,
         groups: q.anuladosPorMotivo, cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha del remito', 'text'], ['Anulado el', 'text'], ['Motivo', 'text'], ['Importe', 'money'], ['Unidades', 'num'], ['Tenía pagos', 'money'], ['Volvió al stock', 'text'], ['Origen', 'text']],
         rows: q.anulados.map(x => [x.number, x.client, fmtDate(x.date), fmtDate(x.annulDate), x.reason, x.total, x.units, x.paid || null, stk ? yes(x.backToStock) : '—', x.origin]),
         note: 'Si tenía pagos, esa plata quedó a favor del cliente.' },
-      { key: 'modificados', title: 'Remitos modificados', n: q.modificados.length, amount: q.modificadosDiff, amountLabel: 'diferencia',
+      { key: 'modificados', src: q.modificados, title: 'Remitos modificados', n: q.modificados.length, amount: q.modificadosDiff, amountLabel: 'diferencia',
         cols: [['Número', 'text'], ['Cliente', 'text'], ['Cambiado el', 'text'], ['Motivo', 'text'], ['Antes', 'money'], ['Después', 'money'], ['Diferencia', 'money'], ['Unidades', 'text'], ['Qué cambió', 'text']],
         rows: q.modificados.map(x => [x.number, x.client, fmtDate(x.date), x.what, x.fromTotal, x.toTotal, signed(x.diff), (x.fromUnits == null ? '—' : x.fromUnits) + ' → ' + (x.toUnits == null ? '—' : x.toUnits), x.fromDesc || x.toDesc ? (x.fromDesc || '—') + ' → ' + (x.toDesc || '—') : '']) },
-      { key: 'ajustes', title: 'Ajustes de caja', n: q.ajustes.length, amount: C.round2(q.sobrantesCaja - q.faltantes), amountLabel: 'faltó ' + C.formatMoney(q.faltantes) + ' · sobró ' + C.formatMoney(q.sobrantesCaja),
+      { key: 'ajustes', src: q.ajustes, title: 'Ajustes de caja', n: q.ajustes.length, amount: C.round2(q.sobrantesCaja - q.faltantes), amountLabel: 'faltó ' + C.formatMoney(q.faltantes) + ' · sobró ' + C.formatMoney(q.sobrantesCaja),
         groups: q.ajustesPorCuenta, cols: [['Fecha', 'text'], ['Cuenta', 'text'], ['De dónde', 'text'], ['Decía Cadelo', 'money'], ['Se contó', 'money'], ['Diferencia', 'money'], ['Nota', 'text']],
         rows: q.ajustes.map(x => [fmtDate(x.date), x.account, x.origen, x.expected, x.counted, x.amount, x.notes]),
         note: 'Diferencia negativa: faltó plata. Positiva: sobró.' },
-      { key: 'borrados', title: 'Movimientos de caja borrados', n: q.borrados.length, amount: C.round2(q.borrados.reduce((t2, x) => t2 + x.amount, 0)),
+      { key: 'borrados', src: q.borrados, title: 'Movimientos de caja borrados', n: q.borrados.length, amount: C.round2(q.borrados.reduce((t2, x) => t2 + x.amount, 0)),
         cols: [['Borrado el', 'text'], ['Qué era', 'text'], ['Fecha del movimiento', 'text'], ['Cuenta', 'text'], ['Detalle', 'text'], ['Importe', 'money']],
         rows: q.borrados.map(x => [fmtDate(x.at), x.what, x.date ? fmtDate(x.date) : '—', x.account || '—', x.full ? (x.detail || '') : 'Borrado antes del 17/12/2026: sin detalle', x.amount]) },
-      stk ? { key: 'bajas', title: 'Bajas de mercadería', n: q.bajas.length, amount: q.bajasValor, amountLabel: 'a costo',
+      stk ? { key: 'bajas', src: q.bajas, title: 'Bajas de mercadería', n: q.bajas.length, amount: q.bajasValor, amountLabel: 'a costo',
         groups: q.bajasPorMotivo, groups2: q.bajasPorRubro, cols: [['Fecha', 'text'], ['Artículo', 'text'], ['Código', 'text'], ['Cantidad', 'num'], ['Motivo', 'text'], ['Cómo', 'text'], ['Costo unitario', 'money'], ['Se perdió a costo', 'money']],
         rows: q.bajas.map(x => [fmtDate(x.date), x.article, x.code, Math.abs(x.qty), x.reason, x.how, x.cost, x.value]),
         note: q.sobrantes.length ? 'En los conteos también sobraron ' + qtyTxt(q.sobrantes.reduce((t2, x) => t2 + x.qty, 0)) + ' unidades (' + plural(q.sobrantes.length, 'artículo', 'artículos') + ').' : '' } : null,
-      { key: 'saldos', title: 'Saldos a favor dados de baja y plata devuelta', n: q.saldosBaja.length + q.devPlata.length, amount: C.round2(q.saldosBajaTotal + q.devPlataTotal),
+      { key: 'saldos', src: [...q.saldosBaja, ...q.devPlata], title: 'Saldos a favor dados de baja y plata devuelta', n: q.saldosBaja.length + q.devPlata.length, amount: C.round2(q.saldosBajaTotal + q.devPlataTotal),
         cols: [['Fecha', 'text'], ['Cliente', 'text'], ['Qué', 'text'], ['Cuenta', 'text'], ['Importe', 'money']],
         rows: [...q.saldosBaja.map(x => [fmtDate(x.date), x.client, 'Saldo a favor dado de baja', '—', x.amount]), ...q.devPlata.map(x => [fmtDate(x.date), x.client, 'Devolución de plata', x.account, x.amount])] },
-      stk ? { key: 'devoluciones', title: 'Devoluciones y cambios de mercadería', n: q.devMerc.length + q.cambios.length, amount: q.devMercTotal,
+      stk ? { key: 'devoluciones', src: [...q.devMerc, ...q.cambios], title: 'Devoluciones y cambios de mercadería', n: q.devMerc.length + q.cambios.length, amount: q.devMercTotal,
         cols: [['Fecha', 'text'], ['Cliente', 'text'], ['Tipo', 'text'], ['Qué', 'text'], ['Remito', 'text'], ['Importe', 'money']],
         rows: [...q.devMerc.map(x => [fmtDate(x.date), x.client, 'Devolución', x.items, x.remito, x.amount]), ...q.cambios.map(x => [fmtDate(x.date), x.client, 'Cambio', x.note, '', x.diff || null])] } : null,
-      { key: 'tarde', title: 'Cargado con fecha vieja', n: q.late.length, amount: null,
+      { key: 'tarde', src: q.late, title: 'Cargado con fecha vieja', n: q.late.length, amount: null,
         cols: [['Qué', 'text'], ['Fecha que dice', 'text'], ['Cargado el', 'text'], ['Días después', 'num'], ['Importe', 'money']],
         rows: q.late.map(x => [x.what, fmtDate(x.date), fmtDate(x.loadedOn), x.days, x.amount]),
         note: 'Cosas cargadas más de ' + q.lateDays + ' días después de la fecha que dicen. No cuenta lo que vino de las planillas.' },
-      dep ? { key: 'cancelados', title: 'Envíos cancelados', n: q.cancelados.length, amount: null,
+      dep ? { key: 'cancelados', src: q.cancelados, title: 'Envíos cancelados', n: q.cancelados.length, amount: null,
         cols: [['Envío', 'text'], ['Cliente', 'text'], ['Remitos', 'text'], ['Cancelado el', 'text'], ['Motivo', 'text']],
         rows: q.cancelados.map(x => [x.number, x.client, x.remitos, x.date ? fmtDate(x.date) : 'Sin fecha (antes del 17/12/2026)', x.reason]) } : null,
-      dep ? { key: 'rendiciones', title: 'Rendiciones del mensajero con diferencia', n: q.rendiciones.length, amount: q.rendicionesDiff,
+      dep ? { key: 'rendiciones', src: q.rendiciones, title: 'Rendiciones del mensajero con diferencia', n: q.rendiciones.length, amount: q.rendicionesDiff,
         cols: [['Hoja de ruta', 'text'], ['Mensajero', 'text'], ['Fecha', 'text'], ['Tenía que traer', 'money'], ['Trajo', 'money'], ['Diferencia', 'money']],
         rows: q.rendiciones.map(x => [x.number, x.courier, fmtDate(x.date), x.shouldBring, x.brought, x.diff]) } : null,
-      { key: 'cero', title: 'Remitos en $ 0', n: q.enCero.length, amount: null,
+      { key: 'cero', src: q.enCero, title: 'Remitos en $ 0', n: q.enCero.length, amount: null,
         cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha', 'text'], ['Unidades', 'num'], ['Origen', 'text']],
         rows: q.enCero.map(x => [x.number, x.client, fmtDate(x.date), x.units, x.origin]), note: 'Completalos con «Corregir» en el remito.' },
-      stk ? { key: 'descuentos', title: 'Vendido por debajo del precio de lista', n: q.bajoLista.length, amount: q.bajoListaTotal, amountLabel: 'de descuento',
+      stk ? { key: 'descuentos', src: q.bajoLista, title: 'Vendido por debajo del precio de lista', n: q.bajoLista.length, amount: q.bajoListaTotal, amountLabel: 'de descuento',
         cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha', 'text'], ['Importe', 'money'], ['Descuento', 'money'], ['Renglones', 'text']],
         rows: q.bajoLista.map(x => [x.number, x.client, fmtDate(x.date), x.total, x.discount, x.lines + (x.totalDisc ? (x.lines ? ' · ' : '') + 'Descuento en el total: ' + C.formatMoney(x.totalDisc) : '')]),
         note: 'Se compara con el precio de lista que tenía el artículo al hacer el remito (desde el 17/12/2026).' } : null,
-      stk ? { key: 'precios', title: 'Cambios de costo y de precio', n: q.precios.length, amount: null,
+      stk ? { key: 'precios', src: q.precios, title: 'Cambios de costo y de precio', n: q.precios.length, amount: null,
         cols: [['Fecha', 'text'], ['Artículo', 'text'], ['De dónde', 'text'], ['Costo antes', 'money'], ['Costo después', 'money'], ['Precio antes', 'money'], ['Precio después', 'money']],
         rows: q.precios.map(x => [fmtDate(x.date), x.article, x.source, x.fromCost, x.toCost, x.fromPrice, x.toPrice]), note: 'Se registran desde el 17/12/2026.' } : null,
-    ].filter(Boolean);
+    ].filter(Boolean).map(x => {
+      // Quién lo hizo: aparece cuando la cuenta tiene usuarios (lo de antes queda sin nombre).
+      if (!(state.users || []).length) return x;
+      return { ...x, cols: [...x.cols, ['Quién', 'text']], rows: x.rows.map((r, i) => [...r, (x.src[i] && x.src[i].by) || '']) };
+    });
   }
   function reportControl(back) {
     const [f, to] = periodRange(period);
@@ -1872,6 +1883,31 @@
         : h('div', { class: 'msg warn', id: 'space-warn' }, p >= 90 ? 'Queda muy poco espacio. Descargá un respaldo ya: si se llena, Cadelo deja de guardar. La solución es pasar a la versión en la nube.' : 'Se está llenando el espacio. Descargá un respaldo y conviene ir pasando a la versión en la nube, que no tiene este límite.'));
   }
 
+  /* ----- Usuarios de la cuenta (versión en la nube) ----- */
+  let usrUI = { name: '', confirm: null };
+  function usersSection() {
+    const me = curUser();
+    const meRec = U.byId(state, me.id);
+    const owner = meRec && meRec.role === 'dueno';
+    const act = U.active(state);
+    const add = () => { const r = U.addUser(state, { name: usrUI.name, today: today() }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); goConfig('cfg-usuarios'); return; } flash = null; usrUI = { name: '', confirm: null }; set(r.state); toast('Usuario «' + r.user.name + '» creado'); };
+    return h('section', { class: 'card', id: 'cfg-usuarios' }, h('h2', null, 'Usuarios'),
+      h('p', { class: 'muted small' }, 'Cada persona entra con el mail y la clave del negocio y su usuario. Lo que carga cada una queda firmado con su nombre (se ve en Reportes → Control). Hasta ' + U.MAX_USERS + ' usuarios.'),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'usr-table' },
+        h('thead', null, h('tr', null, h('th', null, 'Usuario'), h('th', null, 'Qué es'), h('th', null, 'Desde'), owner ? h('th', null, '') : null)),
+        h('tbody', null, act.map(u => h('tr', { id: 'usr-' + U.key(u.name) },
+          h('td', null, h('strong', null, u.name), u.id === me.id ? h('span', { class: 'pill pill-info', style: 'margin-left:6px' }, 'Vos') : null),
+          h('td', null, U.ROLES[u.role] || 'Usuario'), h('td', { class: 'num small' }, u.createdAt ? fmtDate(u.createdAt) : '—'),
+          owner ? h('td', { class: 'r' }, u.id === me.id || u.role === 'dueno' ? null
+            : usrUI.confirm === u.id ? h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { type: 'button', class: 'danger solid', id: 'usr-del-yes', onclick: () => { const r = U.removeUser(state, u.id, { byId: me.id, today: today() }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } usrUI.confirm = null; flash = null; set(r.state); toast('«' + u.name + '» ya no puede entrar'); } }, 'Sí, dar de baja'), h('button', { type: 'button', id: 'usr-del-no', onclick: () => { usrUI.confirm = null; render(); } }, 'Cancelar'))
+            : h('button', { type: 'button', class: 'danger', id: 'usr-del-' + U.key(u.name), onclick: () => { usrUI.confirm = u.id; render(); } }, 'Dar de baja')) : null))))),
+      owner ? (act.length < U.MAX_USERS
+        ? h('div', { class: 'inline-add' }, h('input', { id: 'usr-new', type: 'text', value: usrUI.name, placeholder: 'Nombre de usuario (por ejemplo: carolina)', 'aria-label': 'Nuevo usuario', autocomplete: 'off', oninput: e => { usrUI.name = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') add(); } }),
+            h('button', { type: 'button', class: 'primary', id: 'usr-add', onclick: add }, 'Crear usuario'))
+        : h('p', { class: 'small muted' }, 'Ya hay ' + U.MAX_USERS + ' usuarios: es el máximo por ahora.'))
+        : h('p', { class: 'small muted' }, 'Los usuarios los crea y los da de baja el dueño de la cuenta.'),
+      h('p', { class: 'small muted' }, 'Dar de baja no borra nada: lo que hizo esa persona sigue firmado con su nombre. Qué puede ver y hacer cada usuario se define en la próxima etapa.'));
+  }
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
     const pol = (state.policy && state.policy.refunds) || 'saldo';
@@ -1880,6 +1916,7 @@
       h('div', { class: 'chips' },
         h('button', { type: 'button', id: 'svc-si', class: 'chip toggle', 'aria-pressed': String(!!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: true } }) }, 'Sí, hago trabajos'),
         h('button', { type: 'button', id: 'svc-no', class: 'chip toggle', 'aria-pressed': String(!state.business.services), onclick: () => set({ ...state, business: { ...state.business, services: false } }) }, 'No, solo vendo'))));
+    if (curUser()) sections.unshift(usersSection());
     sections.push(colorsSection());
     sections.push(salarySection());
     sections.push(h('section', { class: 'card', id: 'cfg-clave' }, h('h2', null, 'Clave para ver los números'),

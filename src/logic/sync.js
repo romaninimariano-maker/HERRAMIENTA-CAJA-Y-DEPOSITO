@@ -14,7 +14,7 @@
   // Listas de cosas con id: cada elemento es un registro.
   const COLLS = ['accounts', 'people', 'partners', 'shipping', 'pickupPoints', 'suppliers', 'clients', 'fixedCosts', 'remitos', 'movements',
     'cashCounts', 'shipments', 'couriers', 'routes', 'articles', 'rubros', 'stockMoves', 'stockCounts', 'purchases', 'supplierBills',
-    'workOrders', 'exchanges', 'priceLog', 'cargas', 'log'];
+    'workOrders', 'exchanges', 'priceLog', 'cargas', 'log', 'users'];
   const COLL_SET = new Set(COLLS);
   // Contadores que maneja la nube (da los números correlativos).
   const SERVER_OWNED = new Set(['clientSeq', 'supplierSeq', 'shipSeq', 'routeSeq', 'purchaseSeq', 'workOrderSeq', 'remitoNumbering']);
@@ -85,7 +85,9 @@
       const out = {};
       const keys = new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(b)]);
       for (const k of keys) {
-        const r = merge3(b[k], mine[k], theirs[k]);
+        let r = merge3(b[k], mine[k], theirs[k]);
+        // Quién y cuándo tocó por última vez: si los dos tocaron, queda lo del otro (no es un choque).
+        if (r.conflict && (k === 'updatedBy' || k === 'updatedAt')) r = { value: theirs[k] };
         if (r.conflict) return CONFLICT;
         if (r.value !== undefined) out[k] = r.value;
       }

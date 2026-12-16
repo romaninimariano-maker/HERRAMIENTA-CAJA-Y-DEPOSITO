@@ -322,3 +322,12 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   .caja-tabs #tab-cobrar, .caja-tabs #tab-movimiento { order: -1; flex: 1 1 40%; min-height: 56px; border-radius: 12px; white-space: normal; font-weight: 700; font-size: 1.02rem; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
   .caja-tabs #tab-cobrar[aria-selected="true"], .caja-tabs #tab-movimiento[aria-selected="true"] { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); }
 }
+
+/* Usuario que está trabajando (versión en la nube) */
+.user-chip { margin-top: 4px; padding: 3px 10px; font-size: 0.8rem; font-weight: 500; border-radius: 999px; min-height: 0; line-height: 1.4; text-align: left; white-space: normal; }
+.user-chip strong { font-weight: 700; }
+@media (min-width: 641px) {
+  .user-chip { display: block; width: 100%; border-radius: 10px; padding: 5px 10px; }
+  .user-chip .uc-sep { display: none; }
+  .user-chip .uc-act { display: block; font-size: 0.75rem; }
+}

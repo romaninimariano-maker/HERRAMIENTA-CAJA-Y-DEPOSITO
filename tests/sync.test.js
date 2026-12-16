@@ -173,3 +173,9 @@ test('merge3: listas con id dentro de una cosa (renglones, cobros aplicados)', (
   assert.deepStrictEqual(S.merge3(base, mine, theirs).value, { items: [{ id: 'a', q: 2 }, { id: 'b', q: 5 }] });
   assert.ok(S.merge3({ x: 1 }, undefined, { x: 2 }).conflict);
 });
+
+test('la firma de quién tocó por última vez no hace chocar', () => {
+  const b = { id: 'r1', total: 1, sent: null };
+  const m = S.merge3(b, { ...b, total: 2, updatedBy: 'Mariano', updatedAt: '1' }, { ...b, sent: true, updatedBy: 'Carolina', updatedAt: '2' });
+  assert.deepStrictEqual(m.value, { id: 'r1', total: 2, sent: true, updatedBy: 'Carolina', updatedAt: '2' });
+});
