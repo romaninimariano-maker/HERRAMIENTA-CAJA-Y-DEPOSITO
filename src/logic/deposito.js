@@ -164,7 +164,8 @@
     const sh = ships(state).find(s => s.id === id);
     if (!sh) return { ok: false, error: 'No encontré ese envío.' };
     if (sh.status === 'entregado' || sh.status === 'en_camino') return { ok: false, error: 'Ya salió: no se puede deshacer.' };
-    return { ok: true, state: { ...state, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'cancelado' } : s) } };
+    const routes = (state.routes || []).map(r => r.status === 'armando' && r.shipmentIds.includes(id) ? { ...r, shipmentIds: r.shipmentIds.filter(x => x !== id) } : r);
+    return { ok: true, state: { ...state, routes, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'cancelado', routeId: null } : s) } };
   }
 
   /* ---------- Mensajeros y tarifario ---------- */
@@ -226,6 +227,72 @@
     return { ok: true, route, state: { ...state, shipments, routes: [...(state.routes || []), route], routeSeq: (state.routeSeq || 0) + 1 } };
   }
 
+  // Hoja que se va armando en distintos días y sale toda junta.
+  function openRoute(state, { date, courierId }) {
+    const cour = (state.couriers || []).find(c => c.id === courierId);
+    if (!cour) return { ok: false, error: 'Elegí el mensajero.' };
+    if (!date) return { ok: false, error: 'Poné el día que sale.' };
+    const found = (state.routes || []).find(r => r.status === 'armando' && r.courierId === courierId && r.date === date);
+    if (found) return { ok: true, route: found, existed: true, state };
+    const route = { id: C.uid('ruta'), number: 'HR-' + String((state.routeSeq || 0) + 1).padStart(4, '0'), date, courierId, shipmentIds: [], status: 'armando', settlement: null };
+    return { ok: true, route, existed: false, state: { ...state, routes: [...(state.routes || []), route], routeSeq: (state.routeSeq || 0) + 1 } };
+  }
+
+  function addToRoute(state, routeId, shipmentIds) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Esa hoja ya salió o no existe.' };
+    if (!shipmentIds || !shipmentIds.length) return { ok: false, error: 'Elegí al menos un envío.' };
+    const list = shipmentIds.map(id => ships(state).find(s => s.id === id));
+    if (list.some(s => !s || s.status !== 'listo' || isPickup(state, s.method))) return { ok: false, error: 'Solo pueden ir envíos listos para salir.' };
+    if (list.some(s => s.routeId && s.routeId !== routeId)) return { ok: false, error: 'Algún envío ya está en otra hoja.' };
+    const ids = [...route.shipmentIds, ...shipmentIds.filter(id => !route.shipmentIds.includes(id))];
+    return { ok: true, state: { ...state,
+      routes: state.routes.map(r => r.id === routeId ? { ...r, shipmentIds: ids } : r),
+      shipments: ships(state).map(s => shipmentIds.includes(s.id) ? { ...s, routeId, courierId: route.courierId } : s) } };
+  }
+
+  function removeFromRoute(state, routeId, shipmentId) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Esa hoja ya salió: no se puede sacar.' };
+    return { ok: true, state: { ...state,
+      routes: state.routes.map(r => r.id === routeId ? { ...r, shipmentIds: r.shipmentIds.filter(id => id !== shipmentId) } : r),
+      shipments: ships(state).map(s => s.id === shipmentId ? { ...s, routeId: null } : s) } };
+  }
+
+  function deleteRoute(state, routeId) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Solo se puede borrar una hoja que no salió.' };
+    return { ok: true, state: { ...state,
+      routes: state.routes.filter(r => r.id !== routeId),
+      shipments: ships(state).map(s => s.routeId === routeId ? { ...s, routeId: null } : s) } };
+  }
+
+  function departRoute(state, routeId, date) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Esa hoja ya salió o no existe.' };
+    if (!route.shipmentIds.length) return { ok: false, error: 'La hoja no tiene envíos.' };
+    const cour = (state.couriers || []).find(c => c.id === route.courierId);
+    if (!cour) return { ok: false, error: 'Falta el mensajero.' };
+    const missing = [];
+    let shipments = ships(state);
+    for (const id of route.shipmentIds) {
+      const sh = shipments.find(s => s.id === id);
+      if (!sh || sh.status !== 'listo') return { ok: false, error: 'Hay envíos que ya no están listos.' };
+      const cli = state.clients.find(c => c.id === sh.clientId);
+      const price = sh.courierCost != null ? sh.courierCost : rateFor(cour, cli && cli.locality);
+      if (price == null) missing.push(cli ? cli.name : sh.number);
+      shipments = shipments.map(s => s.id === id ? { ...s, courierCost: price } : s);
+    }
+    if (missing.length) return { ok: false, error: 'Falta la tarifa para: ' + missing.join(', ') + '. Cargá la zona en el tarifario o el costo en el envío.', missingRate: missing };
+    const d = date || route.date;
+    shipments = shipments.map(s => route.shipmentIds.includes(s.id) ? { ...s, status: 'en_camino', routeId, courierId: route.courierId, dispatchedAt: d } : s);
+    return { ok: true, state: { ...state, shipments, routes: state.routes.map(r => r.id === routeId ? { ...r, status: 'en_calle', date: d } : r) } };
+  }
+
+  function readyWithoutRoute(state) {
+    return ships(state).filter(s => s.status === 'listo' && !s.routeId && !isPickup(state, s.method));
+  }
+
   function routeSummary(state, route) {
     const list = route.shipmentIds.map(id => ships(state).find(s => s.id === id)).filter(Boolean);
     const toCollect = r2(list.reduce((s, sh) => s + shipmentInfo(state, sh).toCollect, 0));
@@ -278,5 +345,5 @@
   }
 
   return { unshippedRemitos, shipmentFromCobro, deliverNow, STATUS, isPickup, activeShipmentOf, pendingDeliveries, createShipment, updateShipment, shipmentInfo, blockers, markReady, dispatch, markDelivered, cancelShipment,
-    addCourier, setCourier, rateFor, createRoute, routeSummary, settleRoute };
+    addCourier, setCourier, rateFor, createRoute, openRoute, addToRoute, removeFromRoute, deleteRoute, departRoute, readyWithoutRoute, routeSummary, settleRoute };
 });

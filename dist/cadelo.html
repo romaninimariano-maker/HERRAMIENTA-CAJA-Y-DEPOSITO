@@ -2470,7 +2470,8 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     const sh = ships(state).find(s => s.id === id);
     if (!sh) return { ok: false, error: 'No encontré ese envío.' };
     if (sh.status === 'entregado' || sh.status === 'en_camino') return { ok: false, error: 'Ya salió: no se puede deshacer.' };
-    return { ok: true, state: { ...state, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'cancelado' } : s) } };
+    const routes = (state.routes || []).map(r => r.status === 'armando' && r.shipmentIds.includes(id) ? { ...r, shipmentIds: r.shipmentIds.filter(x => x !== id) } : r);
+    return { ok: true, state: { ...state, routes, shipments: ships(state).map(s => s.id === id ? { ...s, status: 'cancelado', routeId: null } : s) } };
   }
 
   /* ---------- Mensajeros y tarifario ---------- */
@@ -2532,6 +2533,72 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     return { ok: true, route, state: { ...state, shipments, routes: [...(state.routes || []), route], routeSeq: (state.routeSeq || 0) + 1 } };
   }
 
+  // Hoja que se va armando en distintos días y sale toda junta.
+  function openRoute(state, { date, courierId }) {
+    const cour = (state.couriers || []).find(c => c.id === courierId);
+    if (!cour) return { ok: false, error: 'Elegí el mensajero.' };
+    if (!date) return { ok: false, error: 'Poné el día que sale.' };
+    const found = (state.routes || []).find(r => r.status === 'armando' && r.courierId === courierId && r.date === date);
+    if (found) return { ok: true, route: found, existed: true, state };
+    const route = { id: C.uid('ruta'), number: 'HR-' + String((state.routeSeq || 0) + 1).padStart(4, '0'), date, courierId, shipmentIds: [], status: 'armando', settlement: null };
+    return { ok: true, route, existed: false, state: { ...state, routes: [...(state.routes || []), route], routeSeq: (state.routeSeq || 0) + 1 } };
+  }
+
+  function addToRoute(state, routeId, shipmentIds) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Esa hoja ya salió o no existe.' };
+    if (!shipmentIds || !shipmentIds.length) return { ok: false, error: 'Elegí al menos un envío.' };
+    const list = shipmentIds.map(id => ships(state).find(s => s.id === id));
+    if (list.some(s => !s || s.status !== 'listo' || isPickup(state, s.method))) return { ok: false, error: 'Solo pueden ir envíos listos para salir.' };
+    if (list.some(s => s.routeId && s.routeId !== routeId)) return { ok: false, error: 'Algún envío ya está en otra hoja.' };
+    const ids = [...route.shipmentIds, ...shipmentIds.filter(id => !route.shipmentIds.includes(id))];
+    return { ok: true, state: { ...state,
+      routes: state.routes.map(r => r.id === routeId ? { ...r, shipmentIds: ids } : r),
+      shipments: ships(state).map(s => shipmentIds.includes(s.id) ? { ...s, routeId, courierId: route.courierId } : s) } };
+  }
+
+  function removeFromRoute(state, routeId, shipmentId) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Esa hoja ya salió: no se puede sacar.' };
+    return { ok: true, state: { ...state,
+      routes: state.routes.map(r => r.id === routeId ? { ...r, shipmentIds: r.shipmentIds.filter(id => id !== shipmentId) } : r),
+      shipments: ships(state).map(s => s.id === shipmentId ? { ...s, routeId: null } : s) } };
+  }
+
+  function deleteRoute(state, routeId) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Solo se puede borrar una hoja que no salió.' };
+    return { ok: true, state: { ...state,
+      routes: state.routes.filter(r => r.id !== routeId),
+      shipments: ships(state).map(s => s.routeId === routeId ? { ...s, routeId: null } : s) } };
+  }
+
+  function departRoute(state, routeId, date) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route || route.status !== 'armando') return { ok: false, error: 'Esa hoja ya salió o no existe.' };
+    if (!route.shipmentIds.length) return { ok: false, error: 'La hoja no tiene envíos.' };
+    const cour = (state.couriers || []).find(c => c.id === route.courierId);
+    if (!cour) return { ok: false, error: 'Falta el mensajero.' };
+    const missing = [];
+    let shipments = ships(state);
+    for (const id of route.shipmentIds) {
+      const sh = shipments.find(s => s.id === id);
+      if (!sh || sh.status !== 'listo') return { ok: false, error: 'Hay envíos que ya no están listos.' };
+      const cli = state.clients.find(c => c.id === sh.clientId);
+      const price = sh.courierCost != null ? sh.courierCost : rateFor(cour, cli && cli.locality);
+      if (price == null) missing.push(cli ? cli.name : sh.number);
+      shipments = shipments.map(s => s.id === id ? { ...s, courierCost: price } : s);
+    }
+    if (missing.length) return { ok: false, error: 'Falta la tarifa para: ' + missing.join(', ') + '. Cargá la zona en el tarifario o el costo en el envío.', missingRate: missing };
+    const d = date || route.date;
+    shipments = shipments.map(s => route.shipmentIds.includes(s.id) ? { ...s, status: 'en_camino', routeId, courierId: route.courierId, dispatchedAt: d } : s);
+    return { ok: true, state: { ...state, shipments, routes: state.routes.map(r => r.id === routeId ? { ...r, status: 'en_calle', date: d } : r) } };
+  }
+
+  function readyWithoutRoute(state) {
+    return ships(state).filter(s => s.status === 'listo' && !s.routeId && !isPickup(state, s.method));
+  }
+
   function routeSummary(state, route) {
     const list = route.shipmentIds.map(id => ships(state).find(s => s.id === id)).filter(Boolean);
     const toCollect = r2(list.reduce((s, sh) => s + shipmentInfo(state, sh).toCollect, 0));
@@ -2584,7 +2651,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
   }
 
   return { unshippedRemitos, shipmentFromCobro, deliverNow, STATUS, isPickup, activeShipmentOf, pendingDeliveries, createShipment, updateShipment, shipmentInfo, blockers, markReady, dispatch, markDelivered, cancelShipment,
-    addCourier, setCourier, rateFor, createRoute, routeSummary, settleRoute };
+    addCourier, setCourier, rateFor, createRoute, openRoute, addToRoute, removeFromRoute, deleteRoute, departRoute, readyWithoutRoute, routeSummary, settleRoute };
 });
 
 </script>
@@ -5026,7 +5093,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     if (id === 'remitos') remitoUI = { mode: 'list' };
     if (id === 'caja') cajaUI = { tab: 'resumen' };
     if (id === 'deposito') depUI = {};
-    if (id === 'logistica') logUI = { tab: 'hoja' };
+    if (id === 'logistica') logUI = {};
     if (id === 'reportes') repUI = { view: null };
     fromReports = false;
     if (id === 'proveedores') provUI = { mode: 'list' };
@@ -6141,7 +6208,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       ...(() => { const ov = G.listOpen(state, td).filter(x => x.overdue); return ov.length ? [['warn', (ov.length === 1 ? 'La carga de ' + ov[0].name + ' lleva ' + ov[0].days + ' días abierta' : ov.length + ' cargas pasaron los días: ' + ov.map(x => x.name).join(', ')) + '. Generá el remito.', '#remitos', () => { remitoUI = { mode: 'list' }; }]] : []; })(),
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
       D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { open: 'pend' }; }] : null,
-      (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
+      (state.routes || []).some(r => r.status === 'en_calle') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { open: 'en_calle' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
       ...(() => { const ym = td.slice(0, 7), prev = W.monthStatus(state, W.addMonths(ym, -1)).filter(x => x.pending), cur = W.monthStatus(state, ym).filter(x => x.pending);
         const goPay = () => { movForm = { ...newMov(), kind: 'pago', family: 'sueldos' }; cajaUI = { tab: 'movimiento' }; };
@@ -8090,26 +8157,168 @@ a.msg { display: block; text-decoration: none; color: inherit; }
       sh.status === 'listo' ? h('section', { class: 'card' },
         pickup ? [h('p', null, 'Cuando el cliente lo retire, marcalo como entregado.'), inf.toCollect ? h('p', { class: 'small muted' }, 'Si paga al retirar, registrá el cobro en Caja.') : null,
             h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-pickup', onclick: () => { if (apply(D.dispatch(state, sh.id, { date: today(), delivered: true }))) toast('Entregado'); } }, 'Entregado en el local'))]
-          : onRoute ? [h('p', null, 'Sale en moto: armá la hoja de ruta en Logística.'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => { logUI = { tab: 'hoja' }; location.hash = '#logistica'; } }, 'Ir a la hoja de ruta'))]
-          : [h('p', null, 'Confirmá la salida. Si el envío tiene costo, pasa a Caja como gasto de envío.'),
+          : sh.routeId && routeById(sh.routeId) ? [h('p', { id: 'sh-in-route' }, 'Está en la ', h('strong', null, routeLabel(routeById(sh.routeId))), '.'),
+            h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-go-route', onclick: () => { logUI = { routeId: sh.routeId }; location.hash = '#logistica'; } }, 'Ver la hoja'),
+              h('button', { type: 'button', id: 'sh-out-route', onclick: () => { if (apply(D.removeFromRoute(state, sh.routeId, sh.id))) toast('Sacado de la hoja'); } }, 'Sacar de la hoja'))]
+          : onRoute || (state.routes || []).some(r => r.status === 'armando') ? [h('p', null, 'Sale en moto o con mensajero: sumalo a una hoja de ruta.'),
+            h('div', { class: 'stack', style: 'gap:8px' }, (state.routes || []).filter(r => r.status === 'armando').map(rt => h('button', { type: 'button', class: 'primary', id: 'sh-add-' + rt.id, onclick: () => { if (apply(D.addToRoute(state, rt.id, [sh.id]))) toast('Sumado a la ' + rt.number); } }, 'Sumar a la ' + routeLabel(rt))),
+              h('div', { class: 'row' }, h('button', { type: 'button', id: 'sh-new-route', onclick: () => { logUI = {}; location.hash = '#logistica'; } }, (state.routes || []).some(r => r.status === 'armando') ? 'Armar otra hoja en Logística' : 'Armar la hoja de ruta en Logística'))),
+            onRoute ? null : h('p', { class: 'small muted' }, 'Si sale por correo o transporte, confirmá la salida abajo.')]
+          : null,
+        pickup || sh.routeId || onRoute ? null : [h('p', null, 'Confirmá la salida. Si el envío tiene costo, pasa a Caja como gasto de envío.'),
             h('div', { class: 'grid2' }, h('label', { class: 'field', for: 'sh-cost' }, 'Costo del envío', h('span', { class: 'hint' }, 'Lo que pagás al correo o transporte'), h('input', { id: 'sh-cost', type: 'text', inputmode: 'decimal', class: 'money', value: disp.cost, oninput: e => { disp.cost = e.target.value; depUI.disp = disp; } }))),
             h('span', { class: 'small', style: 'font-weight:600' }, '¿De qué cuenta sale?'), accountChips(disp.accountId, id => { depUI = { ...depUI, disp: { ...disp, accountId: id } }; render(); }, 'sh-acc'),
             h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-dispatch', onclick: () => { if (apply(D.dispatch(state, sh.id, { date: today(), cost: disp.cost, accountId: disp.accountId }))) toast('Salida confirmada'); } }, 'Confirmar salida'))]) : null,
       sh.status === 'en_camino' && !sh.routeId ? h('section', { class: 'card' }, h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-delivered', onclick: () => { if (apply(D.markDelivered(state, sh.id, today()))) toast('Entregado'); } }, 'Marcar entregado'))) : null,
-      sh.status === 'en_camino' && sh.routeId ? h('div', { class: 'msg info' }, 'Está en una hoja de ruta. Se marca entregado al rendir la moto en Logística.') : null);
+      sh.status === 'en_camino' && sh.routeId ? h('div', { class: 'msg info' }, 'Está en la ' + (routeById(sh.routeId) || {}).number + ', en la calle. Se marca entregado al rendir la hoja en Logística.') : null);
   }
 
   /* ---------- Logística ---------- */
-  let logUI = { tab: 'hoja' };
+  let logUI = {};
   const courierById = id => (state.couriers || []).find(c => c.id === id);
+  const routeById = id => (state.routes || []).find(r => r.id === id);
+  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const saleTxt = d => d === today() ? 'hoy' : 'el ' + DIAS[new Date(d + 'T12:00:00').getDay()] + ' ' + fmtDate(d);
+  const routeLabel = rt => rt.number + ' de ' + ((courierById(rt.courierId) || {}).name || 'sin mensajero') + ' (sale ' + saleTxt(rt.date) + ')';
+  const ROUTE_ST = { armando: ['Armándose', 'pill-warn'], en_calle: ['En la calle', 'pill-info'], rendida: ['Rendida', 'pill-ok'] };
+  const routePill = rt => { const st = ROUTE_ST[rt.status] || ['—', '']; return h('span', { class: 'pill ' + st[1] }, st[0]); };
 
   function viewLogistica() {
-    const tabs = [['hoja', 'Hoja de ruta'], ['rendir', 'Rendición'], ['mensajeros', 'Mensajeros y tarifas']];
-    return h('div', { class: 'page' },
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Logística'), h('h1', null, 'Mensajeros y rutas'))),
-      h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { type: 'button', role: 'tab', id: 'ltab-' + k, 'aria-selected': String(logUI.tab === k), onclick: () => { logUI = { tab: k }; flash = null; render(); } }, l))),
-      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      logUI.tab === 'mensajeros' ? logCouriers() : logUI.tab === 'rendir' ? logSettle() : logRoute());
+    const u = logUI;
+    const head = (title, extra) => h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Logística'), h('h1', null, title)), extra || null);
+    const fl = flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null;
+    const back = (id, label) => h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id, onclick: () => { logUI = { ...(u.back || {}) }; flash = null; render(); scrollTop(); } }, label));
+    if (u.view === 'mensajeros') return h('div', { class: 'page' }, head('Mensajeros y tarifas'), back('cour-back', '← Volver a logística'), fl, logCouriers());
+    if (u.routeId && routeById(u.routeId)) return h('div', { class: 'page' }, head('Hoja de ruta ' + routeById(u.routeId).number), back('rt-back', '← Volver a logística'), fl, logRouteView(routeById(u.routeId)));
+    const couriers = state.couriers || [];
+    const courBtn = h('button', { type: 'button', id: 'log-cour', onclick: () => { logUI = { view: 'mensajeros', back: { open: u.open } }; flash = null; render(); scrollTop(); } }, 'Mensajeros y tarifas');
+    if (!couriers.length) return h('div', { class: 'page' }, head('Mensajeros y rutas', courBtn), fl,
+      h('div', { class: 'empty' }, h('h3', null, 'Primero cargá un mensajero'), h('p', null, 'Con su tarifario por zona, Cadelo calcula cuánto le pagás en cada hoja de ruta.'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => { logUI = { view: 'mensajeros' }; render(); } }, 'Cargar mensajero'))));
+    const routes = (state.routes || []).slice().reverse();
+    const byRt = k => routes.filter(r => r.status === k);
+    const listos = D.readyWithoutRoute(state);
+    const open = u.open || null;
+    const toggle = k => { logUI = { ...u, open: open === k ? null : k }; flash = null; render(); };
+    const listCard = (title, body) => h('section', { class: 'card', id: 'log-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'log-hide', onclick: () => { logUI = { ...u, open: null }; render(); } }, 'Ocultar')), body);
+    const arm = byRt('armando'), calle = byRt('en_calle'), hist = byRt('rendida');
+    const titles = { listos: 'Envíos listos sin hoja', armando: 'Hojas armándose', en_calle: 'Hojas en la calle', rendida: 'Hojas rendidas' };
+    return h('div', { class: 'page' }, head('Mensajeros y rutas', courBtn), fl,
+      h('section', { class: 'card', id: 'log-alerts' }, h('h3', null, 'Para atender'),
+        h('div', { class: 'alert-list' },
+          alertRow('al-log-listos', listos.length ? 'warn' : 'ok', listos.length ? plural(listos.length, 'envío listo sin hoja', 'envíos listos sin hoja') : 'No hay envíos listos esperando', listos.length ? 'Sumalos a una hoja de ruta.' : '', listos.length ? () => toggle('listos') : null, open === 'listos'),
+          alertRow('al-log-armando', arm.length ? 'info' : 'ok', arm.length ? plural(arm.length, 'hoja armándose', 'hojas armándose') : 'Ninguna hoja armándose', '', arm.length ? () => toggle('armando') : null, open === 'armando'),
+          alertRow('al-log-en_calle', calle.length ? 'warn' : 'ok', calle.length ? plural(calle.length, 'hoja en la calle', 'hojas en la calle') : 'Ninguna hoja en la calle', calle.length ? 'Falta rendirlas.' : '', calle.length ? () => toggle('en_calle') : null, open === 'en_calle'),
+          hist.length ? alertRow('al-log-rendida', 'ok', plural(hist.length, 'hoja rendida', 'hojas rendidas'), 'Historial', () => toggle('rendida'), open === 'rendida') : null)),
+      logNewRoute(couriers),
+      open === 'listos' ? listCard(titles.listos, logListos(listos, arm)) : null,
+      open && open !== 'listos' ? listCard(titles[open], logRouteList(byRt(open))) : null);
+  }
+
+  // Abrir hoja: una sola por mensajero y día de salida.
+  function logNewRoute(couriers) {
+    const u = logUI;
+    const courierId = (u.nr && u.nr.courierId) || couriers[0].id;
+    const date = (u.nr && u.nr.date) || today();
+    const exist = (state.routes || []).find(r => r.status === 'armando' && r.courierId === courierId && r.date === date);
+    const setNr = patch => { logUI = { ...u, nr: { courierId, date, ...patch } }; render(); };
+    return h('section', { class: 'card', id: 'log-new' }, h('h3', null, 'Armar hoja de ruta'),
+      h('p', { class: 'small muted' }, 'Elegí el mensajero y el día que sale. Después le vas sumando envíos, aunque los prepares en días distintos.'),
+      h('div', { class: 'chips' }, couriers.map(c => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(c.id === courierId), onclick: () => setNr({ courierId: c.id }) }, c.name))),
+      h('label', { class: 'field', for: 'rt-date', style: 'max-width:220px' }, 'Sale el', h('input', { id: 'rt-date', type: 'date', value: date, onchange: e => setNr({ date: e.target.value || today() }) })),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rt-open', onclick: () => {
+        const r = D.openRoute(state, { date, courierId });
+        if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+        flash = null; logUI = { routeId: r.route.id, back: { open: u.open } };
+        if (r.existed) { render(); toast('Ya estaba abierta: ' + r.route.number); } else { set(r.state); toast('Hoja ' + r.route.number + ' abierta'); }
+        scrollTop();
+      } }, exist ? 'Ir a la ' + exist.number + ' (ya está abierta)' : 'Abrir hoja de ruta')));
+  }
+
+  function logListos(listos, arm) {
+    const add = (rtId, shId) => { if (apply(D.addToRoute(state, rtId, [shId]))) toast('Sumado a la ' + routeById(rtId).number); };
+    return h('div', { class: 'stack', style: 'gap:10px' },
+      arm.length ? null : h('p', { class: 'small muted' }, 'No hay hojas armándose: abrí una arriba y sumalos.'),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+        h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Cobrar'), h('th', null, ''))),
+        h('tbody', null, listos.map(sh => { const c = clientById(sh.clientId); const inf = D.shipmentInfo(state, sh);
+          return h('tr', null,
+            h('td', null, h('strong', null, c ? c.name : '—'), h('div', { class: 'small muted' }, [sh.number, c && c.locality, sh.method].filter(Boolean).join(' · '))),
+            h('td', { class: 'r' }, inf.toCollect ? money(inf.toCollect) : h('span', { class: 'pill pill-ok' }, 'Pago')),
+            h('td', { class: 'r' }, arm.map(rt => h('button', { type: 'button', class: 'icon', id: 'ls-add-' + sh.id + '-' + rt.id, onclick: () => add(rt.id, sh.id) }, '+ ' + rt.number + ' ' + ((courierById(rt.courierId) || {}).name || ''))))); })))));
+  }
+
+  function logRouteList(list) {
+    const go = rt => { logUI = { routeId: rt.id, back: { open: logUI.open } }; flash = null; render(); scrollTop(); };
+    return h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+      h('thead', null, h('tr', null, h('th', null, 'Hoja'), h('th', null, 'Sale'), h('th', null, 'Mensajero'), h('th', { class: 'r' }, 'Entregas'), h('th', null, 'Estado'), h('th', null, ''))),
+      h('tbody', null, list.slice(0, 60).map(rt => h('tr', null,
+        h('td', { class: 'num small', style: 'white-space:nowrap' }, rt.number), h('td', { class: 'num small', style: 'white-space:nowrap' }, fmtDate(rt.date)), h('td', null, (courierById(rt.courierId) || {}).name || '—'),
+        h('td', { class: 'r num' }, String(rt.shipmentIds.length)), h('td', null, routePill(rt)),
+        h('td', { class: 'r', style: 'white-space:nowrap' }, h('button', { type: 'button', class: 'icon primary', id: 'rt-ver-' + rt.id, onclick: () => go(rt) }, rt.status === 'en_calle' ? 'Ver y rendir' : 'Ver')))))));
+  }
+
+  function logRouteView(rt) {
+    const cour = courierById(rt.courierId);
+    const sum = D.routeSummary(state, rt);
+    const head = h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', { style: 'white-space:nowrap' }, rt.number), routePill(rt)),
+      h('p', null, (cour ? cour.name : 'Sin mensajero') + ' · sale ' + saleTxt(rt.date)));
+    const shipRows = (removable) => sum.shipments.map(sh => { const c = clientById(sh.clientId); const inf = D.shipmentInfo(state, sh);
+      const price = sh.courierCost != null ? sh.courierCost : D.rateFor(cour, c && c.locality);
+      return h('tr', null,
+        h('td', null, h('strong', null, c ? c.name : '—'), h('div', { class: 'small muted' }, [c && c.address, c && c.locality].filter(Boolean).join(' · ') || 'Sin dirección')),
+        h('td', { class: 'r num' }, String(sh.bags || '—')),
+        h('td', { class: 'r' }, inf.toCollect ? money(inf.toCollect) : h('span', { class: 'pill pill-ok' }, 'Pago')),
+        h('td', { class: 'r' }, price == null ? h('span', { class: 'pill pill-warn' }, 'Sin tarifa') : money(price)),
+        removable ? h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', id: 'rt-rm-' + sh.id, onclick: () => { if (apply(D.removeFromRoute(state, rt.id, sh.id))) toast('Sacado de la hoja'); } }, 'Sacar')) : null); });
+    let pay = 0; for (const sh of sum.shipments) { const c = clientById(sh.clientId); const p = sh.courierCost != null ? sh.courierCost : D.rateFor(cour, c && c.locality); pay += p || 0; }
+    pay = C.round2(pay);
+    const table = (removable) => sum.shipments.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+      h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Bolsas'), h('th', { class: 'r' }, 'Cobrar'), h('th', { class: 'r' }, 'Pago al mensajero'), removable ? h('th', null, '') : null)),
+      h('tbody', null, shipRows(removable)),
+      h('tfoot', null, h('tr', null, h('td', null, 'Total'), h('td', null, ''), h('td', { class: 'r' }, money(sum.toCollect)), h('td', { class: 'r' }, money(pay)), removable ? h('td', null, '') : null)))) : h('p', { class: 'muted', id: 'rt-empty' }, 'Todavía no tiene envíos.');
+    const bring = sum.shipments.length ? h('div', { class: 'msg info' }, 'El mensajero cobra ', h('strong', null, C.formatMoney(sum.toCollect)), ', se queda con su pago de ', h('strong', null, C.formatMoney(pay)), C.round2(sum.toCollect - pay) >= 0 ? ' y trae ' : ' y a la vuelta le pagás ', h('strong', null, C.formatMoney(Math.abs(C.round2(sum.toCollect - pay)))), '.') : null;
+
+    if (rt.status === 'armando') {
+      const listos = D.readyWithoutRoute(state);
+      const sel = (logUI.sel && logUI.selFor === rt.id) ? logUI.sel : [];
+      return h('div', { class: 'stack', style: 'gap:16px' }, head,
+        h('section', { class: 'card', id: 'rt-ships' }, h('h3', null, 'Envíos en la hoja'), table(true), bring),
+        h('section', { class: 'card', id: 'rt-sumar' }, h('h3', null, 'Sumar envíos listos'),
+          listos.length ? [h('div', { class: 'stack', style: 'gap:6px' }, listos.map(sh => { const c = clientById(sh.clientId); const on = sel.includes(sh.id);
+              return h('label', { class: 'row', style: 'gap:10px;align-items:center' }, h('input', { type: 'checkbox', id: 'rt-sel-' + sh.id, checked: on, style: 'width:auto', onchange: e => { logUI = { ...logUI, selFor: rt.id, sel: e.target.checked ? [...sel, sh.id] : sel.filter(x => x !== sh.id) }; render(); } }),
+                h('span', null, h('strong', null, c ? c.name : '—'), h('span', { class: 'small muted' }, ' · ' + [sh.number, c && c.locality].filter(Boolean).join(' · ')))); })),
+            h('div', { class: 'row' }, h('button', { type: 'button', id: 'rt-sel-all', onclick: () => { logUI = { ...logUI, selFor: rt.id, sel: listos.map(x => x.id) }; render(); } }, 'Marcar todos'),
+              h('button', { type: 'button', class: 'primary', id: 'rt-add', disabled: !sel.length, onclick: () => { if (apply(D.addToRoute(state, rt.id, sel))) { logUI = { ...logUI, sel: [] }; render(); toast(plural(sel.length, 'envío sumado', 'envíos sumados')); } } }, 'Sumar a la hoja'))]
+            : h('p', { class: 'muted small' }, 'No hay envíos listos sin hoja. Cuando marques uno como listo en Depósito, te ofrece sumarlo acá.')),
+        h('section', { class: 'card' }, h('h3', null, '¿Ya sale?'),
+          h('p', { class: 'small muted' }, 'Al tocar «Salió», los envíos pasan a «En camino» y la hoja queda en la calle para descargar la imagen y después rendir.'),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rt-depart', disabled: !sum.shipments.length, onclick: () => {
+              const r = D.departRoute(state, rt.id, rt.date < today() ? today() : rt.date);
+              if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+              flash = null; set(r.state); toast(rt.number + ' en la calle'); } }, 'Salió'),
+            confirming === 'rt-' + rt.id ? null : h('button', { type: 'button', class: 'danger', id: 'rt-del', onclick: () => { confirming = 'rt-' + rt.id; render(); } }, 'Borrar hoja')),
+          confirming === 'rt-' + rt.id ? h('div', { class: 'confirm' }, h('strong', null, '¿Borrar la ' + rt.number + '?'), h('span', { class: 'small' }, 'Los envíos vuelven a «listos sin hoja».'),
+            h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', id: 'rt-del-yes', onclick: () => { confirming = null; const r = D.deleteRoute(state, rt.id); if (r.ok) { logUI = { ...(logUI.back || {}) }; set(r.state); toast('Hoja borrada'); } else { flash = { kind: 'error', text: r.error }; render(); } } }, 'Sí, borrar'),
+              h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar'))) : null));
+    }
+    if (rt.status === 'en_calle') {
+      return h('div', { class: 'stack', style: 'gap:16px' }, head,
+        h('section', { class: 'card' }, h('h3', null, 'Envíos'), table(false), bring,
+          h('div', { class: 'row' }, downloads ? h('button', { type: 'button', id: 'rt-png', onclick: () => downloadRoute(rt) }, 'Descargar imagen para WhatsApp') : h('span', { class: 'small muted' }, 'La descarga de la imagen funciona en claude.ai.'),
+            logUI.settle ? null : h('button', { type: 'button', class: 'primary', id: 'rt-settle', onclick: () => { logUI = { ...logUI, settle: true }; render(); } }, 'Rendir'))),
+        logUI.settle ? logSettle(rt) : routePreview(rt));
+    }
+    const st = rt.settlement;
+    return h('div', { class: 'stack', style: 'gap:16px' }, head,
+      h('section', { class: 'card' }, h('h3', null, 'Envíos'), table(false)),
+      st ? h('section', { class: 'card', id: 'rt-rendida' }, h('h3', null, 'Rendición del ' + fmtDate(st.date)), h('table', { class: 'list' }, h('tbody', null,
+        h('tr', null, h('td', null, 'Cobró'), h('td', { class: 'r' }, money(st.collected))),
+        h('tr', null, h('td', null, 'Su pago'), h('td', { class: 'r' }, money(st.courierPay))),
+        h('tr', null, h('td', null, 'Tenía que traer'), h('td', { class: 'r' }, money(st.shouldBring))),
+        h('tr', null, h('td', null, 'Trajo'), h('td', { class: 'r' }, money(st.brought))),
+        h('tr', null, h('td', null, 'Diferencia'), h('td', { class: 'r' }, st.diff === 0 ? 'Coincide' : h('span', { class: st.diff < 0 ? 'neg' : 'pos' }, C.formatMoney(st.diff))))))) : null,
+      routePreview(rt));
   }
 
   function logCouriers() {
@@ -8137,53 +8346,6 @@ a.msg { display: block; text-decoration: none; color: inherit; }
         h('div', { class: 'grid2' }, h('label', { class: 'field', for: 'cour-name' }, 'Nombre', h('input', { id: 'cour-name', type: 'text', placeholder: 'Por ejemplo: Moto Juan' })),
           h('label', { class: 'field', for: 'cour-price' }, 'Precio general por entrega', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cour-price', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 8.000' }))),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cour-add', onclick: add }, 'Agregar'))));
-  }
-
-  function logRoute() {
-    const couriers = state.couriers || [];
-    if (!couriers.length) return h('div', { class: 'empty' }, h('h3', null, 'Primero cargá un mensajero'), h('p', null, 'Con su tarifario por zona, Cadelo calcula cuánto le pagás en cada hoja de ruta.'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => { logUI = { tab: 'mensajeros' }; render(); } }, 'Cargar mensajero')));
-    const u = logUI;
-    const courierId = u.courierId || couriers[0].id;
-    const cour = courierById(courierId);
-    const ready = (state.shipments || []).filter(s => s.status === 'listo' && !D.isPickup(state, s.method));
-    const sel = u.sel || ready.map(s => s.id);
-    const date = u.date || today();
-    let tot = 0, pay = 0;
-    const rows = ready.map(sh => {
-      const c = clientById(sh.clientId); const inf = D.shipmentInfo(state, sh);
-      const price = sh.courierCost != null ? sh.courierCost : D.rateFor(cour, c && c.locality);
-      const on = sel.includes(sh.id);
-      if (on) { tot += inf.toCollect; pay += price || 0; }
-      return h('tr', null,
-        h('td', null, h('input', { type: 'checkbox', id: 'rt-' + sh.id, checked: on, 'aria-label': 'Incluir ' + sh.number, onchange: e => { logUI = { ...u, sel: e.target.checked ? [...sel, sh.id] : sel.filter(x => x !== sh.id) }; render(); } })),
-        h('td', null, h('strong', null, c ? c.name : '—'), h('div', { class: 'small muted' }, [c && c.address, c && c.locality].filter(Boolean).join(' · ') || 'Sin dirección')),
-        h('td', { class: 'r num' }, String(sh.bags || '—')),
-        h('td', { class: 'r' }, inf.toCollect ? money(inf.toCollect) : h('span', { class: 'pill pill-ok' }, 'Pago')),
-        h('td', { class: 'r' }, price == null ? h('span', { class: 'pill pill-warn' }, 'Sin tarifa') : money(price)));
-    });
-    const routes = (state.routes || []).slice().reverse();
-    return h('div', { class: 'stack', style: 'gap:16px' },
-      h('section', { class: 'card' }, h('h3', null, 'Armar hoja de ruta'),
-        h('div', { class: 'row' }, couriers.map(c => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(c.id === courierId), onclick: () => { logUI = { ...u, courierId: c.id }; render(); } }, c.name)),
-          h('input', { id: 'rt-date', type: 'date', value: date, style: 'width:auto', 'aria-label': 'Fecha', onchange: e => { logUI = { ...u, date: e.target.value }; } })),
-        ready.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Bolsas'), h('th', { class: 'r' }, 'Cobrar'), h('th', { class: 'r' }, 'Pago al mensajero'))),
-          h('tbody', null, rows),
-          h('tfoot', null, h('tr', null, h('td', null, ''), h('td', null, 'Total'), h('td', null, ''), h('td', { class: 'r' }, money(C.round2(tot))), h('td', { class: 'r' }, money(C.round2(pay))))))) : h('p', { class: 'muted' }, 'No hay envíos listos para salir. Marcalos como listos en Depósito.'),
-        ready.length ? h('div', { class: 'msg info' }, 'El mensajero cobra ', h('strong', null, C.formatMoney(C.round2(tot))), ', se queda con su pago de ', h('strong', null, C.formatMoney(C.round2(pay))), ' y trae ', h('strong', null, C.formatMoney(C.round2(tot - pay))), '.') : null,
-        ready.length ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'rt-create', onclick: () => {
-          const r = D.createRoute(state, { date, courierId, shipmentIds: sel });
-          if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-          flash = null; logUI = { tab: 'hoja', show: r.route.id }; set(r.state); toast('Hoja de ruta ' + r.route.number + ' armada');
-        } }, 'Armar hoja de ruta')) : null),
-      routes.length ? h('section', { class: 'card' }, h('h3', null, 'Hojas de ruta'),
-        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, 'Número'), h('th', null, 'Fecha'), h('th', null, 'Mensajero'), h('th', { class: 'r' }, 'Entregas'), h('th', null, 'Estado'), h('th', null, ''))),
-          h('tbody', null, routes.slice(0, 30).map(rt => h('tr', null, h('td', { class: 'num small' }, rt.number), h('td', { class: 'num small' }, fmtDate(rt.date)), h('td', null, (courierById(rt.courierId) || {}).name || '—'),
-            h('td', { class: 'r num' }, String(rt.shipmentIds.length)), h('td', null, h('span', { class: 'pill ' + (rt.status === 'rendida' ? 'pill-ok' : 'pill-info') }, rt.status === 'rendida' ? 'Rendida' : 'En la calle')),
-            h('td', { class: 'r' }, downloads ? h('button', { type: 'button', class: 'icon', id: 'rt-png-' + rt.id, onclick: () => downloadRoute(rt) }, 'Imagen') : null,
-              rt.status !== 'rendida' ? h('button', { type: 'button', class: 'icon primary', onclick: () => { logUI = { tab: 'rendir', routeId: rt.id }; render(); } }, 'Rendir') : null))))))) : null,
-      u.show ? routePreview(routes.find(r => r.id === u.show)) : null);
   }
 
   function routePreview(rt) {
@@ -8240,25 +8402,16 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar la imagen.'); }
   }
 
-  function logSettle() {
-    const open = (state.routes || []).filter(r => r.status !== 'rendida');
-    const done = (state.routes || []).filter(r => r.status === 'rendida').slice().reverse();
-    const rt = open.find(r => r.id === logUI.routeId) || open[0];
-    const hist = done.length ? h('section', { class: 'card' }, h('h3', null, 'Rendiciones anteriores'), h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-      h('thead', null, h('tr', null, h('th', null, 'Hoja'), h('th', null, 'Mensajero'), h('th', { class: 'r' }, 'Cobró'), h('th', { class: 'r' }, 'Su pago'), h('th', { class: 'r' }, 'Trajo'), h('th', { class: 'r' }, 'Diferencia'))),
-      h('tbody', null, done.slice(0, 20).map(r => h('tr', null, h('td', { class: 'num small' }, r.number + ' · ' + fmtDate(r.date)), h('td', null, (courierById(r.courierId) || {}).name || '—'), h('td', { class: 'r' }, money(r.settlement.collected)), h('td', { class: 'r' }, money(r.settlement.courierPay)), h('td', { class: 'r' }, money(r.settlement.brought)),
-        h('td', { class: 'r' }, r.settlement.diff === 0 ? 'Coincide' : h('span', { class: r.settlement.diff < 0 ? 'neg' : 'pos' }, C.formatMoney(r.settlement.diff))))))))) : null;
-    if (!rt) return h('div', { class: 'stack', style: 'gap:16px' }, h('div', { class: 'empty' }, h('p', null, 'No hay hojas de ruta para rendir.')), hist);
-    const res = (logUI.results && logUI.routeId === rt.id) ? logUI.results : {};
-    const setRes = (id, v) => { logUI = { ...logUI, routeId: rt.id, results: { ...res, [id]: { ...(res[id] || { result: 'entregado' }), ...v } } }; render(); };
+  function logSettle(rt) {
+    const res = logUI.results || {};
+    const setRes = (id, v) => { logUI = { ...logUI, results: { ...res, [id]: { ...(res[id] || { result: 'entregado' }), ...v } } }; render(); };
     const sum = D.routeSummary(state, rt);
     let collect = 0;
     for (const sh of sum.shipments) if ((res[sh.id] || { result: 'entregado' }).result === 'entregado') collect += D.shipmentInfo(state, sh).toCollect;
     const should = C.round2(collect - sum.courierPay);
     const brought = C.parseMoney(logUI.brought);
     return h('div', { class: 'stack', style: 'gap:16px' },
-      open.length > 1 ? h('div', { class: 'chips' }, open.map(r => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(r.id === rt.id), onclick: () => { logUI = { tab: 'rendir', routeId: r.id }; render(); } }, r.number + ' · ' + fmtDate(r.date)))) : null,
-      h('section', { class: 'card' }, h('h3', null, 'Rendición ' + rt.number + ' · ' + ((courierById(rt.courierId) || {}).name || '')),
+      h('section', { class: 'card', id: 'rt-settle-card' }, h('div', { class: 'row between' }, h('h3', null, 'Rendición'), h('button', { type: 'button', id: 'st-cancel', onclick: () => { logUI = { routeId: rt.id, back: logUI.back }; render(); } }, 'Ocultar')),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Cobrar'), h('th', null, 'Resultado'))),
           h('tbody', null, sum.shipments.map(sh => { const c = clientById(sh.clientId); const rr = res[sh.id] || { result: 'entregado' }; const inf = D.shipmentInfo(state, sh);
@@ -8279,9 +8432,8 @@ a.msg { display: block; text-decoration: none; color: inherit; }
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'st-save', onclick: () => {
           const r = D.settleRoute(state, rt.id, { date: today(), results: res, broughtCash: logUI.brought });
           if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-          flash = null; logUI = { tab: 'rendir' }; set(r.state); toast('Rendición registrada');
-        } }, 'Registrar rendición'))),
-      hist);
+          flash = null; logUI = { routeId: rt.id, back: logUI.back }; set(r.state); toast('Rendición registrada');
+        } }, 'Registrar rendición'))));
   }
 
   /* ---------- Render ---------- */

@@ -155,3 +155,62 @@ test('envío armado desde el cobro y entrega en el momento', () => {
   assert.equal(d.shipment.status, 'entregado');
   assert.equal(D.pendingDeliveries(d.state, '2026-11-12').filter(p => p.remito.clientId === lu).length, 0);
 });
+
+test('hoja de ruta que se arma en varios días y sale toda junta', () => {
+  const { s: s0, ana, lu, r1, r2, r3 } = setup();
+  let s = s0;
+  const cour = D.addCourier(s, { name: 'Moto Uno' }); s = cour.state;
+  s = D.setCourier(s, cour.courier.id, { rates: [{ zone: 'Caballito', price: 8000 }, { zone: 'Quilmes', price: 14000 }] }).state;
+  const o = D.openRoute(s, { date: '2026-11-20', courierId: cour.courier.id }); s = o.state;
+  assert.equal(o.route.status, 'armando');
+  assert.equal(o.existed, false);
+  const o2 = D.openRoute(s, { date: '2026-11-20', courierId: cour.courier.id });
+  assert.equal(o2.existed, true);
+  assert.equal(o2.route.id, o.route.id);
+  // día 1: Ana
+  let e1 = D.createShipment(s, { clientId: ana, remitoIds: [r1, r2] }); s = e1.state;
+  s = ready(s, e1.shipment.id, { collect: true });
+  s = D.markReady(s, e1.shipment.id).state;
+  assert.equal(D.readyWithoutRoute(s).length, 1);
+  s = D.addToRoute(s, o.route.id, [e1.shipment.id]).state;
+  assert.equal(D.readyWithoutRoute(s).length, 0);
+  assert.equal(s.shipments.find(x => x.id === e1.shipment.id).status, 'listo');
+  // día 2: Lucía
+  let e2 = D.createShipment(s, { clientId: lu, remitoIds: [r3] }); s = e2.state;
+  s = ready(s, e2.shipment.id, { unitsCounted: 1, collect: true });
+  s = D.markReady(s, e2.shipment.id).state;
+  s = D.addToRoute(s, o.route.id, [e2.shipment.id]).state;
+  assert.equal(s.routes[0].shipmentIds.length, 2);
+  // se saca y se vuelve a poner
+  s = D.removeFromRoute(s, o.route.id, e2.shipment.id).state;
+  assert.equal(D.readyWithoutRoute(s).length, 1);
+  s = D.addToRoute(s, o.route.id, [e2.shipment.id]).state;
+  const d = D.departRoute(s, o.route.id, '2026-11-20');
+  assert.ok(d.ok, d.error);
+  s = d.state;
+  assert.equal(s.routes[0].status, 'en_calle');
+  assert.ok(s.shipments.filter(x => x.routeId === o.route.id).every(x => x.status === 'en_camino'));
+  assert.equal(D.routeSummary(s, s.routes[0]).courierPay, 22000);
+  assert.equal(D.addToRoute(s, o.route.id, [e1.shipment.id]).ok, false);
+  assert.equal(D.deleteRoute(s, o.route.id).ok, false);
+});
+
+test('borrar hoja armándose y cancelar envío la liberan', () => {
+  const { s: s0, ana, lu, r1, r2, r3 } = setup();
+  let s = s0;
+  const cour = D.addCourier(s, { name: 'Moto Uno' }); s = cour.state;
+  const o = D.openRoute(s, { date: '2026-11-20', courierId: cour.courier.id }); s = o.state;
+  let e1 = D.createShipment(s, { clientId: ana, remitoIds: [r1, r2] }); s = e1.state;
+  s = ready(s, e1.shipment.id, { collect: true });
+  s = D.markReady(s, e1.shipment.id).state;
+  s = D.addToRoute(s, o.route.id, [e1.shipment.id]).state;
+  const c = D.cancelShipment(s, e1.shipment.id);
+  assert.ok(c.ok);
+  assert.equal(c.state.routes[0].shipmentIds.length, 0);
+  const del = D.deleteRoute(s, o.route.id);
+  assert.ok(del.ok);
+  assert.equal(del.state.routes.length, 0);
+  assert.equal(del.state.shipments.find(x => x.id === e1.shipment.id).routeId, null);
+  const empty = D.openRoute(cour.state, { date: '2026-11-21', courierId: cour.courier.id });
+  assert.equal(D.departRoute(empty.state, empty.route.id).ok, false, 'sin envíos no sale');
+});
