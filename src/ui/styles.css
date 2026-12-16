@@ -331,3 +331,10 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   .user-chip .uc-sep { display: none; }
   .user-chip .uc-act { display: block; font-size: 0.75rem; }
 }
+/* Usuarios: permisos por área */
+.card.inset { background: var(--surface-2); box-shadow: none; margin-top: 12px; }
+.perm-grid { display: flex; flex-direction: column; }
+.perm-row { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.perm-lbl { min-width: 120px; font-weight: 600; }
+.ro-band { margin-bottom: 14px; }
+@media (max-width: 640px) { .perm-lbl { flex-basis: 100%; } }

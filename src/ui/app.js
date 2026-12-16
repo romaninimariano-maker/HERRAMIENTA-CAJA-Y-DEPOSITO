@@ -67,6 +67,12 @@
     return C.emptyState();
   }
   function save() {
+    if (lastSaved && blockedChange(lastSaved, state)) {
+      // Se queda con lo de antes (salvo lo de la pantalla: filtros, lo último buscado).
+      const keep = {}; for (const k of SOFT_KEYS) if (k in state) keep[k] = state[k];
+      state = { ...lastSaved, ...keep };
+      setTimeout(() => toast('Con tu permiso, esta parte solo la podés ver'), 0);
+    }
     state = settle(state);
     const me = curUser(); if (me && U) state = U.stamp(lastSaved, state, me.name);
     lastSaved = state;
@@ -91,6 +97,37 @@
   // Regla: nunca deuda y saldo a favor juntos; si pasa, se descuenta solo.
   function settle(s) { const r = X.settleCredits(s, today()); return r.settled.length ? r.state : s; }
   function set(next) { state = next; save(); render(); }
+  /* ---------- Permisos (etapa 3): qué ve y qué cambia cada usuario ---------- */
+  const SOFT_KEYS = ['ui', 'recentClients', 'appliedPatches', 'setupStep'];
+  function myPerms() { const me = curUser(); return me && U ? U.permsOf(state, me.id) : null; }
+  // ¿Puede ver (o modificar) esa área? Sin usuarios (versión de prueba), todo.
+  function canArea(area, level = 'ver') { const p = myPerms(); return !p || U.can(p, area, level); }
+  const canRoute = (route, level = 'ver') => canArea(U ? U.routeArea(route) : null, level);
+  // En una parte que solo puede ver, no se guarda ningún cambio (lo que el cálculo hace solo, como el stock de un remito, sí).
+  function blockedChange(prev, next) {
+    if (!prev || prev === next || canRoute(currentRoute(), 'mod')) return false;
+    return Object.keys({ ...prev, ...next }).some(k => !SOFT_KEYS.includes(k) && prev[k] !== next[k]);
+  }
+  // Botones que cargan, cambian o borran: en «Ve» no aparecen.
+  const RO_HIDE = /^(\+|nuev|import|guard|agreg|aplic|borr|abrir la|devoluci|cargar|generar|mandar|registr|cerrar|reabr|armar|anul|correg|dar de baja|asent|marc|confirm|crear|cobrar|gasto u otro|arqueo|conteo|rendir|liquid|elimin|quitar|editar|cambiar|unir|recib|entreg|prepar|controlar|despach|asign|usar|sí,|restaur|subir|sacar|sumar|pasar|duplic|termin|aprob|rechaz|enviar|reponer|ajust|actualiz|deshac|volver a abrir|empez|ya lo|modific)/i;
+  function applyReadOnly(body) {
+    if (!body || !body.querySelectorAll) return body;
+    body.querySelectorAll('button, a.btn').forEach(b => {
+      const t = (b.textContent || '').trim();
+      if (/^←/.test(t) || b.closest('[data-ro-keep]') || b.matches('.chip.toggle')) return; // los chips son filtros
+      if (RO_HIDE.test(t)) b.style.display = 'none';
+    });
+    // Los campos para cargar quedan bloqueados (los buscadores y las fechas de los filtros, no).
+    body.querySelectorAll('input, textarea, select').forEach(e => { if (!['search', 'date', 'month', 'checkbox', 'radio'].includes(e.type) && !/-q$|search|scan/.test(e.id || '')) e.disabled = true; });
+    const band = h('div', { class: 'msg info ro-band', id: 'ro-band' }, 'Esta parte la podés ver, pero no cargar ni cambiar nada.');
+    body.insertBefore(band, body.firstChild);
+    return body;
+  }
+  function viewNoAccess() {
+    return h('div', { class: 'page', id: 'no-access' }, h('h1', null, 'No tenés acceso a esta parte'),
+      h('p', { class: 'muted' }, 'Si la necesitás, pedile al dueño de la cuenta que te la habilite en Configuración → Usuarios.'),
+      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#inicio' }, '← Volver al inicio')));
+  }
   function apply(result) {
     if (!result.ok) { flash = { kind: 'error', text: result.error }; render(); return false; }
     flash = null; set(result.state); return true;
@@ -576,13 +613,14 @@
 
   function viewShell() {
     const route = currentRoute();
-    const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.show || m.show()) && (!m.upsell || lockedFeatures().length)).map(m =>
+    const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.show || m.show()) && (!m.upsell || lockedFeatures().length) && canRoute(m.id)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
     const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, trabajos: viewTrabajos, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const mod = MODULES.find(m => m.id === route);
-    const body = mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
+    const body = !canRoute(route) ? viewNoAccess() : mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
     addReportsBack(route, body);
+    if (canRoute(route) && !canRoute(route, 'mod')) applyReadOnly(body);
     return h('div', { class: 'shell' },
       h('aside', { class: 'side' },
         h('div', { class: 'brand' }, logoBox('brand-mark'), h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name', id: 'nav-name' }, state.business.name || 'Tu negocio'), h('div', { class: 'brand-sub' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo' : 'Cadelo de prueba'),
@@ -1792,24 +1830,24 @@
     const b = state.business;
     const dep = C.has(state, 'deposito');
     const actions = [
-      ['Buscar un cliente', state.clients.length + ' clientes cargados', () => { clientUI = { mode: 'list' }; focusPickerSoon = true; location.hash = '#clientes'; }],
-      !dep ? null : ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
-      dep ? null : ['Registrar una venta', 'Lo que cobraste, con cliente o sin', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
-      !dep ? null : ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
-      ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
-      !dep ? null : ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { open: 'pend' }; location.hash = '#deposito'; render(); }],
+      !canArea('clientes') ? null : ['Buscar un cliente', state.clients.length + ' clientes cargados', () => { clientUI = { mode: 'list' }; focusPickerSoon = true; location.hash = '#clientes'; }],
+      !dep || !canArea('remitos', 'mod') ? null : ['Generar remito', 'Con tu logo y número automático', () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; location.hash = '#remitos'; render(); focusLater('rem-client'); }],
+      dep || !canArea('caja', 'mod') ? null : ['Registrar una venta', 'Lo que cobraste, con cliente o sin', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
+      !dep || !canArea('caja', 'mod') ? null : ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
+      !canArea('caja', 'mod') ? null : ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
+      !dep || !canArea('deposito', 'mod') ? null : ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { open: 'pend' }; location.hash = '#deposito'; render(); }],
     ];
     return h('div', { class: 'page' },
       h('div', { class: 'hello' }, logoBox('logo'),
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'muted', style: 'text-transform:capitalize' }, longDate()), h('h1', null, greeting() + ', ' + (b.name || 'bienvenido') + '.'))),
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#reportes', onclick: () => { repUI = { view: null }; }, style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver reportes →')),
-      !state.clients.length && !state.remitos.length ? h('section', { class: 'card' }, h('h2', null, 'Traé tus datos'),
+      !canArea('reportes') ? null : h('div', { class: 'row' }, h('a', { class: 'btn', href: '#reportes', onclick: () => { repUI = { view: null }; }, style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver reportes →')),
+      !state.clients.length && !state.remitos.length && canArea('clientes', 'mod') ? h('section', { class: 'card' }, h('h2', null, 'Traé tus datos'),
         h('p', { class: 'muted' }, 'Si ya venías trabajando con otro sistema o con planillas, empezá por acá. Si no, saltealo: ' + (dep ? 'los clientes y remitos se van creando' : 'los clientes se van creando') + ' a medida que cargás.'),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'primary', id: 'home-imp-cli', onclick: () => { clientUI = { mode: 'importar', step: 'archivo' }; location.hash = '#clientes'; render(); } }, '1. Importar clientes'),
-          !dep ? null : h('button', { type: 'button', id: 'home-imp-rem', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; location.hash = '#remitos'; render(); } }, '2. Importar remitos'))) : null,
-      h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
+          !dep || !canArea('remitos', 'mod') ? null : h('button', { type: 'button', id: 'home-imp-rem', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; location.hash = '#remitos'; render(); } }, '2. Importar remitos'))) : null,
+      !actions.filter(Boolean).length ? null : h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
         h('div', { class: 'quick' }, actions.filter(Boolean).map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
       h('div', { class: 'msg info' }, 'Versión demo: los datos se guardan en este navegador. Descargá un respaldo cada tanto desde Configuración.'),
       h('p', { class: 'small muted' }, 'Tenés ' + C.PLANS[C.planOf(state)].label + '. ', h('a', { href: '#habilitacion', id: 'go-habilitacion', style: 'color:inherit' }, 'Habilitación (solo Cadelo)')));
@@ -1884,29 +1922,77 @@
   }
 
   /* ----- Usuarios de la cuenta (versión en la nube) ----- */
-  let usrUI = { name: '', confirm: null };
+  let usrUI = { mode: null, name: '', perms: null, edit: null, editPerms: null, confirm: null };
+  // Cuadro de permisos: una línea por área con «No ve · Ve · Modifica». Con todo en «Modifica», una pregunta más: Configuración.
+  function permsGrid(p, onChange) {
+    const areas = U.areasFor(state);
+    const all = areas.every(a => p[a.id] === 'mod');
+    return h('div', { class: 'perm-grid', id: 'perm-grid' },
+      areas.map(a => h('div', { class: 'perm-row', id: 'perm-' + a.id },
+        h('span', { class: 'perm-lbl' }, a.label),
+        h('div', { class: 'chips' }, Object.keys(U.LEVELS).map(l => h('button', { type: 'button', class: 'chip toggle', id: 'perm-' + a.id + '-' + l, 'aria-pressed': String(p[a.id] === l),
+          onclick: () => { const np = { ...p, [a.id]: l }; if (l !== 'mod') np.config = false; onChange(np); } }, U.LEVELS[l]))))),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:6px' },
+        h('button', { type: 'button', id: 'perm-todo', onclick: () => onChange({ ...U.full(), config: !!p.config && all }) }, 'Todo en «Modifica»'),
+        h('button', { type: 'button', id: 'perm-nada', onclick: () => onChange(U.blank()) }, 'Nada')),
+      all ? h('div', { class: 'perm-row', id: 'perm-config' }, h('span', { class: 'perm-lbl' }, '¿Puede entrar a Configuración?'),
+        h('div', { class: 'chips' },
+          h('button', { type: 'button', class: 'chip toggle', id: 'perm-cfg-si', 'aria-pressed': String(!!p.config), onclick: () => onChange({ ...p, config: true }) }, 'Sí'),
+          h('button', { type: 'button', class: 'chip toggle', id: 'perm-cfg-no', 'aria-pressed': String(!p.config), onclick: () => onChange({ ...p, config: false }) }, 'No')),
+        h('span', { class: 'small muted', style: 'flex-basis:100%' }, 'Configuración incluye crear usuarios y darles permisos.')) : null);
+  }
+  function permsText(u) {
+    if (u.role === 'dueno') return 'Todo';
+    const p = U.permsOf(state, u.id), areas = U.areasFor(state);
+    if (areas.every(a => p[a.id] === 'mod')) return p.config ? 'Todo, con Configuración' : 'Todo, sin Configuración';
+    const parts = areas.filter(a => p[a.id] !== 'no').map(a => a.label + ': ' + U.LEVELS[p[a.id]]);
+    return parts.length ? parts.join(' · ') : 'No ve nada';
+  }
   function usersSection() {
     const me = curUser();
-    const meRec = U.byId(state, me.id);
-    const owner = meRec && meRec.role === 'dueno';
+    const manage = U.canManage(state, me.id);
     const act = U.active(state);
-    const add = () => { const r = U.addUser(state, { name: usrUI.name, today: today() }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); goConfig('cfg-usuarios'); return; } flash = null; usrUI = { name: '', confirm: null }; set(r.state); toast('Usuario «' + r.user.name + '» creado'); };
+    const add = () => {
+      const r = U.addUser(state, { name: usrUI.name, today: today(), perms: usrUI.perms });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); goConfig('cfg-usuarios'); return; }
+      flash = null; usrUI = { mode: null, name: '', perms: null, edit: null, confirm: null }; set(r.state); toast('Usuario «' + r.user.name + '» creado');
+    };
+    const savePerms = u => {
+      const r = U.setPerms(state, u.id, usrUI.editPerms, { byId: me.id });
+      if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
+      flash = null; usrUI = { ...usrUI, edit: null, editPerms: null }; set(r.state); toast('Permisos de «' + u.name + '» guardados');
+    };
+    const editing = usrUI.edit && act.find(u => u.id === usrUI.edit);
     return h('section', { class: 'card', id: 'cfg-usuarios' }, h('h2', null, 'Usuarios'),
-      h('p', { class: 'muted small' }, 'Cada persona entra con el mail y la clave del negocio y su usuario. Lo que carga cada una queda firmado con su nombre (se ve en Reportes → Control). Hasta ' + U.MAX_USERS + ' usuarios.'),
+      h('p', { class: 'muted small' }, 'Cada persona entra con el mail y la clave del negocio y su usuario, y ve y hace solo lo que le habilitaste. Lo que carga cada una queda firmado con su nombre (se ve en Reportes → Control). Hasta ' + U.MAX_USERS + ' usuarios.'),
       h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'usr-table' },
-        h('thead', null, h('tr', null, h('th', null, 'Usuario'), h('th', null, 'Qué es'), h('th', null, 'Desde'), owner ? h('th', null, '') : null)),
+        h('thead', null, h('tr', null, h('th', null, 'Usuario'), h('th', null, 'Qué es'), h('th', null, 'Puede'), h('th', null, 'Desde'), manage ? h('th', null, '') : null)),
         h('tbody', null, act.map(u => h('tr', { id: 'usr-' + U.key(u.name) },
           h('td', null, h('strong', null, u.name), u.id === me.id ? h('span', { class: 'pill pill-info', style: 'margin-left:6px' }, 'Vos') : null),
-          h('td', null, U.ROLES[u.role] || 'Usuario'), h('td', { class: 'num small' }, u.createdAt ? fmtDate(u.createdAt) : '—'),
-          owner ? h('td', { class: 'r' }, u.id === me.id || u.role === 'dueno' ? null
+          h('td', null, U.ROLES[u.role] || 'Usuario'), h('td', { class: 'small' }, permsText(u)), h('td', { class: 'num small' }, u.createdAt ? fmtDate(u.createdAt) : '—'),
+          manage ? h('td', { class: 'r' }, u.id === me.id || u.role === 'dueno' ? null
             : usrUI.confirm === u.id ? h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { type: 'button', class: 'danger solid', id: 'usr-del-yes', onclick: () => { const r = U.removeUser(state, u.id, { byId: me.id, today: today() }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } usrUI.confirm = null; flash = null; set(r.state); toast('«' + u.name + '» ya no puede entrar'); } }, 'Sí, dar de baja'), h('button', { type: 'button', id: 'usr-del-no', onclick: () => { usrUI.confirm = null; render(); } }, 'Cancelar'))
-            : h('button', { type: 'button', class: 'danger', id: 'usr-del-' + U.key(u.name), onclick: () => { usrUI.confirm = u.id; render(); } }, 'Dar de baja')) : null))))),
-      owner ? (act.length < U.MAX_USERS
-        ? h('div', { class: 'inline-add' }, h('input', { id: 'usr-new', type: 'text', value: usrUI.name, placeholder: 'Nombre de usuario (por ejemplo: carolina)', 'aria-label': 'Nuevo usuario', autocomplete: 'off', oninput: e => { usrUI.name = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') add(); } }),
-            h('button', { type: 'button', class: 'primary', id: 'usr-add', onclick: add }, 'Crear usuario'))
-        : h('p', { class: 'small muted' }, 'Ya hay ' + U.MAX_USERS + ' usuarios: es el máximo por ahora.'))
-        : h('p', { class: 'small muted' }, 'Los usuarios los crea y los da de baja el dueño de la cuenta.'),
-      h('p', { class: 'small muted' }, 'Dar de baja no borra nada: lo que hizo esa persona sigue firmado con su nombre. Qué puede ver y hacer cada usuario se define en la próxima etapa.'));
+            : h('div', { class: 'row', style: 'justify-content:flex-end;gap:8px' },
+                h('button', { type: 'button', id: 'usr-perm-' + U.key(u.name), onclick: () => { usrUI = { ...usrUI, mode: null, edit: u.id, editPerms: U.permsOf(state, u.id), confirm: null }; render(); goConfig('usr-edit'); } }, 'Permisos'),
+                h('button', { type: 'button', class: 'danger', id: 'usr-del-' + U.key(u.name), onclick: () => { usrUI.confirm = u.id; render(); } }, 'Dar de baja'))) : null))))),
+      manage && editing ? h('div', { class: 'card inset', id: 'usr-edit' },
+        h('h3', null, 'Permisos de ' + editing.name),
+        permsGrid(usrUI.editPerms, np => { usrUI.editPerms = np; render(); }),
+        h('div', { class: 'row', style: 'gap:8px;margin-top:10px' },
+          h('button', { type: 'button', class: 'primary', id: 'usr-edit-save', onclick: () => savePerms(editing) }, 'Guardar permisos'),
+          h('button', { type: 'button', id: 'usr-edit-cancel', onclick: () => { usrUI = { ...usrUI, edit: null, editPerms: null }; render(); } }, 'Cancelar'))) : null,
+      !manage ? h('p', { class: 'small muted' }, 'Los usuarios y sus permisos los maneja el dueño de la cuenta.')
+      : act.length >= U.MAX_USERS ? h('p', { class: 'small muted' }, 'Ya hay ' + U.MAX_USERS + ' usuarios: es el máximo por ahora.')
+      : usrUI.mode === 'new' ? h('div', { class: 'card inset', id: 'usr-new-box' },
+          h('h3', null, 'Nuevo usuario'),
+          h('label', { class: 'field' }, h('span', null, 'Nombre de usuario'), h('input', { id: 'usr-new', type: 'text', value: usrUI.name, placeholder: 'Por ejemplo: carolina', autocomplete: 'off', oninput: e => { usrUI.name = e.target.value; } })),
+          h('p', { class: 'small muted', style: 'margin:8px 0 4px' }, 'Qué puede hacer en cada parte:'),
+          permsGrid(usrUI.perms, np => { usrUI.perms = np; render(); }),
+          h('div', { class: 'row', style: 'gap:8px;margin-top:10px' },
+            h('button', { type: 'button', class: 'primary', id: 'usr-add', onclick: add }, 'Crear usuario'),
+            h('button', { type: 'button', id: 'usr-new-cancel', onclick: () => { usrUI = { ...usrUI, mode: null, name: '', perms: null }; flash = null; render(); } }, 'Cancelar')))
+      : h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'usr-new-open', onclick: () => { usrUI = { ...usrUI, mode: 'new', name: '', perms: U.blank(), edit: null, confirm: null }; render(); goConfig('usr-new-box'); focusLater('usr-new'); } }, 'Nuevo usuario')),
+      h('p', { class: 'small muted' }, 'Dar de baja no borra nada: lo que hizo esa persona sigue firmado con su nombre.'));
   }
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
@@ -2688,7 +2774,7 @@
           r.history && r.history.length ? h('div', { class: 'stack small muted' }, h('strong', null, 'Historial'), r.history.map(x => h('span', null, fmtDate(x.date) + ' · ' + x.what + (x.from ? ' · de ' + C.formatMoney(x.from.total) + (x.from.desc ? ' (' + x.from.desc + ')' : x.from.units != null ? ' (' + x.from.units + ' u.)' : '') + ' a ' + C.formatMoney(x.to.total) + (x.to.desc ? ' (' + x.to.desc + ')' : x.to.units != null ? ' (' + x.to.units + ' u.)' : '') : '')))) : null,
           h('div', { class: 'row' },
             numPending(r) ? null : downloads ? h('button', { type: 'button', class: 'primary', id: 'rem-png', onclick: () => downloadRemito(r) }, 'Descargar imagen') : h('span', { class: 'muted small' }, 'La descarga funciona al abrir Cadelo en claude.ai.'),
-            r.status === 'vigente' && X.remitoBalance(state, r).due > 0 ? h('button', { type: 'button', id: 'rem-cobrar', onclick: () => { cobroForm = newCobro(r.clientId); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-amount'); } }, 'Asentar pago') : null,
+            r.status === 'vigente' && X.remitoBalance(state, r).due > 0 && canArea('caja', 'mod') ? h('button', { type: 'button', id: 'rem-cobrar', onclick: () => { cobroForm = newCobro(r.clientId); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-amount'); } }, 'Asentar pago') : null,
             canShareFiles() && !numPending(r) ? h('button', { type: 'button', class: 'primary', id: 'rem-share', onclick: () => shareRemito(r) }, 'Compartir (WhatsApp)') : null,
             numPending(r) ? null : (() => { const link = cli && cli.phone ? R.whatsappLink(cli.phone, remitoMessage(r)) : null;
               return link ? h('a', { class: 'btn', id: 'rem-wa', href: link, target: '_blank', rel: 'noopener', onclick: () => setTimeout(() => markSentNow(r.id, 'whatsapp'), 0) }, 'Enviar por WhatsApp') : h('span', { class: 'small muted' }, cli ? 'Para enviarlo por WhatsApp, cargá el celular en la ficha del cliente.' : ''); })(),
@@ -2895,7 +2981,7 @@
   }
 
   // Anota que el remito se descargó o se mandó (si todavía no lo estaba).
-  function markSentNow(id, how) { const r = state.remitos.find(x => x.id === id); if (!r || r.sent || r.source !== 'propio' || numPending(r)) return; const res = R.markSent(state, id, { how, date: today() }); if (res.ok) { state = res.state; save(); render(); } }
+  function markSentNow(id, how) { const r = state.remitos.find(x => x.id === id); if (!canArea('remitos', 'mod') || !r || r.sent || r.source !== 'propio' || numPending(r)) return; const res = R.markSent(state, id, { how, date: today() }); if (res.ok) { state = res.state; save(); render(); } }
   // Texto que acompaña al remito cuando se manda.
   function remitoMessage(r) {
     const cli = clientById(r.clientId);

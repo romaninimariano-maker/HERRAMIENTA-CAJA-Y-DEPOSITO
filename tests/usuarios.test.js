@@ -40,3 +40,30 @@ test('firma: lo nuevo y lo cambiado queda con el usuario; lo que no cambió, no'
   // Sin usuario no firma nada.
   assert.strictEqual(U.stamp(prev, next, null), next);
 });
+
+test('permisos por área: no ve, ve, modifica y Configuración solo con todo', () => {
+  let s = C.emptyState('2026-12-01');
+  let r = U.addUser(s, { name: 'Mariano', today: '2026-12-17' }); s = r.state; const dueno = r.user;
+  assert.equal(dueno.role, 'dueno'); assert.equal(dueno.perms, undefined);
+  r = U.addUser(s, { name: 'carolina', today: '2026-12-17', perms: { stock: 'mod', reportes: 'ver', caja: 'ver', config: true } }); s = r.state; const caro = r.user;
+  const p = U.permsOf(s, caro.id);
+  assert.equal(p.stock, 'mod'); assert.equal(p.reportes, 'ver'); assert.equal(p.caja, 'ver'); assert.equal(p.remitos, 'no');
+  assert.equal(p.config, false, 'Configuración solo si tiene todo en Modifica');
+  assert.ok(U.can(p, 'stock', 'mod')); assert.ok(U.can(p, 'caja', 'ver')); assert.ok(!U.can(p, 'caja', 'mod')); assert.ok(!U.can(p, 'remitos'));
+  assert.ok(U.can(p, null)); assert.ok(!U.can(p, 'config'));
+  assert.equal(U.routeArea('trabajos'), 'stock'); assert.equal(U.routeArea('tablero'), 'reportes'); assert.equal(U.routeArea('inicio'), null);
+  // El dueño tiene todo.
+  const pd = U.permsOf(s, dueno.id); assert.ok(U.can(pd, 'config')); assert.ok(U.can(pd, 'remitos', 'mod'));
+  // Con todo en Modifica puede tener Configuración.
+  const todo = U.full();
+  r = U.setPerms(s, caro.id, todo, { byId: dueno.id }); assert.ok(r.ok); s = r.state;
+  assert.ok(U.canManage(s, caro.id));
+  // No se puede tocar al dueño ni a uno mismo.
+  assert.ok(!U.setPerms(s, dueno.id, U.blank(), { byId: caro.id }).ok);
+  assert.ok(!U.setPerms(s, caro.id, U.blank(), { byId: caro.id }).ok);
+  // Usuarios de antes (sin permisos): todo menos Configuración.
+  s = { ...s, users: s.users.map(u => u.id === caro.id ? { ...u, perms: undefined } : u) };
+  const pv = U.permsOf(s, caro.id); assert.equal(pv.caja, 'mod'); assert.equal(pv.config, false);
+  // Usuario nuevo sin elegir nada: no ve nada.
+  r = U.addUser(s, { name: 'pedro' }); assert.ok(Object.values(U.permsOf(r.state, r.user.id)).every(v => v === 'no' || v === false));
+});

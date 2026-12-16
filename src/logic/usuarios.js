@@ -26,16 +26,17 @@
     return { ok: true, name: n };
   }
   // El primero que entra queda como dueño de la cuenta.
-  function addUser(state, { name, today = C.isoDate(new Date()) }) {
+  function addUser(state, { name, today = C.isoDate(new Date()), perms = null }) {
     const v = validName(name); if (!v.ok) return v;
     if (findByName(state, v.name)) return { ok: false, error: 'Ya hay un usuario con ese nombre.' };
     if (active(state).length >= MAX_USERS) return { ok: false, error: 'Ya hay ' + MAX_USERS + ' usuarios: es el máximo por ahora. Dá de baja uno para sumar otro.' };
     const old = list(state).find(u => u.active === false && key(u.name) === key(v.name));
     if (old) {
-      const u = { ...old, active: true, removedAt: null };
+      const u = { ...old, active: true, removedAt: null, ...(perms ? { perms: cleanPerms(state, perms) } : {}) };
       return { ok: true, user: u, state: { ...state, users: list(state).map(x => x.id === old.id ? u : x) } };
     }
-    const u = { id: C.uid('usr'), name: v.name, role: active(state).length ? 'usuario' : 'dueno', active: true, createdAt: today };
+    const first = !active(state).length;
+    const u = { id: C.uid('usr'), name: v.name, role: first ? 'dueno' : 'usuario', active: true, createdAt: today, ...(first ? {} : { perms: cleanPerms(state, perms || blank()) }) };
     return { ok: true, user: u, state: { ...state, users: [...list(state), u] } };
   }
   // Dar de baja no borra: lo que hizo sigue firmado con su nombre.
@@ -86,5 +87,63 @@
     return out;
   }
 
-  return { MAX_USERS, ROLES, active, findByName, byId, validName, addUser, removeUser, stamp, key };
+  /* ---------- Permisos por área ---------- */
+  // Cada área: «No ve», «Ve» o «Modifica». Quien tiene todo en «Modifica» tiene una pregunta más:
+  // ¿puede entrar a Configuración (incluye Usuarios)? El dueño tiene todo siempre.
+  const AREAS = [
+    { id: 'clientes', label: 'Clientes' },
+    { id: 'proveedores', label: 'Proveedores' },
+    { id: 'stock', label: 'Stock', needs: 'stock' },
+    { id: 'remitos', label: 'Remitos', needs: 'deposito' },
+    { id: 'caja', label: 'Caja' },
+    { id: 'deposito', label: 'Depósito', needs: 'deposito' },
+    { id: 'logistica', label: 'Logística', needs: 'deposito' },
+    { id: 'reportes', label: 'Reportes' },
+  ];
+  const LEVELS = { no: 'No ve', ver: 'Ve', mod: 'Modifica' };
+  const RANK = { no: 0, ver: 1, mod: 2 };
+  // Qué área es cada pantalla (las que no están acá las ve todo el mundo: Inicio).
+  const ROUTE_AREA = { clientes: 'clientes', proveedores: 'proveedores', stock: 'stock', trabajos: 'stock', remitos: 'remitos', caja: 'caja',
+    deposito: 'deposito', logistica: 'logistica', reportes: 'reportes', tablero: 'reportes', configuracion: 'config', sumar: 'config', habilitacion: 'config' };
+  const areasFor = state => AREAS.filter(a => !a.needs || !C.has || C.has(state, a.needs));
+  const full = () => { const o = { config: true }; for (const a of AREAS) o[a.id] = 'mod'; return o; };
+  const blank = () => { const o = { config: false }; for (const a of AREAS) o[a.id] = 'no'; return o; };
+  // Permisos de un usuario. Los usuarios creados antes de los permisos tienen todo menos Configuración.
+  function permsOf(state, userId) {
+    const u = byId(state, userId);
+    if (!u || u.role === 'dueno') return full();
+    if (!u.perms) { const o = full(); o.config = false; return o; }
+    const o = blank();
+    for (const a of AREAS) if (LEVELS[u.perms[a.id]]) o[a.id] = u.perms[a.id];
+    o.config = !!u.perms.config && allMod(state, o);
+    return o;
+  }
+  const allMod = (state, p) => areasFor(state).every(a => p[a.id] === 'mod');
+  // ¿Puede «ver» o «mod» la pantalla/área? config: sí o no.
+  function can(perms, area, level = 'ver') {
+    if (!area) return true;
+    if (area === 'config') return !!perms.config;
+    return RANK[perms[area] || 'no'] >= RANK[level];
+  }
+  const routeArea = route => ROUTE_AREA[route] || null;
+  // Deja los permisos prolijos: Configuración solo si tiene todo en «Modifica».
+  function cleanPerms(state, perms) {
+    const o = blank();
+    for (const a of AREAS) if (LEVELS[perms && perms[a.id]]) o[a.id] = perms[a.id];
+    o.config = !!(perms && perms.config) && allMod(state, o);
+    return o;
+  }
+  function setPerms(state, id, perms, { byId: who } = {}) {
+    const u = byId(state, id);
+    if (!u || u.active === false) return { ok: false, error: 'No encontré ese usuario.' };
+    if (u.role === 'dueno') return { ok: false, error: 'El dueño tiene todo siempre.' };
+    if (id === who) return { ok: false, error: 'No podés cambiar tus propios permisos.' };
+    const nu = { ...u, perms: cleanPerms(state, perms) };
+    return { ok: true, user: nu, state: { ...state, users: list(state).map(x => x.id === id ? nu : x) } };
+  }
+  // Quién puede manejar usuarios: el dueño o quien tiene Configuración.
+  const canManage = (state, userId) => can(permsOf(state, userId), 'config');
+
+  return { MAX_USERS, ROLES, active, findByName, byId, validName, addUser, removeUser, stamp, key,
+    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full };
 });
