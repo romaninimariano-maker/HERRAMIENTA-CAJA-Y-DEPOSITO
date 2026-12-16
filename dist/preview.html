@@ -208,7 +208,7 @@ table.list tfoot td { font-weight: 700; border-top: 2px solid var(--line); borde
 
 /* ---------- Clientes ---------- */
 .picker { position: relative; display: flex; flex-direction: column; gap: 8px; }
-.picker-list { list-style: none; margin: 0; padding: 4px; position: absolute; top: 46px; left: 0; right: 0; z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 340px; overflow-y: auto; }
+.picker-list { list-style: none; margin: 0; padding: 4px; position: absolute; top: 46px; left: 0; right: 0; z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 264px; overflow-y: auto; }
 .picker-item { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 9px 10px; border-radius: 7px; cursor: pointer; }
 .picker-item[aria-selected="true"] { background: var(--accent-soft); }
 .picker-item.create .pi-name { color: var(--accent); font-weight: 600; }
@@ -288,6 +288,14 @@ a.msg { display: block; text-decoration: none; color: inherit; }
 .shortcuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .shortcut { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; min-height: 56px; }
 .shortcut > span:first-child { font-weight: 600; }
+
+/* Remito y carga en el celular: la parte de arriba más chica */
+@media (max-width: 640px) {
+  .m-hide { display: none !important; }
+  .m-client-set { padding: 10px 14px; }
+  .m-client-set > h3 { display: none; }
+  #carga-info.m-compact { font-size: 0.85rem; padding: 8px 12px; }
+}
 
 </style>
 <div id="app"></div>
@@ -6814,16 +6822,16 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     return h('div', { class: 'page' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { remitoUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a remitos')),
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, d.carga ? 'Carga' : 'Generar remito'), d.carga ? h('h1', null, cli ? cli.name : 'Nueva carga') : h('h1', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)))),
-      d.carga ? h('div', { class: 'msg info', id: 'carga-info' }, d.cargaId && G.byId(state, d.cargaId) ? (() => { const cg = G.byId(state, d.cargaId); const t = G.totals(cg); return ['Carga abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Seguís sumando.']; })()
+      d.carga ? h('div', { class: 'msg info' + (cli ? (d.cargaId && G.byId(state, d.cargaId) ? ' m-compact' : ' m-hide') : ''), id: 'carga-info' }, d.cargaId && G.byId(state, d.cargaId) ? (() => { const cg = G.byId(state, d.cargaId); const t = G.totals(cg); return ['Carga abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Seguís sumando.']; })()
         : 'Sumá artículos y guardá la carga. Podés volver otro día a seguir cargando; cuando termina el ciclo, generás el remito con todo junto.') : null,
       !d.carga && openC ? h('div', { class: 'msg warn row between', id: 'rem-has-carga' }, h('span', null, cli.name + ' tiene una carga abierta desde el ' + fmtDate(openC.startDate) + '.'), h('button', { type: 'button', id: 'rem-go-carga', onclick: () => startCarga(cli.id) }, 'Abrir la carga')) : null,
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      h('section', { class: 'card' }, h('h3', null, 'Cliente'),
-        cli ? h('div', { class: 'row between' }, h('div', null, h('strong', null, cli.name), h('div', { class: 'muted small' }, [cli.codes.join(' · '), cli.locality, cli.phone].filter(Boolean).join(' · ') || 'Sin datos de entrega')),
+      h('section', { class: 'card' + (cli ? ' m-client-set' : '') }, h('h3', null, 'Cliente'),
+        cli ? h('div', { class: 'row between' }, h('div', null, h('strong', null, cli.name), h('div', { class: 'muted small m-hide' }, [cli.codes.join(' · '), cli.locality, cli.phone].filter(Boolean).join(' · ') || 'Sin datos de entrega')),
                 h('button', { type: 'button', onclick: () => { d.clientId = null; if (d.carga) { d.cargaId = null; d.lines = []; } render(); focusLater('rem-client'); } }, 'Cambiar'))
             : clientPicker({ id: 'rem-client', placeholder: 'Escribí el nombre del cliente', onPick: c => { if (d.carga) loadCarga(d, c.id); else d.clientId = c.id; presetAlias(d, c); render(); focusLater(d.mode === 'rapido' ? 'rem-total' : C.has(state, 'stock') ? 'rem-scan' : 'ln-desc-0'); } })),
       h('section', { class: 'card' }, h('h3', null, 'Remito'),
-        h('label', { class: 'field', for: 'rem-date', style: 'max-width:220px' }, d.carga ? 'Fecha del remito' : 'Fecha', d.carga ? h('span', { class: 'hint' }, 'La que va a tener cuando lo generes') : null, h('input', { id: 'rem-date', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })),
+        h('label', { class: 'field', for: 'rem-date', style: 'max-width:220px' }, d.carga ? 'Fecha del remito' : 'Fecha', d.carga ? h('span', { class: 'hint m-hide' }, 'La que va a tener cuando lo generes') : null, h('input', { id: 'rem-date', type: 'date', value: d.date, onchange: e => { d.date = e.target.value; } })),
         d.carga ? null : h('div', { class: 'row', role: 'group', 'aria-label': 'Forma de carga' },
           h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(d.mode === 'rapido'), onclick: () => { d.mode = 'rapido'; render(); } }, 'Rápido: unidades y total'),
           h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(d.mode === 'detalle'), onclick: () => { d.mode = 'detalle'; render(); } }, 'Con detalle de artículos')),
@@ -6832,8 +6840,9 @@ a.msg { display: block; text-decoration: none; color: inherit; }
               h('label', { class: 'field', for: 'rem-units' }, 'Unidades', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'rem-units', type: 'text', inputmode: 'numeric', class: 'money', value: d.units, oninput: e => { d.units = e.target.value.replace(/\D/g, ''); } })),
               h('label', { class: 'field', for: 'rem-total' }, 'Importe total', h('span', { class: 'hint' }, 'Lo que paga el cliente'), h('input', { id: 'rem-total', type: 'text', inputmode: 'decimal', class: 'money', value: d.total, placeholder: '$ 0', oninput: e => { d.total = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } } })))
           : h('div', { class: 'stack' },
-              C.has(state, 'stock') ? scanBox({ id: 'rem-scan', placeholder: 'Escaneá o buscá el artículo (cada pasada suma 1)', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
               d.lines.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', null, ''))), h('tbody', null, d.lines.map(lineRow)))) : h('p', { class: 'muted small' }, 'Escaneá o buscá los artículos. También podés agregar una línea libre (por ejemplo, un servicio o una bolsa).'),
+              C.has(state, 'stock') ? h('div', { class: 'row between', id: 'rem-llevas' }, h('span', { class: 'small muted' }, d.lines.some(l => l.articleId || C.cleanName(l.desc)) ? 'Pasá o buscá el próximo artículo' : 'Pasá o buscá el primer artículo'), h('strong', null, 'Llevás ' + plural(lt.units, 'artículo', 'artículos') + ' · ' + C.formatMoney(lt.total))) : null,
+              C.has(state, 'stock') ? scanBox({ id: 'rem-scan', placeholder: 'Escaneá o buscá el artículo (cada pasada suma 1)', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
               h('div', { class: 'row between' }, h('button', { type: 'button', onclick: () => { d.lines.push({ desc: '', qty: '', price: '' }); render(); focusLater('ln-desc-' + (d.lines.length - 1)); } }, '+ Agregar línea'),
                 h('span', null, lt.units + ' unidades · ', h('strong', null, C.formatMoney(lt.total))))),
         (() => { const withAlias = state.accounts.filter(a => a.alias);
