@@ -338,3 +338,14 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 .perm-lbl { min-width: 120px; font-weight: 600; }
 .ro-band { margin-bottom: 14px; }
 @media (max-width: 640px) { .perm-lbl { flex-basis: 100%; } }
+/* Renglones del remito en el celu: el artículo arriba y abajo cantidad, precio y % (la compu no cambia) */
+@media (max-width: 640px) {
+  table.rem-lines thead { display: none; }
+  table.rem-lines, table.rem-lines tbody { display: block; width: 100%; }
+  table.rem-lines tr { display: grid; grid-template-columns: 0.8fr 1.3fr 0.9fr auto; gap: 6px 8px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.rem-lines td { display: block; width: auto !important; padding: 0; border: 0; min-width: 0; }
+  table.rem-lines td:first-child { grid-column: 1 / -1; }
+  table.rem-lines td[data-l]::before { content: attr(data-l); display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 3px; }
+  table.rem-lines input { width: 100%; min-width: 0; }
+  table.rem-lines td:last-child { align-self: end; }
+}

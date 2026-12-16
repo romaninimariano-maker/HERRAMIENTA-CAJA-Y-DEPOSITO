@@ -114,17 +114,24 @@
 
     // 9. Remitos en $ 0 y vendidos por debajo del precio de lista
     const enCero = remitos.filter(r => r.status === 'vigente' && !(r.total > 0) && inRange(r.date, from, to)).map(r => ({ id: r.id, number: r.number, client: r.clientName || cli(r.clientId), date: r.date, units: r.units, origin: r.source === 'propio' ? 'Hecho en Cadelo' : 'Importado', by: r.createdBy || '' }));
+    // Descuentos: % en un renglón, precio puesto a mano por debajo de la lista y descuento al total (con su motivo).
     const bajoLista = [];
     for (const r of remitos) {
-      if (r.status !== 'vigente' || !inRange(r.date, from, to) || !(r.items || []).length) continue;
-      const lines = r.items.filter(i => i.listPrice != null && i.price < i.listPrice);
-      const itemsSum = r2(r.items.reduce((t, i) => t + i.qty * i.price, 0));
-      const totalDisc = itemsSum > 0 && r.total < itemsSum ? r2(itemsSum - r.total) : 0;
-      if (!lines.length && !totalDisc) continue;
-      const lineDisc = r2(lines.reduce((t, i) => t + i.qty * (i.listPrice - i.price), 0));
-      bajoLista.push({ id: r.id, number: r.number, client: r.clientName || cli(r.clientId), date: r.date, total: r.total,
-        lines: lines.map(i => i.desc + ': ' + C.formatMoney(i.price) + ' (lista ' + C.formatMoney(i.listPrice) + ')' + (i.qty !== 1 ? ' x' + i.qty : '')).join(' · '),
-        discount: r2(lineDisc + totalDisc), totalDisc, by: r.createdBy || '' });
+      if (r.status !== 'vigente' || !inRange(r.date, from, to)) continue;
+      const items = r.items || [];
+      const pct = items.filter(i => i.disc > 0);
+      const lines = items.filter(i => !(i.disc > 0) && i.listPrice != null && i.price < i.listPrice);
+      const itemsSum = r2(items.reduce((t, i) => t + i.qty * i.price, 0));
+      const totalDisc = r.discount ? r.discount.amount : itemsSum > 0 && r.total < itemsSum ? r2(itemsSum - r.total) : 0;
+      if (!lines.length && !pct.length && !totalDisc) continue;
+      const lineDisc = r2(lines.reduce((t, i) => t + i.qty * (i.listPrice - i.price), 0) + pct.reduce((t, i) => t + i.qty * (i.gross - i.price), 0));
+      const txt = [
+        ...pct.map(i => i.desc + ': −' + String(i.disc).replace('.', ',') + ' % (' + C.formatMoney(i.gross) + ' → ' + C.formatMoney(i.price) + ')' + (i.qty !== 1 ? ' x' + i.qty : '')),
+        ...lines.map(i => i.desc + ': ' + C.formatMoney(i.price) + ' (lista ' + C.formatMoney(i.listPrice) + ')' + (i.qty !== 1 ? ' x' + i.qty : '')),
+      ].join(' · ');
+      bajoLista.push({ id: r.id, number: r.number, client: r.clientName || cli(r.clientId), date: r.date, total: r.total, lines: txt,
+        discount: r2(lineDisc + totalDisc), totalDisc, totalPct: r.discount && r.discount.kind === 'pct' ? r.discount.value : null, reason: r.discount ? r.discount.reason : '',
+        by: (r.discount && r.updatedBy) || r.createdBy || '' });
     }
     bajoLista.sort((a, b) => b.date.localeCompare(a.date));
 

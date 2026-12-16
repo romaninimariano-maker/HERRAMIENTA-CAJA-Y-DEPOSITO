@@ -346,6 +346,17 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 .perm-lbl { min-width: 120px; font-weight: 600; }
 .ro-band { margin-bottom: 14px; }
 @media (max-width: 640px) { .perm-lbl { flex-basis: 100%; } }
+/* Renglones del remito en el celu: el artículo arriba y abajo cantidad, precio y % (la compu no cambia) */
+@media (max-width: 640px) {
+  table.rem-lines thead { display: none; }
+  table.rem-lines, table.rem-lines tbody { display: block; width: 100%; }
+  table.rem-lines tr { display: grid; grid-template-columns: 0.8fr 1.3fr 0.9fr auto; gap: 6px 8px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.rem-lines td { display: block; width: auto !important; padding: 0; border: 0; min-width: 0; }
+  table.rem-lines td:first-child { grid-column: 1 / -1; }
+  table.rem-lines td[data-l]::before { content: attr(data-l); display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 3px; }
+  table.rem-lines input { width: 100%; min-width: 0; }
+  table.rem-lines td:last-child { align-self: end; }
+}
 
 </style>
 <div id="app"></div>
@@ -1720,7 +1731,10 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       if (!desc) return { ok: false, error: 'Falta la descripción en una línea del detalle.' };
       if (!Number.isFinite(qty) || qty <= 0 || (!l.decimal && !Number.isInteger(qty))) return { ok: false, error: 'La cantidad de «' + desc + '» tiene que ser un número entero.' };
       if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
-      const it = { desc, qty, price };
+      // Descuento en % del renglón: el precio queda rebajado y se guarda el de antes (para Control y rentabilidad).
+      const dv = l.disc == null || l.disc === '' ? null : Number(String(l.disc).replace('%', '').replace(',', '.').trim());
+      if (dv != null && (!Number.isFinite(dv) || dv < 0 || dv >= 100)) return { ok: false, error: 'El descuento de «' + desc + '» tiene que ser un porcentaje entre 0 y 99.' };
+      const it = dv ? { desc, qty, price: C.round2(price * (1 - dv / 100)), gross: price, disc: dv } : { desc, qty, price };
       const code = C.cleanName(l.code || '');
       if (code) it.code = code;
       // Renglón del stock: queda unido al artículo, con su costo de ese día (para la rentabilidad bruta).
@@ -1732,7 +1746,32 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     return { ok: true, lines: out };
   }
 
-  function createRemito(state, { date, clientId, units, total, lines, notes, aliasAccountId, today = C.isoDate(new Date()) }) {
+  /* ---------- Descuento al total ---------- */
+  const DISCOUNT_REASONS = ['Promoción', 'Cliente frecuente', 'Pago en efectivo', 'Mercadería con falla'];
+  // discount: { kind: 'monto' | 'pct', value, reason }. Sin valor, no hay descuento. El motivo es obligatorio.
+  function discountOf(subtotal, discount) {
+    if (!discount) return { ok: true, info: null };
+    const raw = discount.value;
+    if (raw == null || String(raw).trim() === '') return { ok: true, info: null };
+    const kind = discount.kind === 'pct' ? 'pct' : 'monto';
+    let value, amount;
+    if (kind === 'pct') {
+      value = Number(String(raw).replace('%', '').replace(',', '.').trim());
+      if (!Number.isFinite(value) || value <= 0 || value >= 100) return { ok: false, error: 'El descuento al total tiene que ser un porcentaje entre 1 y 99.' };
+      amount = C.round2(subtotal * value / 100);
+    } else {
+      value = C.parseMoney(raw);
+      if (value == null || value <= 0) return { ok: false, error: 'El descuento al total no se entiende.' };
+      amount = C.round2(value);
+    }
+    if (!amount) return { ok: true, info: null };
+    if (amount >= subtotal) return { ok: false, error: 'El descuento no puede ser igual o mayor que el total del remito.' };
+    const reason = C.cleanName(discount.reason || '');
+    if (!reason) return { ok: false, error: 'Elegí o escribí el motivo del descuento.' };
+    return { ok: true, info: { kind, value, amount, reason } };
+  }
+
+  function createRemito(state, { date, clientId, units, total, lines, notes, aliasAccountId, discount, today = C.isoDate(new Date()) }) {
     const cli = state.clients.find(c => c.id === clientId);
     if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
@@ -1746,6 +1785,9 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       if (t == null || t <= 0) return { ok: false, error: 'Poné el importe total.' };
       if (u != null && (!Number.isInteger(u) || u < 0)) return { ok: false, error: 'Las unidades tienen que ser un número entero.' };
     }
+    const dsc = discountOf(t, discount); if (!dsc.ok) return dsc;
+    const subtotal = t;
+    if (dsc.info) t = C.round2(t - dsc.info.amount);
     const { prefix, next } = state.remitoNumbering;
     let n = next;
     let number = C.formatRemitoNumber(prefix, n);
@@ -1755,6 +1797,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     if (aliasAccountId && !acc) return { ok: false, error: 'Esa cuenta no tiene alias cargado.' };
     const rem = { id: C.uid('rem'), number, source: 'propio', date, clientId: cli.id, clientName: cli.name, units: u, total: a.total, neto: a.neto, iva: a.iva,
       items: cl.lines, notes: C.cleanName(notes), payTo: acc ? { alias: acc.alias, account: acc.name } : null, status: 'vigente', annulment: null, history: [], createdAt: today };
+    if (dsc.info) { rem.subtotal = subtotal; rem.discount = dsc.info; }
     return { ok: true, remito: rem, state: { ...state, remitos: [...state.remitos, rem], remitoNumbering: { prefix, next: n + 1 } } };
   }
 
@@ -1877,7 +1920,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     ANNUL_REASONS, IMPORT_FIELDS,
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
-    cleanLines, lineTotals, createRemito, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
+    cleanLines, lineTotals, createRemito, DISCOUNT_REASONS, discountOf, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
     clientRemitos, filterRemitos, totals, reassignClient, mergePairs, repairMerged,
   };
 });
@@ -3725,10 +3768,10 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     if (hasLeft(state, remito)) return { ok: false, error: 'La mercadería ya salió: si te devuelven algo, cargalo como devolución en la ficha del cliente.' };
     return { ok: true };
   }
-  const descOf = r => (r.items || []).length ? r.items.map(i => i.desc + (i.qty !== 1 ? ' x' + String(i.qty).replace('.', ',') : '')).join(', ') : null;
+  const descOf = r => (r.items || []).length ? r.items.map(i => i.desc + (i.qty !== 1 ? ' x' + String(i.qty).replace('.', ',') : '') + (i.disc ? ' −' + String(i.disc).replace('.', ',') + ' %' : '')).join(', ') : null;
 
   // Con detalle: lines (como en createRemito). Sin detalle: total y unidades.
-  function correctRemito(state, id, { lines, total, units, date, reason }) {
+  function correctRemito(state, id, { lines, total, units, date, reason, discount }) {
     const r = state.remitos.find(x => x.id === id);
     const ok = canCorrect(state, r); if (!ok.ok) return ok;
     const d = date || C.isoDate(new Date());
@@ -3745,10 +3788,15 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       if (u != null && (!Number.isInteger(u) || u < 0)) return { ok: false, error: 'Las unidades tienen que ser un número entero.' };
       n = { items: [], units: u, total: r2(t) };
     }
-    if (n.total === r.total && n.units === r.units && JSON.stringify(n.items) === JSON.stringify(r.items || [])) return { ok: false, error: 'No cambiaste nada.' };
+    // Descuento al total (si no se manda, queda el que tenía).
+    const dsc = R.discountOf(n.total, discount === undefined ? r.discount && { kind: r.discount.kind, value: r.discount.value, reason: r.discount.reason } : discount); if (!dsc.ok) return dsc;
+    const subtotal = n.total;
+    if (dsc.info) n.total = r2(n.total - dsc.info.amount);
+    if (n.total === r.total && n.units === r.units && JSON.stringify(n.items) === JSON.stringify(r.items || []) && JSON.stringify(dsc.info) === JSON.stringify(r.discount || null)) return { ok: false, error: 'No cambiaste nada.' };
     const a = C.splitIva(n.total, state.business.fiscal);
     const upd = { ...r, items: n.items, units: n.units, total: a.total, neto: a.neto, iva: a.iva, corrected: true, correctedAt: d,
       history: [...(r.history || []), { date: d, what: 'Corregido en Cadelo' + (C.cleanName(reason || '') ? ': ' + C.cleanName(reason) : ''), from: { total: r.total, units: r.units, desc: descOf(r) }, to: { total: a.total, units: n.units, desc: descOf(n) } }] };
+    if (dsc.info) { upd.subtotal = subtotal; upd.discount = dsc.info; } else { delete upd.subtotal; delete upd.discount; }
     let s = { ...state, remitos: state.remitos.map(x => x.id === id ? upd : x) };
     // Stock: solo la diferencia por artículo.
     const diff = new Map();
@@ -4028,8 +4076,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const rub = new Map((state.rubros || []).map(r => [r.id, r.name]));
     const sup = new Map((state.suppliers || []).map(p => [p.id, p.name]));
     const groups = { article: new Map(), rubro: new Map(), supplier: new Map(), client: new Map() };
-    const add = (g, key, name, rev, cost, qty) => { const x = groups[g].get(key) || { key, name, revenue: 0, cost: 0, qty: 0 }; x.revenue = r2(x.revenue + rev); x.cost = r2(x.cost + cost); x.qty = r2(x.qty + qty); groups[g].set(key, x); };
-    let revenue = 0, cost = 0, unmeasured = 0, total = 0, labor = 0, returned = 0;
+    const add = (g, key, name, rev, cost, qty, disc = 0) => { const x = groups[g].get(key) || { key, name, revenue: 0, cost: 0, qty: 0, disc: 0 }; x.revenue = r2(x.revenue + rev); x.cost = r2(x.cost + cost); x.qty = r2(x.qty + qty); x.disc = r2(x.disc + disc); groups[g].set(key, x); };
+    let revenue = 0, cost = 0, unmeasured = 0, total = 0, labor = 0, returned = 0, discounts = 0;
     for (const r of rems) {
       const f = r.total ? (r.neto != null ? r.neto : r.total) / r.total : 1;
       total += r.neto != null ? r.neto : r.total;
@@ -4049,11 +4097,13 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         if (!it.articleId || it.cost == null) { unmeasured += rev; continue; }
         const cst = r2(it.qty * it.cost);
         const a = arts.get(it.articleId);
-        revenue += rev; cost += cst;
-        add('article', it.articleId, a ? a.name : it.desc, rev, cst, it.qty);
-        add('rubro', a && a.rubroId ? a.rubroId : '-', a && a.rubroId ? rub.get(a.rubroId) || '—' : 'Sin rubro', rev, cst, it.qty);
-        add('supplier', a && a.supplierId ? a.supplierId : '-', a && a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor', rev, cst, it.qty);
-        add('client', r.clientId, c ? c.name : r.clientName || '—', rev, cst, it.qty);
+        // Descuentos dados: el % del renglón y la parte del descuento al total que le toca.
+        const dsc = Math.max(r2((it.qty * (it.gross != null ? it.gross : it.price) - it.qty * it.price * k) * f), 0);
+        revenue += rev; cost += cst; discounts += dsc;
+        add('article', it.articleId, a ? a.name : it.desc, rev, cst, it.qty, dsc);
+        add('rubro', a && a.rubroId ? a.rubroId : '-', a && a.rubroId ? rub.get(a.rubroId) || '—' : 'Sin rubro', rev, cst, it.qty, dsc);
+        add('supplier', a && a.supplierId ? a.supplierId : '-', a && a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor', rev, cst, it.qty, dsc);
+        add('client', r.clientId, c ? c.name : r.clientName || '—', rev, cst, it.qty, dsc);
       }
     }
     // Devoluciones del período: restan lo vendido y el costo de lo que volvió.
@@ -4080,7 +4130,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     revenue = r2(revenue); cost = r2(cost);
     return {
       revenue, cost, gain: r2(revenue - cost), margin: revenue ? Math.round((revenue - cost) / revenue * 1000) / 10 : null,
-      unmeasured: r2(Math.max(unmeasured, 0)), total: r2(total), labor: r2(labor), returned: r2(returned), coverage: total ? Math.round(revenue / total * 100) : null,
+      unmeasured: r2(Math.max(unmeasured, 0)), total: r2(total), discounts: r2(discounts), labor: r2(labor), returned: r2(returned), coverage: total ? Math.round(revenue / total * 100) : null,
       byArticle: fin(groups.article), byRubro: fin(groups.rubro), bySupplier: fin(groups.supplier), byClient: fin(groups.client),
     };
   }
@@ -4250,17 +4300,24 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
     // 9. Remitos en $ 0 y vendidos por debajo del precio de lista
     const enCero = remitos.filter(r => r.status === 'vigente' && !(r.total > 0) && inRange(r.date, from, to)).map(r => ({ id: r.id, number: r.number, client: r.clientName || cli(r.clientId), date: r.date, units: r.units, origin: r.source === 'propio' ? 'Hecho en Cadelo' : 'Importado', by: r.createdBy || '' }));
+    // Descuentos: % en un renglón, precio puesto a mano por debajo de la lista y descuento al total (con su motivo).
     const bajoLista = [];
     for (const r of remitos) {
-      if (r.status !== 'vigente' || !inRange(r.date, from, to) || !(r.items || []).length) continue;
-      const lines = r.items.filter(i => i.listPrice != null && i.price < i.listPrice);
-      const itemsSum = r2(r.items.reduce((t, i) => t + i.qty * i.price, 0));
-      const totalDisc = itemsSum > 0 && r.total < itemsSum ? r2(itemsSum - r.total) : 0;
-      if (!lines.length && !totalDisc) continue;
-      const lineDisc = r2(lines.reduce((t, i) => t + i.qty * (i.listPrice - i.price), 0));
-      bajoLista.push({ id: r.id, number: r.number, client: r.clientName || cli(r.clientId), date: r.date, total: r.total,
-        lines: lines.map(i => i.desc + ': ' + C.formatMoney(i.price) + ' (lista ' + C.formatMoney(i.listPrice) + ')' + (i.qty !== 1 ? ' x' + i.qty : '')).join(' · '),
-        discount: r2(lineDisc + totalDisc), totalDisc, by: r.createdBy || '' });
+      if (r.status !== 'vigente' || !inRange(r.date, from, to)) continue;
+      const items = r.items || [];
+      const pct = items.filter(i => i.disc > 0);
+      const lines = items.filter(i => !(i.disc > 0) && i.listPrice != null && i.price < i.listPrice);
+      const itemsSum = r2(items.reduce((t, i) => t + i.qty * i.price, 0));
+      const totalDisc = r.discount ? r.discount.amount : itemsSum > 0 && r.total < itemsSum ? r2(itemsSum - r.total) : 0;
+      if (!lines.length && !pct.length && !totalDisc) continue;
+      const lineDisc = r2(lines.reduce((t, i) => t + i.qty * (i.listPrice - i.price), 0) + pct.reduce((t, i) => t + i.qty * (i.gross - i.price), 0));
+      const txt = [
+        ...pct.map(i => i.desc + ': −' + String(i.disc).replace('.', ',') + ' % (' + C.formatMoney(i.gross) + ' → ' + C.formatMoney(i.price) + ')' + (i.qty !== 1 ? ' x' + i.qty : '')),
+        ...lines.map(i => i.desc + ': ' + C.formatMoney(i.price) + ' (lista ' + C.formatMoney(i.listPrice) + ')' + (i.qty !== 1 ? ' x' + i.qty : '')),
+      ].join(' · ');
+      bajoLista.push({ id: r.id, number: r.number, client: r.clientName || cli(r.clientId), date: r.date, total: r.total, lines: txt,
+        discount: r2(lineDisc + totalDisc), totalDisc, totalPct: r.discount && r.discount.kind === 'pct' ? r.discount.value : null, reason: r.discount ? r.discount.reason : '',
+        by: (r.discount && r.updatedBy) || r.createdBy || '' });
     }
     bajoLista.sort((a, b) => b.date.localeCompare(a.date));
 
@@ -6580,10 +6637,10 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       { key: 'cero', src: q.enCero, title: 'Remitos en $ 0', n: q.enCero.length, amount: null,
         cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha', 'text'], ['Unidades', 'num'], ['Origen', 'text']],
         rows: q.enCero.map(x => [x.number, x.client, fmtDate(x.date), x.units, x.origin]), note: 'Completalos con «Corregir» en el remito.' },
-      stk ? { key: 'descuentos', src: q.bajoLista, title: 'Vendido por debajo del precio de lista', n: q.bajoLista.length, amount: q.bajoListaTotal, amountLabel: 'de descuento',
-        cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha', 'text'], ['Importe', 'money'], ['Descuento', 'money'], ['Renglones', 'text']],
-        rows: q.bajoLista.map(x => [x.number, x.client, fmtDate(x.date), x.total, x.discount, x.lines + (x.totalDisc ? (x.lines ? ' · ' : '') + 'Descuento en el total: ' + C.formatMoney(x.totalDisc) : '')]),
-        note: 'Se compara con el precio de lista que tenía el artículo al hacer el remito (desde el 17/12/2026).' } : null,
+      dep || stk ? { key: 'descuentos', src: q.bajoLista, title: 'Descuentos', n: q.bajoLista.length, amount: q.bajoListaTotal, amountLabel: 'de descuento',
+        cols: [['Número', 'text'], ['Cliente', 'text'], ['Fecha', 'text'], ['Importe', 'money'], ['Descuento', 'money'], ['En los artículos', 'text'], ['Al total', 'text'], ['Motivo', 'text']],
+        rows: q.bajoLista.map(x => [x.number, x.client, fmtDate(x.date), x.total, x.discount, x.lines || '—', x.totalDisc ? C.formatMoney(x.totalDisc) + (x.totalPct ? ' (' + String(x.totalPct).replace('.', ',') + ' %)' : '') : '—', x.reason || (x.totalDisc ? 'Sin motivo (de antes)' : '—')]),
+        note: 'Descuentos en % por artículo, precios puestos a mano por debajo de la lista y descuentos al total con su motivo.' } : null,
       stk ? { key: 'precios', src: q.precios, title: 'Cambios de costo y de precio', n: q.precios.length, amount: null,
         cols: [['Fecha', 'text'], ['Artículo', 'text'], ['De dónde', 'text'], ['Costo antes', 'money'], ['Costo después', 'money'], ['Precio antes', 'money'], ['Precio después', 'money']],
         rows: q.precios.map(x => [fmtDate(x.date), x.article, x.source, x.fromCost, x.toCost, x.fromPrice, x.toPrice]), note: 'Se registran desde el 17/12/2026.' } : null,
@@ -6647,6 +6704,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Rentabilidad bruta'))),
       h('section', { class: 'card' }, periodPicker(render),
         h('div', { class: 'stats' }, statMoney('Vendido' + ivaNote(), g.revenue), statMoney('Costo de lo vendido', g.cost), statMoney('Ganancia bruta', g.gain), stat('Margen bruto', pct(g.margin))),
+        g.discounts ? h('p', { class: 'small muted', id: 'rent-disc' }, 'Descuentos dados en el período: ' + C.formatMoney(g.discounts) + ' (ya restados de lo vendido; el detalle por remito está en Reportes → Control → Descuentos).') : null,
         g.labor ? h('p', { class: 'small muted' }, 'Incluye ' + C.formatMoney(g.labor) + ' de mano de obra (no tiene costo de mercadería).') : null,
         g.returned ? h('p', { class: 'small muted', id: 'rent-returns' }, 'Ya restadas las devoluciones del período: ' + C.formatMoney(g.returned) + ' (lo que volvió también devuelve su costo).') : null,
         h('p', { class: 'small muted' }, 'Ganancia bruta: lo que vendiste menos lo que te costó la mercadería que vendiste, con el costo del día de la venta. Bruto: antes de gastos fijos, sueldos, envíos e impuestos.'),
@@ -6654,14 +6712,14 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       h('section', { class: 'card' }, h('h3', null, 'Dónde ganás más'),
         h('div', { class: 'chips' }, [['article', 'Por artículo'], ['rubro', 'Por rubro'], ['supplier', 'Por proveedor'], ['client', 'Por cliente']].map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', id: 'rent-by-' + k, 'aria-pressed': String(by === k), onclick: () => { repUI = { view: 'rentabilidad', by: k }; render(); } }, l))),
         rows.length ? exportBar('rentabilidad', () => ({ file: 'rentabilidad', title: 'Rentabilidad bruta por ' + head.toLowerCase(), subtitle: fmtDate(periodRange(period)[0]) + ' al ' + fmtDate(periodRange(period)[1]),
-          cols: [[head, 'text'], ['Ganancia bruta', 'money'], ['Margen bruto', 'pct'], ['Vendido', 'money'], ['Costo', 'money'], ...(showQty ? [['Cant.', 'num']] : [])],
-          rows: rows.map(x => [x.name, x.gain, x.margin, x.revenue, x.cost, ...(showQty ? [x.qty] : [])]),
-          total: ['Total', g.gain, g.margin, g.revenue, g.cost, ...(showQty ? [null] : [])] })) : null,
+          cols: [[head, 'text'], ['Ganancia bruta', 'money'], ['Margen bruto', 'pct'], ['Vendido', 'money'], ['Costo', 'money'], ...(g.discounts ? [['Descuentos dados', 'money']] : []), ...(showQty ? [['Cant.', 'num']] : [])],
+          rows: rows.map(x => [x.name, x.gain, x.margin, x.revenue, x.cost, ...(g.discounts ? [x.disc || 0] : []), ...(showQty ? [x.qty] : [])]),
+          total: ['Total', g.gain, g.margin, g.revenue, g.cost, ...(g.discounts ? [g.discounts] : []), ...(showQty ? [null] : [])] })) : null,
         rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, head), h('th', { class: 'r' }, 'Ganancia bruta'), h('th', { class: 'r' }, 'Margen bruto'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, 'Costo'), showQty ? h('th', { class: 'r' }, 'Cant.') : null)),
+          h('thead', null, h('tr', null, h('th', null, head), h('th', { class: 'r' }, 'Ganancia bruta'), h('th', { class: 'r' }, 'Margen bruto'), h('th', { class: 'r' }, 'Vendido'), h('th', { class: 'r' }, 'Costo'), g.discounts ? h('th', { class: 'r' }, 'Descuentos dados') : null, showQty ? h('th', { class: 'r' }, 'Cant.') : null)),
           h('tbody', null, rows.slice(0, 100).map(x => h('tr', null, h('td', { style: 'min-width:120px' }, x.name),
             h('td', { class: 'r', style: nw }, h('strong', { class: x.gain < 0 ? 'neg' : '' }, money(x.gain))), h('td', { class: 'r num', style: nw }, h('span', { class: x.margin != null && x.margin < 0 ? 'neg' : '' }, pct(x.margin))),
-            h('td', { class: 'r', style: nw }, money(x.revenue)), h('td', { class: 'r', style: nw }, money(x.cost)), showQty ? h('td', { class: 'r num' }, qtyTxt(x.qty)) : null)))))
+            h('td', { class: 'r', style: nw }, money(x.revenue)), h('td', { class: 'r', style: nw }, money(x.cost)), g.discounts ? h('td', { class: 'r', style: nw }, x.disc ? money(x.disc) : '—') : null, showQty ? h('td', { class: 'r num' }, qtyTxt(x.qty)) : null)))))
           : h('p', { class: 'muted' }, 'No hubo ventas de artículos del stock en el período. Para medir la ganancia, armá los remitos con artículos (escaneando o buscando).')),
       h('section', { class: 'card' }, h('h3', null, 'Tu mercadería hoy'),
         h('div', { class: 'stats' }, statMoney('Valor a costo' + ivaNote(), sm.atCost), statMoney('Valor a precio de venta', sm.atPrice), statMoney('Ganancia bruta si se vende todo', sm.potentialGain)),
@@ -7541,7 +7599,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     d.clientId = clientId;
     const cg = G.openFor(state, clientId);
     d.cargaId = cg ? cg.id : null;
-    d.lines = cg ? cg.lines.map(l => { const a = l.articleId ? articleById(l.articleId) : null; return { ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.price).replace('$ ', ''), decimal: !!(a && a.unit && a.unit !== 'unidad') }; }) : [];
+    d.lines = cg ? cg.lines.map(l => { const a = l.articleId ? articleById(l.articleId) : null; return { ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.gross != null ? l.gross : l.price).replace('$ ', ''), disc: l.disc ? String(l.disc).replace('.', ',') : '', decimal: !!(a && a.unit && a.unit !== 'unidad') }; }) : [];
   }
   // Detalle de las cargas abiertas: se abre desde la alerta «Cargas abiertas».
   function openCargasDetail(l) {
@@ -7559,20 +7617,58 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           h('td', { class: 'r num' }, qtyTxt(x.units)), h('td', { class: 'r', style: 'white-space:nowrap' }, money(x.total))))))));
   }
 
+  /* ----- Descuentos del remito ----- */
+  // Precio final de un renglón con su % de descuento.
+  const lineDisc = l => { const v = Number(String(l.disc == null ? '' : l.disc).replace('%', '').replace(',', '.').trim()); return Number.isFinite(v) && v > 0 && v < 100 ? v : 0; };
+  const lineFinal = l => { const p = C.parseMoney(l.price) || 0, dv = lineDisc(l); return dv ? C.round2(p * (1 - dv / 100)) : p; };
+  const draftTotals = lines => R.lineTotals(lines.map(l => ({ qty: Number(String(l.qty).replace(',', '.')) || 0, price: lineFinal(l) })));
+  const newDsc = () => ({ kind: 'monto', value: '', reason: '', otherOn: false, other: '' });
+  const dscArg = dd => (dd && String(dd.value || '').trim() ? { kind: dd.kind, value: dd.value, reason: dd.otherOn ? dd.other : dd.reason } : null);
+  const dscAmount = (subtotal, dd) => { const x = dd && String(dd.value || '').trim() ? R.discountOf(subtotal, { ...dscArg(dd), reason: 'x' }) : null; return x && x.ok && x.info ? x.info.amount : 0; };
+  function dscFrom(r) {
+    if (!r.discount) return newDsc();
+    const known = R.DISCOUNT_REASONS.includes(r.discount.reason);
+    return { kind: r.discount.kind, value: r.discount.kind === 'pct' ? String(r.discount.value).replace('.', ',') : C.formatMoney(r.discount.value).replace('$ ', ''), reason: known ? r.discount.reason : '', otherOn: !known, other: known ? '' : r.discount.reason };
+  }
+  // Descuento al total: por importe o por %, con motivo obligatorio.
+  function discountBox(dd, subtotal, px) {
+    const has = !!String(dd.value || '').trim();
+    const amount = dscAmount(subtotal, dd);
+    const bad = has && !amount ? (R.discountOf(subtotal, { ...dscArg(dd), reason: 'x' }).error || '') : '';
+    return h('div', { class: 'stack dsc-box', id: px + '-dsc', style: 'gap:8px' },
+      h('span', { style: 'font-weight:600' }, 'Descuento al total ', h('span', { class: 'small muted', style: 'font-weight:400' }, '(opcional)')),
+      h('div', { class: 'row', style: 'gap:8px;align-items:center;flex-wrap:wrap' },
+        h('div', { class: 'chips' },
+          h('button', { type: 'button', class: 'chip toggle', id: px + '-dk-monto', 'aria-pressed': String(dd.kind !== 'pct'), onclick: () => { dd.kind = 'monto'; render(); } }, '$ Importe'),
+          h('button', { type: 'button', class: 'chip toggle', id: px + '-dk-pct', 'aria-pressed': String(dd.kind === 'pct'), onclick: () => { dd.kind = 'pct'; render(); } }, '% Porcentaje')),
+        h('input', { id: px + '-dv', type: 'text', inputmode: 'decimal', class: 'money', style: 'max-width:150px', value: dd.value, placeholder: dd.kind === 'pct' ? 'Ej.: 10' : '$ 0', 'aria-label': 'Descuento al total', onchange: e => { dd.value = e.target.value; render(); } })),
+      bad ? h('p', { class: 'small neg' }, bad) : null,
+      has ? h('span', { class: 'small', style: 'font-weight:600' }, 'Motivo del descuento') : null,
+      has ? h('div', { class: 'chips' }, R.DISCOUNT_REASONS.map((m, i) => h('button', { type: 'button', class: 'chip toggle', id: px + '-dr-' + i, 'aria-pressed': String(!dd.otherOn && dd.reason === m), onclick: () => { dd.reason = m; dd.otherOn = false; render(); } }, m)),
+        h('button', { type: 'button', class: 'chip toggle', id: px + '-dr-otro', 'aria-pressed': String(!!dd.otherOn), onclick: () => { dd.otherOn = true; render(); focusLater(px + '-dr-txt'); } }, 'Otro')) : null,
+      has && dd.otherOn ? h('input', { id: px + '-dr-txt', type: 'text', value: dd.other || '', placeholder: 'Escribí el motivo', 'aria-label': 'Motivo del descuento', oninput: e => { dd.other = e.target.value; } }) : null,
+      amount ? h('table', { class: 'list', id: px + '-dsc-sum' }, h('tbody', null,
+        h('tr', null, h('td', null, 'Subtotal'), h('td', { class: 'r' }, money(subtotal))),
+        h('tr', null, h('td', null, 'Descuento' + (dd.kind === 'pct' ? ' (' + String(dd.value).trim() + ' %)' : '')), h('td', { class: 'r' }, money(-amount))),
+        h('tr', null, h('td', null, h('strong', null, 'Total')), h('td', { class: 'r' }, h('strong', null, money(C.round2(subtotal - amount))))))) : null);
+  }
+
   /* ----- Generar remito ----- */
   function viewRemitoNew() {
     const d = draft || (draft = newDraft());
     const cli = d.clientId ? clientById(d.clientId) : null;
     const n = state.remitoNumbering;
-    const lt = d.mode === 'detalle' ? R.lineTotals(d.lines.map(l => ({ qty: Number(l.qty) || 0, price: C.parseMoney(l.price) || 0 }))) : null;
+    if (!d.dsc) d.dsc = newDsc();
+    const lt = d.mode === 'detalle' ? draftTotals(d.lines) : null;
     const credit = cli ? X.clientAccount(state, cli.id).credit : 0;
-    const remTotal = d.mode === 'detalle' ? lt.total : (C.parseMoney(d.total) || 0);
+    const subTotal = d.mode === 'detalle' ? lt.total : (C.parseMoney(d.total) || 0);
+    const remTotal = C.round2(subTotal - dscAmount(subTotal, d.dsc));
     const applyNow = credit > 0;
     const noStock = () => { if (!C.has(state, 'stock') || d.mode !== 'detalle') return false; const sh = S.shortages(state, d.lines, { cargaId: d.cargaId }); if (!sh.length) return false; flash = { kind: 'error', text: S.shortageText(sh) }; render(); return true; };
     const submit = () => {
       if (noStock()) return;
       const base = d.cargaId && G.byId(state, d.cargaId) ? G.closeCarga(state, d.cargaId) : state;
-      const r = R.createRemito(base, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null });
+      const r = R.createRemito(base, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null, discount: dscArg(d.dsc) });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
       flash = null; draft = null; state = K.touchRecent(r.state, d.clientId); state = { ...state, ui: { ...state.ui, lastAlias: d.aliasAcc || null } };
       if (C.has(state, 'stock')) state = S.applyRemito(state, r.remito);
@@ -7591,8 +7687,10 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       l.articleId ? h('td', null, h('strong', null, l.desc), (() => { const a = articleById(l.articleId); const q = a ? C.round2(S.stockOf(state, a.id) + (d.cargaId ? G.reservedIn(state, d.cargaId, a.id) : 0)) : 0; const want = Number(String(l.qty).replace(',', '.')) || 0;
         return h('div', { class: 'small ' + (want > q ? 'neg' : 'muted') }, (lineCode(l) ? 'Código ' + lineCode(l) + ' · ' : '') + 'Stock: ' + qtyTxt(q) + (want > q ? ' (no alcanza: sacá unidades)' : '') + (d.carga && l.addedOn ? ' · Cargado el ' + fmtDate(l.addedOn) : '')); })()) :
       h('td', null, h('input', { id: 'ln-desc-' + i, type: 'text', value: l.desc, placeholder: 'Descripción', 'aria-label': 'Descripción línea ' + (i + 1), oninput: e => { l.desc = e.target.value; } })),
-      h('td', { style: 'width:90px' }, h('input', { id: 'ln-qty-' + i, type: 'text', inputmode: 'numeric', value: l.qty, placeholder: 'Cant.', class: 'money', 'aria-label': 'Cantidad línea ' + (i + 1), onchange: e => { l.qty = e.target.value; render(); } })),
-      h('td', { style: 'width:140px' }, h('input', { id: 'ln-price-' + i, type: 'text', inputmode: 'decimal', value: l.price, placeholder: 'Precio', class: 'money', 'aria-label': 'Precio línea ' + (i + 1), onchange: e => { l.price = e.target.value; render(); } })),
+      h('td', { style: 'width:90px', 'data-l': 'Cant.' }, h('input', { id: 'ln-qty-' + i, type: 'text', inputmode: 'numeric', value: l.qty, placeholder: 'Cant.', class: 'money', 'aria-label': 'Cantidad línea ' + (i + 1), onchange: e => { l.qty = e.target.value; render(); } })),
+      h('td', { style: 'width:140px', 'data-l': 'Precio' }, h('input', { id: 'ln-price-' + i, type: 'text', inputmode: 'decimal', value: l.price, placeholder: 'Precio', class: 'money', 'aria-label': 'Precio línea ' + (i + 1), onchange: e => { l.price = e.target.value; render(); } }),
+        lineDisc(l) ? h('div', { class: 'small muted r', id: 'ln-final-' + i }, 'Queda ' + C.formatMoney(lineFinal(l))) : null),
+      h('td', { style: 'width:80px', 'data-l': '% desc.' }, h('input', { id: 'ln-disc-' + i, type: 'text', inputmode: 'decimal', value: l.disc || '', placeholder: '%', class: 'money', 'aria-label': 'Descuento % línea ' + (i + 1), onchange: e => { l.disc = e.target.value; render(); } })),
       h('td', { class: 'r', style: 'width:44px' }, d.lines.length > 1 || l.articleId ? h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar línea', onclick: () => { d.lines.splice(i, 1); render(); } }, '×') : null));
     return h('div', { class: 'page' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { remitoUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a remitos')),
@@ -7613,13 +7711,14 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         d.mode === 'rapido'
           ? h('div', { class: 'grid2' },
               h('label', { class: 'field', for: 'rem-units' }, 'Unidades', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'rem-units', type: 'text', inputmode: 'numeric', class: 'money', value: d.units, oninput: e => { d.units = e.target.value.replace(/\D/g, ''); } })),
-              h('label', { class: 'field', for: 'rem-total' }, 'Importe total', h('span', { class: 'hint' }, 'Lo que paga el cliente'), h('input', { id: 'rem-total', type: 'text', inputmode: 'decimal', class: 'money', value: d.total, placeholder: '$ 0', oninput: e => { d.total = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } } })))
+              h('label', { class: 'field', for: 'rem-total' }, 'Importe total', h('span', { class: 'hint' }, String(d.dsc.value || '').trim() ? 'Antes del descuento' : 'Lo que paga el cliente'), h('input', { id: 'rem-total', type: 'text', inputmode: 'decimal', class: 'money', value: d.total, placeholder: '$ 0', oninput: e => { d.total = e.target.value; }, onchange: () => { if (String(d.dsc.value || '').trim()) render(); }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } } })))
           : h('div', { class: 'stack' },
-              d.lines.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', null, ''))), h('tbody', null, d.lines.map(lineRow)))) : h('p', { class: 'muted small' }, 'Escaneá o buscá los artículos. También podés agregar una línea libre (por ejemplo, un servicio o una bolsa).'),
+              d.lines.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list rem-lines' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, '% desc.'), h('th', null, ''))), h('tbody', null, d.lines.map(lineRow)))) : h('p', { class: 'muted small' }, 'Escaneá o buscá los artículos. También podés agregar una línea libre (por ejemplo, un servicio o una bolsa).'),
               C.has(state, 'stock') ? h('div', { class: 'row between', id: 'rem-llevas' }, h('span', { class: 'small muted' }, d.lines.some(l => l.articleId || C.cleanName(l.desc)) ? 'Pasá o buscá el próximo artículo' : 'Pasá o buscá el primer artículo'), h('strong', null, 'Llevás ' + plural(lt.units, 'artículo', 'artículos') + ' · ' + C.formatMoney(lt.total))) : null,
               C.has(state, 'stock') ? scanBox({ id: 'rem-scan', placeholder: 'Escaneá o buscá el artículo (cada pasada suma 1)', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
               h('div', { class: 'row between' }, h('button', { type: 'button', onclick: () => { d.lines.push({ desc: '', qty: '', price: '' }); render(); focusLater('ln-desc-' + (d.lines.length - 1)); } }, '+ Agregar línea'),
                 h('span', null, lt.units + ' unidades · ', h('strong', null, C.formatMoney(lt.total))))),
+        discountBox(d.dsc, subTotal, 'rem'),
         (() => { const withAlias = state.accounts.filter(a => a.alias);
           if (d.aliasAcc === undefined) d.aliasAcc = withAlias.some(a => a.id === state.ui.lastAlias) ? state.ui.lastAlias : (withAlias[0] ? withAlias[0].id : null);
           return h('div', { class: 'stack', style: 'gap:6px' }, h('span', { style: 'font-weight:600' }, '¿A qué alias te transfieren?'),
@@ -7650,14 +7749,17 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   function fixForm(r) {
     const f = remitoUI.fix;
     const detailed = (r.items || []).length > 0;
-    const lt = detailed ? R.lineTotals(f.lines.map(l => ({ qty: Number(String(l.qty).replace(',', '.')) || 0, price: C.parseMoney(l.price) || 0 }))) : null;
+    if (!f.dsc) f.dsc = dscFrom(r);
+    const lt = detailed ? draftTotals(f.lines) : null;
+    const fixSub = detailed ? lt.total : (C.parseMoney(f.total) || 0);
+    const fixTotal = C.round2(fixSub - dscAmount(fixSub, f.dsc));
     const go = () => {
       if (detailed && C.has(state, 'stock') && r.status === 'vigente') {
         const plus = {}; for (const l of r.items || []) if (l.articleId) plus[l.articleId] = (plus[l.articleId] || 0) + (Number(l.qty) || 0);
         const sh = S.shortages(state, f.lines, { plus });
         if (sh.length) { flash = { kind: 'error', text: S.shortageText(sh) }; render(); return; }
       }
-      const res = V.correctRemito(state, r.id, detailed ? { lines: f.lines, date: today(), reason: f.reason } : { total: f.total, units: f.units, date: today(), reason: f.reason });
+      const res = V.correctRemito(state, r.id, detailed ? { lines: f.lines, date: today(), reason: f.reason, discount: dscArg(f.dsc) } : { total: f.total, units: f.units, date: today(), reason: f.reason, discount: dscArg(f.dsc) });
       if (!res.ok) { flash = { kind: 'error', text: res.error }; render(); return; }
       const before = r.total;
       flash = null; remitoUI = { mode: 'detalle', id: r.id }; set(res.state);
@@ -7668,15 +7770,19 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     return h('div', { class: 'confirm', id: 'fix-form' }, h('strong', null, 'Corregir el remito ' + r.number),
       h('span', { class: 'small' }, 'Mantiene el número. ' + (detailed ? 'Cambiá cantidades o sacá renglones: lo que sacás vuelve al stock. ' : 'Corregí el total y las unidades. ') + 'La cuenta del cliente se ajusta sola y queda en el historial.' + (r.source !== 'propio' ? ' Si después se vuelve a importar, se respeta esta corrección.' : '')),
       detailed ? [C.has(state, 'stock') ? scanBox({ id: 'fix-scan', placeholder: 'Escaneá o buscá para agregar un artículo', type: 'producto', onArticle: addArt, onUnknown: null }) : null,
-        h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', null, ''))),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list rem-lines' }, h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, '% desc.'), h('th', null, ''))),
           h('tbody', null, f.lines.map((l, i) => h('tr', null, h('td', null, l.desc),
-            h('td', { style: 'width:90px' }, h('input', { id: 'fix-qty-' + i, type: 'text', inputmode: 'numeric', class: 'money', value: l.qty, 'aria-label': 'Cantidad', onchange: e => { l.qty = e.target.value; render(); } })),
-            h('td', { style: 'width:140px' }, h('input', { id: 'fix-price-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.price, 'aria-label': 'Precio', onchange: e => { l.price = e.target.value; render(); } })),
+            h('td', { style: 'width:90px', 'data-l': 'Cant.' }, h('input', { id: 'fix-qty-' + i, type: 'text', inputmode: 'numeric', class: 'money', value: l.qty, 'aria-label': 'Cantidad', onchange: e => { l.qty = e.target.value; render(); } })),
+            h('td', { style: 'width:140px', 'data-l': 'Precio' }, h('input', { id: 'fix-price-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.price, 'aria-label': 'Precio', onchange: e => { l.price = e.target.value; render(); } }),
+              lineDisc(l) ? h('div', { class: 'small muted r' }, 'Queda ' + C.formatMoney(lineFinal(l))) : null),
+            h('td', { style: 'width:80px', 'data-l': '% desc.' }, h('input', { id: 'fix-disc-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.disc || '', placeholder: '%', 'aria-label': 'Descuento %', onchange: e => { l.disc = e.target.value; render(); } })),
             h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', id: 'fix-del-' + i, 'aria-label': 'Sacar', onclick: () => { f.lines.splice(i, 1); render(); } }, '×'))))))),
-        h('p', { class: 'small' }, 'Antes: ' + C.formatMoney(r.total) + ' · Ahora: ', h('strong', { id: 'fix-new-total' }, C.formatMoney(lt.total)), ' (' + lt.units + ' unidades)')]
+        discountBox(f.dsc, fixSub, 'fix'),
+        h('p', { class: 'small' }, 'Antes: ' + C.formatMoney(r.total) + ' · Ahora: ', h('strong', { id: 'fix-new-total' }, C.formatMoney(fixTotal)), ' (' + lt.units + ' unidades)')]
       : h('div', { class: 'grid2' },
           h('label', { class: 'field', for: 'fix-units' }, 'Unidades', h('input', { id: 'fix-units', type: 'text', inputmode: 'numeric', class: 'money', value: f.units, oninput: e => { f.units = e.target.value.replace(/\D/g, ''); } })),
-          h('label', { class: 'field', for: 'fix-total' }, 'Importe total', h('input', { id: 'fix-total', type: 'text', inputmode: 'decimal', class: 'money', value: f.total, oninput: e => { f.total = e.target.value; } }))),
+          h('label', { class: 'field', for: 'fix-total' }, 'Importe total', f.dsc && String(f.dsc.value || '').trim() ? h('span', { class: 'hint' }, 'Antes del descuento') : null, h('input', { id: 'fix-total', type: 'text', inputmode: 'decimal', class: 'money', value: f.total, onchange: e => { f.total = e.target.value; render(); } }))),
+      detailed ? null : discountBox(f.dsc, fixSub, 'fix'),
       h('label', { class: 'field', for: 'fix-reason' }, 'Motivo', h('span', { class: 'hint' }, 'Opcional. Por ejemplo: la cliente sacó una prenda'), h('input', { id: 'fix-reason', type: 'text', value: f.reason, oninput: e => { f.reason = e.target.value; } })),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'fix-save', onclick: go }, 'Guardar corrección'), h('button', { type: 'button', onclick: () => { remitoUI = { mode: 'detalle', id: r.id }; flash = null; render(); } }, 'Cancelar')));
   }
@@ -7719,6 +7825,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
             h('dt', null, 'Fecha'), h('dd', null, fmtDate(r.date)),
             h('dt', null, 'Cliente'), h('dd', null, cli ? h('a', { href: '#clientes', onclick: () => { clientUI = { mode: 'ficha', id: cli.id }; } }, cli.name) : r.clientName),
             h('dt', null, 'Unidades'), h('dd', { class: 'num' }, r.units == null ? '—' : String(r.units)),
+            r.discount ? [h('dt', null, 'Subtotal'), h('dd', null, money(r.subtotal)),
+              h('dt', null, 'Descuento'), h('dd', { id: 'rem-dsc' }, money(-r.discount.amount), h('span', { class: 'small muted' }, (r.discount.kind === 'pct' ? ' (' + String(r.discount.value).replace('.', ',') + ' %)' : '') + ' · ' + r.discount.reason))] : null,
             h('dt', null, 'Total'), h('dd', null, money(r.total)),
             r.prepaid ? [h('dt', null, 'Cobrado antes de Cadelo'), h('dd', null, money(r.prepaid))] : null,
             creditApplied(r) > 0 ? [h('dt', null, 'Saldo a favor aplicado'), h('dd', null, money(-creditApplied(r)))] : null,
@@ -7729,7 +7837,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
             r.annulment ? [h('dt', null, 'Anulación'), h('dd', null, fmtDate(r.annulment.date) + ' · ' + r.annulment.reason)] : null),
           r.items && r.items.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, r.items.some(lineCode) ? h('th', null, 'Código') : null, h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Cant.'), h('th', { class: 'r' }, 'Precio'), h('th', { class: 'r' }, 'Subtotal'))),
-            h('tbody', null, r.items.map(l => h('tr', null, r.items.some(lineCode) ? h('td', { class: 'num small' }, lineCode(l) || '—') : null, h('td', null, l.desc), h('td', { class: 'r num' }, String(l.qty)), h('td', { class: 'r' }, money(l.price)), h('td', { class: 'r' }, money(l.qty * l.price))))))) : null,
+            h('tbody', null, r.items.map(l => h('tr', null, r.items.some(lineCode) ? h('td', { class: 'num small' }, lineCode(l) || '—') : null, h('td', null, l.desc), h('td', { class: 'r num' }, String(l.qty)), h('td', { class: 'r' }, money(l.price), l.disc ? h('div', { class: 'small muted' }, C.formatMoney(l.gross) + ' −' + String(l.disc).replace('.', ',') + ' %') : null), h('td', { class: 'r' }, money(l.qty * l.price))))))) : null,
           r.history && r.history.length ? h('div', { class: 'stack small muted' }, h('strong', null, 'Historial'), r.history.map(x => h('span', null, fmtDate(x.date) + ' · ' + x.what + (x.from ? ' · de ' + C.formatMoney(x.from.total) + (x.from.desc ? ' (' + x.from.desc + ')' : x.from.units != null ? ' (' + x.from.units + ' u.)' : '') + ' a ' + C.formatMoney(x.to.total) + (x.to.desc ? ' (' + x.to.desc + ')' : x.to.units != null ? ' (' + x.to.units + ' u.)' : '') : '')))) : null,
           h('div', { class: 'row' },
             numPending(r) ? null : downloads ? h('button', { type: 'button', class: 'primary', id: 'rem-png', onclick: () => downloadRemito(r) }, 'Descargar imagen') : h('span', { class: 'muted small' }, 'La descarga funciona al abrir Cadelo en claude.ai.'),
@@ -7738,7 +7846,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
             numPending(r) ? null : (() => { const link = cli && cli.phone ? R.whatsappLink(cli.phone, remitoMessage(r)) : null;
               return link ? h('a', { class: 'btn', id: 'rem-wa', href: link, target: '_blank', rel: 'noopener', onclick: () => setTimeout(() => markSentNow(r.id, 'whatsapp'), 0) }, 'Enviar por WhatsApp') : h('span', { class: 'small muted' }, cli ? 'Para enviarlo por WhatsApp, cargá el celular en la ficha del cliente.' : ''); })(),
             r.status === 'vigente' && !remitoUI.annul && !remitoUI.fix ? h('button', { type: 'button', id: 'rem-fix', onclick: () => { const ok = V.canCorrect(state, r); if (!ok.ok) { flash = { kind: 'error', text: ok.error }; render(); return; }
-              remitoUI = { ...remitoUI, fix: { lines: (r.items || []).map(l => ({ ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.price).replace('$ ', '') })), total: C.formatMoney(r.total).replace('$ ', ''), units: r.units == null ? '' : String(r.units), reason: '' } }; flash = null; render(); } }, 'Corregir') : null,
+              remitoUI = { ...remitoUI, fix: { lines: (r.items || []).map(l => ({ ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.gross != null ? l.gross : l.price).replace('$ ', ''), disc: l.disc ? String(l.disc).replace('.', ',') : '' })), total: C.formatMoney(r.subtotal != null ? r.subtotal : r.total).replace('$ ', ''), units: r.units == null ? '' : String(r.units), reason: '', dsc: dscFrom(r) } }; flash = null; render(); } }, 'Corregir') : null,
             r.status === 'vigente' && !remitoUI.annul && !remitoUI.fix ? h('button', { type: 'button', class: 'danger', id: 'rem-annul', onclick: () => { remitoUI = { ...remitoUI, annul: { date: C.isoDate(new Date()), reason: '' } }; render(); } }, 'Anular') : null),
           h('p', { class: 'small muted' }, canShareFiles() ? '«Compartir» abre WhatsApp con la imagen del remito ya adjunta: elegí el contacto y enviá.' : 'WhatsApp abre el chat con el mensaje escrito: adjuntá la imagen descargada y enviá.'),
           r.source === 'propio' && r.status === 'vigente' && !numPending(r) ? (r.sent ? h('p', { class: 'small', id: 'rem-sent' }, h('span', { class: 'pill pill-ok' }, R.SENT_HOW[r.sent.how]), ' el ' + fmtDate(r.sent.date))
@@ -7762,7 +7870,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const b = state.business; const cli = clientById(r.clientId);
     const W = 1080, pad = 64;
     const lines = r.items && r.items.length ? r.items : [{ desc: 'Mercadería', qty: r.units, price: null }];
-    const H = 760 + lines.length * 56 + (creditApplied(r) > 0 ? 112 : 0) + (r.notes ? 60 : 0) + (cli && (cli.address || cli.locality) ? 40 : 0) + (r.payTo ? 170 : 0);
+    const H = 760 + lines.length * 56 + lines.filter(l => l.disc).length * 32 + (r.discount ? 112 : 0) + (creditApplied(r) > 0 ? 112 : 0) + (r.notes ? 60 : 0) + (cli && (cli.address || cli.locality) ? 40 : 0) + (r.payTo ? 170 : 0);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     const F = (w, s) => w + ' ' + s + 'px "Figtree", "Segoe UI", Arial, sans-serif';
@@ -7796,7 +7904,15 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       g.fillText(desc, dx, y);
       g.textAlign = 'right'; g.font = M('500', 26); g.fillText(l.qty == null ? '—' : String(l.qty), W - pad - 300, y);
       g.fillText(l.price == null ? '' : C.formatMoney(l.qty * l.price), W - pad - 18, y); g.textAlign = 'left';
+      // Descuento del renglón: precio de lista, % y precio final.
+      if (l.disc) { y += 32; g.fillStyle = '#566a67'; g.font = F('500', 21); g.fillText(C.formatMoney(l.gross) + ' − ' + String(l.disc).replace('.', ',') + ' % = ' + C.formatMoney(l.price) + ' c/u', dx, y); }
       y += 14; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y, W - pad * 2, 1);
+    }
+    if (r.discount) {
+      y += 56; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('SUBTOTAL', W - pad - 300, y);
+      g.fillStyle = '#142624'; g.font = M('500', 30); g.fillText(C.formatMoney(r.subtotal), W - pad - 18, y);
+      y += 56; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('DESCUENTO' + (r.discount.kind === 'pct' ? ' ' + String(r.discount.value).replace('.', ',') + ' %' : ''), W - pad - 300, y);
+      g.fillStyle = '#142624'; g.font = M('500', 30); g.fillText('−' + C.formatMoney(r.discount.amount), W - pad - 18, y); g.textAlign = 'left';
     }
     y += 70; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 26); g.fillText('TOTAL', W - pad - 300, y);
     g.fillStyle = '#142624'; g.font = M('600', 44); g.fillText(C.formatMoney(r.total), W - pad - 18, y + 4); g.textAlign = 'left';

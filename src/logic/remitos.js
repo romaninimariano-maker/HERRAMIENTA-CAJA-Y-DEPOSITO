@@ -173,7 +173,10 @@
       if (!desc) return { ok: false, error: 'Falta la descripción en una línea del detalle.' };
       if (!Number.isFinite(qty) || qty <= 0 || (!l.decimal && !Number.isInteger(qty))) return { ok: false, error: 'La cantidad de «' + desc + '» tiene que ser un número entero.' };
       if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
-      const it = { desc, qty, price };
+      // Descuento en % del renglón: el precio queda rebajado y se guarda el de antes (para Control y rentabilidad).
+      const dv = l.disc == null || l.disc === '' ? null : Number(String(l.disc).replace('%', '').replace(',', '.').trim());
+      if (dv != null && (!Number.isFinite(dv) || dv < 0 || dv >= 100)) return { ok: false, error: 'El descuento de «' + desc + '» tiene que ser un porcentaje entre 0 y 99.' };
+      const it = dv ? { desc, qty, price: C.round2(price * (1 - dv / 100)), gross: price, disc: dv } : { desc, qty, price };
       const code = C.cleanName(l.code || '');
       if (code) it.code = code;
       // Renglón del stock: queda unido al artículo, con su costo de ese día (para la rentabilidad bruta).
@@ -185,7 +188,32 @@
     return { ok: true, lines: out };
   }
 
-  function createRemito(state, { date, clientId, units, total, lines, notes, aliasAccountId, today = C.isoDate(new Date()) }) {
+  /* ---------- Descuento al total ---------- */
+  const DISCOUNT_REASONS = ['Promoción', 'Cliente frecuente', 'Pago en efectivo', 'Mercadería con falla'];
+  // discount: { kind: 'monto' | 'pct', value, reason }. Sin valor, no hay descuento. El motivo es obligatorio.
+  function discountOf(subtotal, discount) {
+    if (!discount) return { ok: true, info: null };
+    const raw = discount.value;
+    if (raw == null || String(raw).trim() === '') return { ok: true, info: null };
+    const kind = discount.kind === 'pct' ? 'pct' : 'monto';
+    let value, amount;
+    if (kind === 'pct') {
+      value = Number(String(raw).replace('%', '').replace(',', '.').trim());
+      if (!Number.isFinite(value) || value <= 0 || value >= 100) return { ok: false, error: 'El descuento al total tiene que ser un porcentaje entre 1 y 99.' };
+      amount = C.round2(subtotal * value / 100);
+    } else {
+      value = C.parseMoney(raw);
+      if (value == null || value <= 0) return { ok: false, error: 'El descuento al total no se entiende.' };
+      amount = C.round2(value);
+    }
+    if (!amount) return { ok: true, info: null };
+    if (amount >= subtotal) return { ok: false, error: 'El descuento no puede ser igual o mayor que el total del remito.' };
+    const reason = C.cleanName(discount.reason || '');
+    if (!reason) return { ok: false, error: 'Elegí o escribí el motivo del descuento.' };
+    return { ok: true, info: { kind, value, amount, reason } };
+  }
+
+  function createRemito(state, { date, clientId, units, total, lines, notes, aliasAccountId, discount, today = C.isoDate(new Date()) }) {
     const cli = state.clients.find(c => c.id === clientId);
     if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
@@ -199,6 +227,9 @@
       if (t == null || t <= 0) return { ok: false, error: 'Poné el importe total.' };
       if (u != null && (!Number.isInteger(u) || u < 0)) return { ok: false, error: 'Las unidades tienen que ser un número entero.' };
     }
+    const dsc = discountOf(t, discount); if (!dsc.ok) return dsc;
+    const subtotal = t;
+    if (dsc.info) t = C.round2(t - dsc.info.amount);
     const { prefix, next } = state.remitoNumbering;
     let n = next;
     let number = C.formatRemitoNumber(prefix, n);
@@ -208,6 +239,7 @@
     if (aliasAccountId && !acc) return { ok: false, error: 'Esa cuenta no tiene alias cargado.' };
     const rem = { id: C.uid('rem'), number, source: 'propio', date, clientId: cli.id, clientName: cli.name, units: u, total: a.total, neto: a.neto, iva: a.iva,
       items: cl.lines, notes: C.cleanName(notes), payTo: acc ? { alias: acc.alias, account: acc.name } : null, status: 'vigente', annulment: null, history: [], createdAt: today };
+    if (dsc.info) { rem.subtotal = subtotal; rem.discount = dsc.info; }
     return { ok: true, remito: rem, state: { ...state, remitos: [...state.remitos, rem], remitoNumbering: { prefix, next: n + 1 } } };
   }
 
@@ -330,7 +362,7 @@
     ANNUL_REASONS, IMPORT_FIELDS,
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
-    cleanLines, lineTotals, createRemito, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
+    cleanLines, lineTotals, createRemito, DISCOUNT_REASONS, discountOf, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
     clientRemitos, filterRemitos, totals, reassignClient, mergePairs, repairMerged,
   };
 });

@@ -30,10 +30,10 @@
     if (hasLeft(state, remito)) return { ok: false, error: 'La mercadería ya salió: si te devuelven algo, cargalo como devolución en la ficha del cliente.' };
     return { ok: true };
   }
-  const descOf = r => (r.items || []).length ? r.items.map(i => i.desc + (i.qty !== 1 ? ' x' + String(i.qty).replace('.', ',') : '')).join(', ') : null;
+  const descOf = r => (r.items || []).length ? r.items.map(i => i.desc + (i.qty !== 1 ? ' x' + String(i.qty).replace('.', ',') : '') + (i.disc ? ' −' + String(i.disc).replace('.', ',') + ' %' : '')).join(', ') : null;
 
   // Con detalle: lines (como en createRemito). Sin detalle: total y unidades.
-  function correctRemito(state, id, { lines, total, units, date, reason }) {
+  function correctRemito(state, id, { lines, total, units, date, reason, discount }) {
     const r = state.remitos.find(x => x.id === id);
     const ok = canCorrect(state, r); if (!ok.ok) return ok;
     const d = date || C.isoDate(new Date());
@@ -50,10 +50,15 @@
       if (u != null && (!Number.isInteger(u) || u < 0)) return { ok: false, error: 'Las unidades tienen que ser un número entero.' };
       n = { items: [], units: u, total: r2(t) };
     }
-    if (n.total === r.total && n.units === r.units && JSON.stringify(n.items) === JSON.stringify(r.items || [])) return { ok: false, error: 'No cambiaste nada.' };
+    // Descuento al total (si no se manda, queda el que tenía).
+    const dsc = R.discountOf(n.total, discount === undefined ? r.discount && { kind: r.discount.kind, value: r.discount.value, reason: r.discount.reason } : discount); if (!dsc.ok) return dsc;
+    const subtotal = n.total;
+    if (dsc.info) n.total = r2(n.total - dsc.info.amount);
+    if (n.total === r.total && n.units === r.units && JSON.stringify(n.items) === JSON.stringify(r.items || []) && JSON.stringify(dsc.info) === JSON.stringify(r.discount || null)) return { ok: false, error: 'No cambiaste nada.' };
     const a = C.splitIva(n.total, state.business.fiscal);
     const upd = { ...r, items: n.items, units: n.units, total: a.total, neto: a.neto, iva: a.iva, corrected: true, correctedAt: d,
       history: [...(r.history || []), { date: d, what: 'Corregido en Cadelo' + (C.cleanName(reason || '') ? ': ' + C.cleanName(reason) : ''), from: { total: r.total, units: r.units, desc: descOf(r) }, to: { total: a.total, units: n.units, desc: descOf(n) } }] };
+    if (dsc.info) { upd.subtotal = subtotal; upd.discount = dsc.info; } else { delete upd.subtotal; delete upd.discount; }
     let s = { ...state, remitos: state.remitos.map(x => x.id === id ? upd : x) };
     // Stock: solo la diferencia por artículo.
     const diff = new Map();

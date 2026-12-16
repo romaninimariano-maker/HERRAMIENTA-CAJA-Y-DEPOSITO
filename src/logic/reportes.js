@@ -94,8 +94,8 @@
     const rub = new Map((state.rubros || []).map(r => [r.id, r.name]));
     const sup = new Map((state.suppliers || []).map(p => [p.id, p.name]));
     const groups = { article: new Map(), rubro: new Map(), supplier: new Map(), client: new Map() };
-    const add = (g, key, name, rev, cost, qty) => { const x = groups[g].get(key) || { key, name, revenue: 0, cost: 0, qty: 0 }; x.revenue = r2(x.revenue + rev); x.cost = r2(x.cost + cost); x.qty = r2(x.qty + qty); groups[g].set(key, x); };
-    let revenue = 0, cost = 0, unmeasured = 0, total = 0, labor = 0, returned = 0;
+    const add = (g, key, name, rev, cost, qty, disc = 0) => { const x = groups[g].get(key) || { key, name, revenue: 0, cost: 0, qty: 0, disc: 0 }; x.revenue = r2(x.revenue + rev); x.cost = r2(x.cost + cost); x.qty = r2(x.qty + qty); x.disc = r2(x.disc + disc); groups[g].set(key, x); };
+    let revenue = 0, cost = 0, unmeasured = 0, total = 0, labor = 0, returned = 0, discounts = 0;
     for (const r of rems) {
       const f = r.total ? (r.neto != null ? r.neto : r.total) / r.total : 1;
       total += r.neto != null ? r.neto : r.total;
@@ -115,11 +115,13 @@
         if (!it.articleId || it.cost == null) { unmeasured += rev; continue; }
         const cst = r2(it.qty * it.cost);
         const a = arts.get(it.articleId);
-        revenue += rev; cost += cst;
-        add('article', it.articleId, a ? a.name : it.desc, rev, cst, it.qty);
-        add('rubro', a && a.rubroId ? a.rubroId : '-', a && a.rubroId ? rub.get(a.rubroId) || '—' : 'Sin rubro', rev, cst, it.qty);
-        add('supplier', a && a.supplierId ? a.supplierId : '-', a && a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor', rev, cst, it.qty);
-        add('client', r.clientId, c ? c.name : r.clientName || '—', rev, cst, it.qty);
+        // Descuentos dados: el % del renglón y la parte del descuento al total que le toca.
+        const dsc = Math.max(r2((it.qty * (it.gross != null ? it.gross : it.price) - it.qty * it.price * k) * f), 0);
+        revenue += rev; cost += cst; discounts += dsc;
+        add('article', it.articleId, a ? a.name : it.desc, rev, cst, it.qty, dsc);
+        add('rubro', a && a.rubroId ? a.rubroId : '-', a && a.rubroId ? rub.get(a.rubroId) || '—' : 'Sin rubro', rev, cst, it.qty, dsc);
+        add('supplier', a && a.supplierId ? a.supplierId : '-', a && a.supplierId ? sup.get(a.supplierId) || '—' : 'Sin proveedor', rev, cst, it.qty, dsc);
+        add('client', r.clientId, c ? c.name : r.clientName || '—', rev, cst, it.qty, dsc);
       }
     }
     // Devoluciones del período: restan lo vendido y el costo de lo que volvió.
@@ -146,7 +148,7 @@
     revenue = r2(revenue); cost = r2(cost);
     return {
       revenue, cost, gain: r2(revenue - cost), margin: revenue ? Math.round((revenue - cost) / revenue * 1000) / 10 : null,
-      unmeasured: r2(Math.max(unmeasured, 0)), total: r2(total), labor: r2(labor), returned: r2(returned), coverage: total ? Math.round(revenue / total * 100) : null,
+      unmeasured: r2(Math.max(unmeasured, 0)), total: r2(total), discounts: r2(discounts), labor: r2(labor), returned: r2(returned), coverage: total ? Math.round(revenue / total * 100) : null,
       byArticle: fin(groups.article), byRubro: fin(groups.rubro), bySupplier: fin(groups.supplier), byClient: fin(groups.client),
     };
   }
