@@ -6634,6 +6634,7 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     if (m === 'mandar') return viewRemitoMandar();
     if (m === 'devol') return viewDevolCambio();
     const ns = R.notSent(state), zero = R.zeroAmount(state), hoy = R.madeOn(state, today());
+    const cargas = G.listOpen(state, today()), cOver = cargas.filter(x => x.overdue).length;
     const VIEWS = { sindesc: ['Sin descargar', ns], cero: ['En $ 0', zero], hoy: ['Hechos hoy', hoy.list] };
     const view = remFilter.view && VIEWS[remFilter.view] ? remFilter.view : null;
     const base = R.filterRemitos(state, remFilter);
@@ -6650,10 +6651,11 @@ a.msg { display: block; text-decoration: none; color: inherit; }
           h('button', { type: 'button', id: 'rem-devol', onclick: () => openDevol(null, null) }, 'Devolución o cambio'),
           h('button', { type: 'button', id: 'rem-carga', onclick: () => { startCarga(null); } }, 'Cargar'),
           h('button', { type: 'button', class: 'primary', id: 'rem-new', onclick: () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; flash = null; render(); focusLater('rem-client'); } }, 'Generar remito'))),
-      openCargasCard(),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      state.remitos.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
+      state.remitos.length || cargas.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
         h('div', { class: 'alert-list' },
+          alertRow('al-cargas', cOver ? 'warn' : cargas.length ? 'info' : 'ok', cargas.length ? plural(cargas.length, 'carga abierta', 'cargas abiertas') + (cOver ? ' · ' + plural(cOver, 'pasada de días', 'pasadas de días') : '') : 'No hay cargas abiertas', cargas.length ? 'Todavía no son remitos ni deuda.' : '', cargas.length ? () => { remitoUI = { ...remitoUI, cargasOpen: !remitoUI.cargasOpen }; render(); } : null, !!remitoUI.cargasOpen),
+          cargas.length && remitoUI.cargasOpen ? openCargasDetail(cargas) : null,
           alertRow('al-sindesc', ns.length ? 'warn' : 'ok', ns.length ? plural(ns.length, 'remito sin descargar', 'remitos sin descargar') : 'Todos los remitos hechos en Cadelo se descargaron o se mandaron', ns.length ? 'Si no se descargó, se entiende que no se mandó.' : '', ns.length ? () => goView('sindesc') : null, view === 'sindesc'),
           ns.length ? h('div', { class: 'row', style: 'padding:2px 0 6px 22px' }, h('button', { type: 'button', class: 'primary', id: 'rem-mandar', onclick: () => { remitoUI = { mode: 'mandar' }; flash = null; render(); } }, 'Mandarlos uno por uno')) : null,
           alertRow('al-gaps', gaps.length ? 'warn' : 'ok', gaps.length ? 'Faltan ' + plural(gaps.reduce((t2, g) => t2 + g.count, 0), 'número de remito', 'números de remito') + ' en la serie' : 'No faltan números de remito', gaps.length ? 'Puede ser un remito anulado en tu sistema o uno que no se exportó.' : '', gaps.length ? () => { remitoUI = { ...remitoUI, gapsOpen: !remitoUI.gapsOpen }; render(); } : null, !!remitoUI.gapsOpen),
@@ -6760,12 +6762,10 @@ a.msg { display: block; text-decoration: none; color: inherit; }
     d.cargaId = cg ? cg.id : null;
     d.lines = cg ? cg.lines.map(l => { const a = l.articleId ? articleById(l.articleId) : null; return { ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.price).replace('$ ', ''), decimal: !!(a && a.unit && a.unit !== 'unidad') }; }) : [];
   }
-  function openCargasCard() {
-    const l = G.listOpen(state, today());
-    if (!l.length) return null;
-    const over = l.filter(x => x.overdue).length;
-    return h('section', { class: 'card', id: 'cargas-open' }, h('div', { class: 'row between' }, h('h3', null, 'Cargas abiertas (' + l.length + ')'), over ? h('span', { class: 'pill pill-warn' }, plural(over, 'pasada de días', 'pasadas de días')) : null),
-      h('p', { class: 'small muted' }, 'Todavía no son remitos ni deuda. Tocá una para seguir cargando o generar el remito.'),
+  // Detalle de las cargas abiertas: se abre desde la alerta «Cargas abiertas».
+  function openCargasDetail(l) {
+    return h('div', { class: 'stack', id: 'cargas-open', style: 'gap:8px;padding:4px 0 8px 22px' },
+      h('p', { class: 'small muted' }, 'Tocá una para seguir cargando o generar el remito.'),
       exportBar('cargas', () => ({ file: 'cargas-abiertas', title: 'Cargas abiertas', subtitle: 'al ' + fmtDate(today()),
         cols: [['Cliente', 'text'], ['Desde', 'text'], ['Días', 'num'], ['Unidades', 'num'], ['Total', 'money'], ['Estado', 'text']],
         rows: l.map(x => [x.name, fmtDate(x.carga.startDate), x.days, x.units, x.total, x.overdue ? 'Pasó los ' + x.limit + ' días' : 'En término']),
