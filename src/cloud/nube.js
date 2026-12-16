@@ -100,7 +100,7 @@
   /* ---------- Pantallas ---------- */
   function css() {
     if (document.getElementById('nube-css')) return;
-    if (cfg.look === 'cadelo') document.head.append(el('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Sora:wght@800&display=swap' }));
+    if (INST()) document.head.append(el('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Sora:wght@800&display=swap' }));
     document.head.append(el('style', { id: 'nube-css' }, `
 :root{--nb-bg:#f3f6f5;--nb-card:#fff;--nb-ink:#142624;--nb-mut:#566a67;--nb-line:#d5dfdc;--nb-acc:#0d7468;--nb-ok:#1d7448;--nb-warn:#9a5b00;--nb-bad:#b42318}
 @media (prefers-color-scheme: dark){:root{--nb-bg:#0f1716;--nb-card:#16211f;--nb-ink:#e6efed;--nb-mut:#9db1ad;--nb-line:#2b3a37;--nb-acc:#3fb3a3;--nb-ok:#5cc28a;--nb-warn:#e3a33c;--nb-bad:#f07a6e}}
@@ -117,12 +117,15 @@ body.nube-con-pill{padding-bottom:58px}
 #nube-pill.ok{color:var(--nb-ok)}#nube-pill.offline,#nube-pill.saving{color:var(--nb-warn)}#nube-pill.conflict,#nube-pill.error{color:#fff;background:var(--nb-bad);border-color:var(--nb-bad)}
 #nube-panel{position:fixed;left:10px;bottom:52px;z-index:9997;width:min(340px,calc(100vw - 20px));background:var(--nb-card);color:var(--nb-ink);border:1px solid var(--nb-line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;font:15px Figtree,"Segoe UI",system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.18)}
 #nube-panel .m{color:var(--nb-mut);font-size:13px}#nube-panel .row{display:flex;gap:8px;flex-wrap:wrap}
+:root[data-theme="dark"]{--nb-bg:#0f1716;--nb-card:#16211f;--nb-ink:#e6efed;--nb-mut:#9db1ad;--nb-line:#2b3a37;--nb-acc:#3fb3a3;--nb-ok:#5cc28a;--nb-warn:#e3a33c;--nb-bad:#f07a6e}
+html.nb-inst{--nb-acc:#c2410c}
 #nube-login.look-cadelo,#nube-splash{background:#000;color:#fff}
 .nb-band-l{position:absolute;top:0;left:0;bottom:0;width:min(13vw,72px);background:#ff6b1a}
 .nb-band-b{position:absolute;left:0;right:0;bottom:0;height:min(7vh,56px);background:#ff6b1a}
 #nube-login.look-cadelo form{position:relative;z-index:1;background:transparent;border:0;box-shadow:none;margin-left:min(13vw,72px);margin-bottom:min(7vh,56px)}
 #nube-login.look-cadelo h1,.nb-mark{font:800 clamp(40px,11vw,56px)/1 Sora,Figtree,system-ui,sans-serif;letter-spacing:-.02em;text-align:center;color:#fff}
 .nb-mark i{font-style:normal;color:#ff6b1a}
+.nb-mark.rr{font-size:clamp(30px,8.5vw,46px);line-height:1.05}
 #nube-login.look-cadelo label{color:#d0d0d0}
 #nube-login.look-cadelo input{background:#121212;border-color:#3a3a3a;color:#fff}
 #nube-login.look-cadelo p{color:#a0a0a0;text-align:center}
@@ -167,7 +170,9 @@ body.nube-con-pill{padding-bottom:58px}
         el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
         el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
   }
-  const mark = () => { const m = el('div', { class: 'nb-mark' }, 'Ca', el('i', null, 'de'), 'lo'); return m; };
+  // Colores institucionales (negro y naranja): iguales en Cadelo y Rentabilidad Real, no cambian con la paleta de adentro.
+  const INST = () => cfg.look === 'cadelo' || cfg.look === 'rr';
+  const mark = () => cfg.look === 'rr' ? el('div', { class: 'nb-mark rr' }, 'Rentabilidad ', el('i', null, 'Real')) : el('div', { class: 'nb-mark' }, 'Ca', el('i', null, 'de'), 'lo');
   // Presentación al abrir: negro, franja naranja que baja por la izquierda y corre por abajo, el nombre y la frase.
   function splash() {
     return new Promise(res => {
@@ -198,15 +203,15 @@ body.nube-con-pill{padding-bottom:58px}
       if (m) { err.textContent = m; err.style.display = ''; btn.disabled = false; btn.textContent = 'Entrar'; return; }
       location.reload();
     } },
-      cfg.look === 'cadelo' ? mark() : el('h1', null, cfg.title), cfg.look === 'cadelo' ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
-      el('label', { for: 'nube-email' }, cfg.look === 'cadelo' ? 'Usuario' : 'Mail', email), el('label', { for: 'nube-pass' }, cfg.look === 'cadelo' ? 'Contraseña' : 'Clave', pass), err, btn,
-      el('p', null, cfg.look === 'cadelo' ? '¿Olvidaste la contraseña? Pedísela a quien te dio la cuenta.' : '¿Olvidaste la clave? Pedísela a quien te dio la cuenta.'));
-    document.body.append(cfg.look === 'cadelo' ? el('div', { id: 'nube-login', class: 'look-cadelo' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' }), form) : el('div', { id: 'nube-login' }, form));
+      INST() ? mark() : el('h1', null, cfg.title), INST() ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
+      el('label', { for: 'nube-email' }, INST() ? 'Usuario' : 'Mail', email), el('label', { for: 'nube-pass' }, INST() ? 'Contraseña' : 'Clave', pass), err, btn,
+      el('p', null, INST() ? '¿Olvidaste la contraseña? Pedísela a quien te dio la cuenta.' : '¿Olvidaste la clave? Pedísela a quien te dio la cuenta.'));
+    document.body.append(INST() ? el('div', { id: 'nube-login', class: 'look-cadelo' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' }), form) : el('div', { id: 'nube-login' }, form));
     const app = document.getElementById('app'); if (app) app.style.display = 'none';
   }
   function ask(title, text, yes, no) {
     return new Promise(res => {
-      const box = el('div', { id: 'nube-login', class: cfg.look === 'cadelo' ? 'look-cadelo' : null }, cfg.look === 'cadelo' ? [el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' })] : null, el('form', { onsubmit: e => e.preventDefault() }, el('h1', { style: 'font-size:22px' }, title), el('p', null, text),
+      const box = el('div', { id: 'nube-login', class: INST() ? 'look-cadelo' : null }, INST() ? [el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' })] : null, el('form', { onsubmit: e => e.preventDefault() }, el('h1', { style: 'font-size:22px' }, title), el('p', null, text),
         el('button', { type: 'button', class: 'p', id: 'nube-si', onclick: () => { box.remove(); res(true); } }, yes),
         el('button', { type: 'button', id: 'nube-no', onclick: () => { box.remove(); res(false); } }, no)));
       document.body.append(box);
@@ -225,8 +230,8 @@ body.nube-con-pill{padding-bottom:58px}
 
   /* ---------- Arranque ---------- */
   async function start(options) {
-    cfg = options; css();
-    const intro = cfg.look === 'cadelo' && !sessionStorage.getItem('nube.intro') ? splash() : Promise.resolve();
+    cfg = options; css(); if (INST()) document.documentElement.classList.add('nb-inst');
+    const intro = INST() && !sessionStorage.getItem('nube.intro') ? splash() : Promise.resolve();
     try { sessionStorage.setItem('nube.intro', '1'); } catch (e) { /* nada */ }
     sess = read(K('session'), null);
     if (!sess) { await intro; showLogin(); return; }
