@@ -560,7 +560,7 @@
     if (id === 'clientes') clientUI = { mode: 'list' };
     if (id === 'remitos') remitoUI = { mode: 'list' };
     if (id === 'caja') cajaUI = { tab: 'resumen' };
-    if (id === 'deposito') depUI = { tab: 'pendientes' };
+    if (id === 'deposito') depUI = {};
     if (id === 'logistica') logUI = { tab: 'hoja' };
     if (id === 'reportes') repUI = { view: null };
     fromReports = false;
@@ -580,7 +580,7 @@
     if (currentRoute() === 'deposito' && depUI.shipId === sh.id) return null;
     const c = clientById(sh.clientId);
     return h('div', { class: 'savebar', style: 'margin-bottom:16px;max-width:980px;margin-inline:auto' }, h('span', null, h('strong', null, 'Gestión sin terminar: '), 'envío ' + sh.number + (c ? ' de ' + c.name : '') + '. Falta la preparación y el control.'),
-      h('button', { type: 'button', class: 'primary', id: 'pf-go', onclick: () => { depUI = { tab: 'envios', shipId: sh.id }; location.hash = '#deposito'; render(); } }, 'Terminar la gestión'));
+      h('button', { type: 'button', class: 'primary', id: 'pf-go', onclick: () => { depUI = { shipId: sh.id }; location.hash = '#deposito'; render(); } }, 'Terminar la gestión'));
   }
 
   /* ---------- Escalones: sumar módulos y habilitación ---------- */
@@ -1633,7 +1633,7 @@
       dep ? null : ['Registrar una venta', 'Lo que cobraste, con cliente o sin', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
       !dep ? null : ['Cargar un cobro', 'Reparte solo entre sus remitos', () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-client'); }],
       ['Cargar un gasto', 'Compras, pagos, retiros', () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; location.hash = '#caja'; render(); }],
-      !dep ? null : ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { tab: 'pendientes' }; location.hash = '#deposito'; render(); }],
+      !dep ? null : ['Armar envíos del día', 'Pedidos pendientes y hoja de ruta', () => { depUI = { open: 'pend' }; location.hash = '#deposito'; render(); }],
     ];
     return h('div', { class: 'page' },
       h('div', { class: 'hello' }, logoBox('logo'),
@@ -1675,7 +1675,7 @@
       R.notSent(state).length ? ['warn', plural(R.notSent(state).length, 'remito hecho en Cadelo no se descargó', 'remitos hechos en Cadelo no se descargaron') + ' (se entiende que no se mandaron).', '#remitos', () => { remitoUI = { mode: 'mandar' }; }] : null,
       ...(() => { const ov = G.listOpen(state, td).filter(x => x.overdue); return ov.length ? [['warn', (ov.length === 1 ? 'La carga de ' + ov[0].name + ' lleva ' + ov[0].days + ' días abierta' : ov.length + ' cargas pasaron los días: ' + ov.map(x => x.name).join(', ')) + '. Generá el remito.', '#remitos', () => { remitoUI = { mode: 'list' }; }]] : []; })(),
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
-      D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { tab: 'pendientes' }; }] : null,
+      D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { open: 'pend' }; }] : null,
       (state.routes || []).some(r => r.status !== 'rendida') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { tab: 'rendir' }; }] : null,
       state.accounts.some(a => a.opening == null) ? ['warn', 'Hay cuentas sin saldo inicial.', '#configuracion', null] : null,
       ...(() => { const ym = td.slice(0, 7), prev = W.monthStatus(state, W.addMonths(ym, -1)).filter(x => x.pending), cur = W.monthStatus(state, ym).filter(x => x.pending);
@@ -3033,7 +3033,7 @@
     const pend = D.unshippedRemitos(state, a.clientId);
     const methods = [...(state.shipping || []).map(x => x.name).filter(n => !/retiro/i.test(n))];
     if (!methods.length) methods.push('Moto', 'Correo Argentino');
-    const goDeposit = sh => { state = { ...state, pendingFlow: { shipmentId: sh.id } }; save(); cajaUI = { tab: 'cobrar' }; depUI = { tab: 'envios', shipId: sh.id }; location.hash = '#deposito'; render(); scrollTop(); };
+    const goDeposit = sh => { state = { ...state, pendingFlow: { shipmentId: sh.id } }; save(); cajaUI = { tab: 'cobrar' }; depUI = { shipId: sh.id }; location.hash = '#deposito'; render(); scrollTop(); };
     if (a.withShipping) {
       return h('section', { class: 'card' }, h('span', { class: 'eyebrow' }, 'Cobro registrado · seguimos con el envío'), h('h3', null, 'Envío de ' + (cli ? cli.name : '')),
         h('p', { class: 'small muted' }, plural(pend.length, 'pedido', 'pedidos') + ' para enviar: ' + pend.map(r => r.number).join(', ') + '.'),
@@ -3491,68 +3491,88 @@
   }
 
   /* ---------- Depósito ---------- */
-  let depUI = { tab: 'pendientes' };
+  let depUI = {};
   const shipById = id => (state.shipments || []).find(s => s.id === id);
   const shipPill = sh => h('span', { class: 'pill ' + ({ armando: 'pill-warn', listo: 'pill-ok', en_camino: 'pill-info', entregado: 'pill-ok', cancelado: 'pill-bad' }[sh.status]) }, D.STATUS[sh.status]);
   const personName = id => { const p = (state.people || []).find(x => x.id === id); return p ? p.name : '—'; };
 
-  function depTabs() {
-    return h('div', { class: 'tabs', role: 'tablist' }, [['pendientes', 'Pendientes de entrega'], ['envios', 'Envíos'], C.has(state, 'stock') ? ['recibir', 'Recibir compras' + (CP.pending(state).length ? ' (' + CP.pending(state).length + ')' : '')] : null].filter(Boolean).map(([k, l]) =>
-      h('button', { type: 'button', role: 'tab', id: 'dtab-' + k, 'aria-selected': String(depUI.tab === k && !depUI.shipId), onclick: () => { depUI = { tab: k }; flash = null; render(); } }, l)));
+  // Depósito: arriba «Para atender»; cada renglón abre su lista (con «Ocultar»). El buscador siempre a mano.
+  const DEP_ST = [['armando', 'envío armándose', 'envíos armándose', 'warn'], ['listo', 'envío listo para salir', 'envíos listos para salir', 'info'], ['en_camino', 'envío en camino', 'envíos en camino', 'info'], ['entregado', 'envío entregado', 'envíos entregados', 'ok']];
+  function viewDeposito() {
+    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Depósito'), h('h1', null, depUI.shipId ? 'Envío ' + (shipById(depUI.shipId) || {}).number : 'Pedidos y envíos')));
+    if (depUI.shipId) return h('div', { class: 'page' }, head, flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null, depShipment());
+    const pend = D.pendingDeliveries(state);
+    const lim = (state.alerts && state.alerts.storedOrderDays) || 30;
+    const old = pend.filter(p => p.days > lim).length;
+    const ships = (state.shipments || []).filter(x => x.status !== 'cancelado');
+    const byStatus = k => ships.filter(x => x.status === k);
+    const recib = C.has(state, 'stock') ? CP.pending(state) : [];
+    const open = depUI.open || null;
+    const toggle = k => { depUI = { open: depUI.open === k ? null : k, q: depUI.q }; flash = null; render(); };
+    const q = depUI.q || '';
+    const listCard = (title, body) => h('section', { class: 'card', id: 'dep-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'dep-hide', onclick: () => { depUI = { q: depUI.q }; render(); } }, 'Ocultar')), body);
+    const openTitle = open === 'pend' ? 'Pedidos sin entregar' : open === 'recibir' ? 'Compras por recibir' : open ? (DEP_ST.find(x => x[0] === open) || [, '', ''])[2].replace(/^./, c => c.toUpperCase()) : '';
+    return h('div', { class: 'page' }, head,
+      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('section', { class: 'card', id: 'dep-alerts' }, h('h3', null, 'Para atender'),
+        h('div', { class: 'alert-list' },
+          alertRow('al-dep-pend', old ? 'warn' : pend.length ? 'info' : 'ok', pend.length ? plural(pend.length, 'pedido sin entregar', 'pedidos sin entregar') + (old ? ' · ' + old + ' hace más de ' + lim + ' días' : '') : 'No hay pedidos sin entregar', old ? 'Conviene contactar a esos clientes.' : '', pend.length ? () => toggle('pend') : null, open === 'pend'),
+          DEP_ST.map(([k, one, many, kind]) => { const n = byStatus(k).length; return k === 'entregado' ? (n ? alertRow('al-dep-' + k, 'ok', plural(n, one, many), 'Historial', () => toggle(k), open === k) : null)
+            : alertRow('al-dep-' + k, n ? kind : 'ok', n ? plural(n, one, many) : 'Ningún ' + one, '', n ? () => toggle(k) : null, open === k); }),
+          C.has(state, 'stock') ? alertRow('al-dep-recibir', recib.length ? 'info' : 'ok', recib.length ? plural(recib.length, 'compra por recibir', 'compras por recibir') : 'No hay compras esperando', '', recib.length ? () => toggle('recibir') : null, open === 'recibir') : null)),
+      h('section', { class: 'card', style: 'padding:14px' },
+        h('input', { id: 'dep-q', type: 'search', placeholder: 'Buscar cliente, remito o envío', value: q, 'aria-label': 'Buscar en el depósito', oninput: e => { depUI = { ...depUI, q: e.target.value }; render(); } }),
+        C.cleanName(q) ? depSearch(q) : null),
+      open === 'pend' ? listCard(openTitle, depPending(pend, lim)) : null,
+      open && open !== 'pend' && open !== 'recibir' ? listCard(openTitle, depShipments(byStatus(open))) : null,
+      open === 'recibir' ? listCard(openTitle, depRecibir()) : null);
   }
 
-  function viewDeposito() {
-    return h('div', { class: 'page' },
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Depósito'), h('h1', null, depUI.shipId ? 'Envío ' + (shipById(depUI.shipId) || {}).number : 'Pedidos y envíos'))),
-      depTabs(),
-      flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      depUI.shipId ? depShipment() : depUI.tab === 'envios' ? depShipments() : depUI.tab === 'recibir' ? depRecibir() : depPending());
+  // Resultados del buscador: pedidos y envíos que coinciden.
+  function depSearch(q) {
+    const n = C.normalizeText(q);
+    const pend = D.pendingDeliveries(state).filter(p => C.normalizeText(clientNameOf(p.remito) + ' ' + p.remito.number).includes(n));
+    const ships = (state.shipments || []).filter(x => x.status !== 'cancelado').filter(sh => { const c = clientById(sh.clientId); return C.normalizeText((c ? c.name + ' ' + (c.code || '') : '') + ' ' + sh.number + ' ' + sh.remitoIds.map(id => (state.remitos.find(r => r.id === id) || {}).number || '').join(' ')).includes(n); });
+    if (!pend.length && !ships.length) return h('p', { class: 'muted small', id: 'dep-q-none' }, 'No encontré pedidos ni envíos con «' + q + '».');
+    return h('div', { class: 'stack', id: 'dep-q-res', style: 'gap:10px' },
+      pend.length ? [h('strong', { class: 'small' }, 'Pedidos sin entregar'), depPending(pend, (state.alerts && state.alerts.storedOrderDays) || 30)] : null,
+      ships.length ? [h('strong', { class: 'small' }, 'Envíos'), depShipments(ships)] : null);
   }
 
   function startShipment(clientId) {
     const pend = D.pendingDeliveries(state).filter(p => p.remito.clientId === clientId && !p.shipment).map(p => p.remito.id);
     const r = D.createShipment(state, { clientId, remitoIds: pend });
     if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-    flash = null; depUI = { tab: 'envios', shipId: r.shipment.id }; set(r.state); scrollTop(); toast('Envío ' + r.shipment.number + ' creado');
+    flash = null; depUI = { shipId: r.shipment.id, back: { open: depUI.open || null, q: depUI.q || '' } }; set(r.state); scrollTop(); toast('Envío ' + r.shipment.number + ' creado');
   }
 
-  function depPending() {
-    const list = D.pendingDeliveries(state);
-    const lim = (state.alerts && state.alerts.storedOrderDays) || 30;
-    const old = list.filter(p => p.days > lim);
-    const q = depUI.q || '';
-    const shown = q ? list.filter(p => C.normalizeText(clientNameOf(p.remito) + ' ' + p.remito.number).includes(C.normalizeText(q))) : list;
-    return h('div', { class: 'stack', style: 'gap:16px' },
-      old.length ? h('div', { class: 'msg warn' }, h('strong', null, plural(old.length, 'pedido lleva', 'pedidos llevan') + ' más de ' + lim + ' días guardados. '), 'Conviene contactar al cliente.') : null,
-      h('section', { class: 'card', style: 'padding:14px' },
-        h('div', { class: 'row between' }, h('span', { class: 'muted small' }, plural(list.length, 'remito sin entregar', 'remitos sin entregar') + ' · ' + plural(list.reduce((s2, p) => s2 + (p.remito.units || 0), 0), 'unidad', 'unidades')),
-          h('input', { id: 'dep-q', type: 'search', placeholder: 'Buscar cliente o remito', value: q, style: 'width:auto;flex:0 1 260px', 'aria-label': 'Buscar pendientes', oninput: e => { depUI = { ...depUI, q: e.target.value }; render(); } })),
-        list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', null, 'Remito'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Pago'), h('th', null, 'Envío'))),
-          h('tbody', null, shown.slice(0, 200).map(p => h('tr', null,
-            h('td', null, clientNameOf(p.remito)), h('td', { class: 'num small' }, p.remito.number), h('td', { class: 'r num' }, p.remito.units == null ? '—' : String(p.remito.units)),
-            h('td', { class: 'r' }, h('span', { class: p.days > lim ? 'pill pill-bad' : 'num' }, String(p.days))),
-            h('td', null, p.due > 0 ? h('span', { class: 'pill pill-warn' }, 'Debe ' + C.formatMoney(p.due)) : h('span', { class: 'pill pill-ok' }, 'Pago')),
-            h('td', null, p.shipment ? h('button', { type: 'button', class: 'icon', onclick: () => { depUI = { tab: 'envios', shipId: p.shipment.id }; render(); } }, p.shipment.number + ' · ' + D.STATUS[p.shipment.status])
-              : h('button', { type: 'button', class: 'icon primary', onclick: () => startShipment(p.remito.clientId) }, 'Armar envío'))))))) : h('div', { class: 'empty' }, h('p', null, 'No hay pedidos pendientes de entrega.'))));
+  function depPending(list, lim) {
+    return list.length ? h('div', { class: 'stack', style: 'gap:6px' }, h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+      h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', null, 'Remito'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Pago'), h('th', null, 'Envío'))),
+      h('tbody', null, list.slice(0, 200).map(p => h('tr', null,
+        h('td', null, clientNameOf(p.remito)), h('td', { class: 'num small' }, p.remito.number), h('td', { class: 'r num' }, p.remito.units == null ? '—' : String(p.remito.units)),
+        h('td', { class: 'r' }, h('span', { class: p.days > lim ? 'pill pill-bad' : 'num' }, String(p.days))),
+        h('td', null, p.due > 0 ? h('span', { class: 'pill pill-warn' }, 'Debe ' + C.formatMoney(p.due)) : h('span', { class: 'pill pill-ok' }, 'Pago')),
+        h('td', null, p.shipment ? h('button', { type: 'button', class: 'icon', onclick: () => openShipment(p.shipment.id) }, p.shipment.number + ' · ' + D.STATUS[p.shipment.status])
+          : h('button', { type: 'button', class: 'icon primary', onclick: () => startShipment(p.remito.clientId) }, 'Armar envío'))))))),
+      list.length > 200 ? h('p', { class: 'small muted' }, 'Se muestran 200 de ' + list.length + '. Usá el buscador para encontrar los demás.') : null) : h('p', { class: 'muted small' }, 'No hay pedidos pendientes de entrega.');
   }
 
-  function depShipments() {
-    const list = (state.shipments || []).filter(s => s.status !== 'cancelado').sort((a, b) => ['armando', 'listo', 'en_camino', 'entregado'].indexOf(a.status) - ['armando', 'listo', 'en_camino', 'entregado'].indexOf(b.status) || b.number.localeCompare(a.number));
-    const q = depUI.q2 || '';
-    const shown = q ? list.filter(sh => { const c = clientById(sh.clientId); return C.normalizeText((c ? c.name + ' ' + (c.code || '') : '') + ' ' + sh.number).includes(C.normalizeText(q)); }) : list;
-    return h('section', { class: 'card', style: 'padding:14px' },
-      list.length ? h('input', { id: 'env-q', type: 'search', placeholder: 'Buscar cliente o número de envío', value: q, 'aria-label': 'Buscar envíos', oninput: e => { depUI = { ...depUI, q2: e.target.value }; render(); } }) : null,
-      q && !shown.length ? h('p', { class: 'muted small' }, 'No hay envíos de ese cliente.') : null,
-      list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-        h('thead', null, h('tr', null, h('th', null, 'Envío'), h('th', null, 'Cliente'), h('th', null, 'Cómo sale'), h('th', { class: 'r' }, 'Remitos'), h('th', null, 'Estado'))),
-        h('tbody', null, shown.slice(0, 200).map(sh => { const c = clientById(sh.clientId); return h('tr', { tabindex: '0', onclick: () => { depUI = { tab: 'envios', shipId: sh.id }; render(); scrollTop(); } },
-          h('td', { class: 'num small' }, sh.number), h('td', null, c ? c.name : '—'), h('td', { class: 'small' }, sh.method || h('span', { class: 'muted' }, 'Sin definir')), h('td', { class: 'r num' }, String(sh.remitoIds.length)), h('td', null, shipPill(sh))); })))) : h('div', { class: 'empty' }, h('p', null, 'Todavía no armaste envíos. Empezá desde «Pendientes de entrega».')));
+  // Abre un envío y recuerda qué lista estaba abierta para volver.
+  function openShipment(id) { depUI = { shipId: id, back: { open: depUI.open || null, q: depUI.q || '' } }; flash = null; render(); scrollTop(); }
+
+  function depShipments(list) {
+    const ord = ['armando', 'listo', 'en_camino', 'entregado'];
+    const shown = list.slice().sort((a, b) => ord.indexOf(a.status) - ord.indexOf(b.status) || b.number.localeCompare(a.number));
+    return shown.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+      h('thead', null, h('tr', null, h('th', null, 'Envío'), h('th', null, 'Cliente'), h('th', null, 'Cómo sale'), h('th', { class: 'r' }, 'Remitos'), h('th', null, 'Estado'))),
+      h('tbody', null, shown.slice(0, 200).map(sh => { const c = clientById(sh.clientId); return h('tr', { tabindex: '0', onclick: () => openShipment(sh.id), onkeydown: e => { if (e.key === 'Enter') openShipment(sh.id); } },
+        h('td', { class: 'num small' }, sh.number), h('td', null, c ? c.name : '—'), h('td', { class: 'small' }, sh.method || h('span', { class: 'muted' }, 'Sin definir')), h('td', { class: 'r num' }, String(sh.remitoIds.length)), h('td', null, shipPill(sh))); })))) : h('p', { class: 'muted small' }, 'No hay envíos.');
   }
 
   function depShipment() {
     const sh = shipById(depUI.shipId);
-    if (!sh) { depUI = { tab: 'envios' }; return depShipments(); }
+    if (!sh) { depUI = {}; return h('p', { class: 'muted' }, 'Ese envío ya no está.'); }
     const c = clientById(sh.clientId);
     const inf = D.shipmentInfo(state, sh);
     const bl = D.blockers(state, sh);
@@ -3566,7 +3586,7 @@
     const onRoute = sh.method && /moto|cadete|mensaj/i.test(sh.method);
     const disp = depUI.disp || { cost: '', accountId: 'acc_efectivo' };
     return h('div', { class: 'stack', style: 'gap:16px' },
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { depUI = { tab: 'envios' }; flash = null; render(); } }, '← Volver a envíos'), shipPill(sh)),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'sh-back', onclick: () => { depUI = { ...(depUI.back || {}) }; flash = null; render(); scrollTop(); } }, '← Volver al depósito'), shipPill(sh)),
       h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, c ? c.name : '—'), h('span', { class: 'small muted' }, [c && c.locality, c && c.address].filter(Boolean).join(' · ') || 'Sin dirección cargada')),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
           h('thead', null, h('tr', null, h('th', null, 'Remito'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Pago'), h('th', null, ''))),
@@ -3601,7 +3621,7 @@
       sh.status === 'armando' ? h('section', { class: 'card' },
         bl.length ? h('div', { class: 'msg warn' }, h('strong', null, 'Todavía no puede salir:'), h('ul', { style: 'margin:6px 0 0;padding-left:18px' }, bl.map(x => h('li', null, x)))) : h('div', { class: 'msg info' }, 'Todo controlado.'),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-ready', disabled: bl.length > 0, onclick: () => { const r = D.markReady(state, sh.id); if (r.ok && state.pendingFlow && state.pendingFlow.shipmentId === sh.id) r.state = { ...r.state, pendingFlow: null }; if (apply(r)) toast(onRoute ? 'Listo para salir. Gestión terminada: queda para la hoja de ruta.' : 'Listo para salir. Gestión terminada.'); } }, 'Marcar listo para salir'),
-          h('button', { type: 'button', class: 'danger', onclick: () => { const r = D.cancelShipment(state, sh.id); if (r.ok && state.pendingFlow && state.pendingFlow.shipmentId === sh.id) r.state = { ...r.state, pendingFlow: null }; if (apply(r)) { depUI = { tab: 'envios' }; render(); toast('Envío cancelado'); } } }, 'Cancelar envío'))) : null,
+          h('button', { type: 'button', class: 'danger', onclick: () => { const r = D.cancelShipment(state, sh.id); if (r.ok && state.pendingFlow && state.pendingFlow.shipmentId === sh.id) r.state = { ...r.state, pendingFlow: null }; if (apply(r)) { depUI = { ...(depUI.back || {}) }; render(); toast('Envío cancelado'); } } }, 'Cancelar envío'))) : null,
       sh.status === 'listo' ? h('section', { class: 'card' },
         pickup ? [h('p', null, 'Cuando el cliente lo retire, marcalo como entregado.'), inf.toCollect ? h('p', { class: 'small muted' }, 'Si paga al retirar, registrá el cobro en Caja.') : null,
             h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'sh-pickup', onclick: () => { if (apply(D.dispatch(state, sh.id, { date: today(), delivered: true }))) toast('Entregado'); } }, 'Entregado en el local'))]
