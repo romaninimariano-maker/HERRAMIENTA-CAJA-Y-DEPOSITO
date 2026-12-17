@@ -2442,6 +2442,7 @@
   /* ---------- Remitos ---------- */
   let remitoUI = { mode: 'list' }; // list | nuevo | importar | detalle
   let remFilter = { q: '', status: 'todos' };
+  const SENT_SHORT = { descarga: 'Descargado', whatsapp: 'WhatsApp', compartido: 'Compartido', manual: 'De otra forma' };
   let remLimit = 80;
   let draft = null;
 
@@ -2469,9 +2470,13 @@
     const cargas = G.listOpen(state, today()), cOver = cargas.filter(x => x.overdue).length;
     const VIEWS = { sindesc: ['Sin enviar', ns], cero: ['En $ 0', zero], hoy: ['Hechos hoy', hoy.list] };
     const view = remFilter.view && VIEWS[remFilter.view] ? remFilter.view : null;
-    const base = R.filterRemitos(state, remFilter);
+    // Enviados: por el día en que se mandaron (hoy, esta semana, este mes o todos).
+    const sentOn = remFilter.status === 'enviado';
+    const sentRange = w => w === 'hoy' ? [today(), today()] : w === 'semana' || w === 'mes' ? periodRange({ preset: w }) : [null, null];
+    const [sF, sT] = sentOn ? sentRange(remFilter.sentWhen || 'hoy') : [null, null];
+    const base = R.filterRemitos(state, { ...remFilter, sentFrom: sF, sentTo: sT });
     const list = view ? (() => { const ids = new Set(VIEWS[view][1].map(r => r.id)); return base.filter(r => ids.has(r.id)); })() : base;
-    const showList = !!(view || C.cleanName(remFilter.q || '') || remitoUI.showAll);
+    const showList = !!(view || sentOn || C.cleanName(remFilter.q || '') || remitoUI.showAll);
     const tot = R.totals(list);
     const gaps = R.missingNumbers(state);
     const goView = v => { remFilter = { ...remFilter, view: remFilter.view === v ? null : v }; render(); };
@@ -2501,7 +2506,11 @@
             h('div', { class: 'row', style: 'gap:8px' },
               h('input', { id: 'rem-q', type: 'search', placeholder: 'Buscar por número, cliente o código', value: remFilter.q, style: 'flex:1 1 220px;width:auto', 'aria-label': 'Buscar remitos',
                 oninput: e => { remFilter = { ...remFilter, q: e.target.value }; render(); } }),
-              ['todos', 'vigente', 'anulado'].map(st => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(remFilter.status === st), onclick: () => { remFilter = { ...remFilter, status: st }; render(); } }, st === 'todos' ? 'Todos' : st === 'vigente' ? 'Vigentes' : 'Anulados'))),
+              ['todos', 'vigente', 'anulado', 'enviado'].map(st => h('button', { type: 'button', id: 'rem-st-' + st, class: 'chip toggle', 'aria-pressed': String(remFilter.status === st), onclick: () => { remFilter = { ...remFilter, status: st }; render(); } }, st === 'todos' ? 'Todos' : st === 'vigente' ? 'Vigentes' : st === 'anulado' ? 'Anulados' : 'Enviados'))),
+            sentOn ? h('div', { class: 'row', style: 'gap:8px', id: 'rem-sent-when' }, h('span', { class: 'small muted' }, 'Mandados:'),
+              [['hoy', 'Hoy'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['todos', 'Todos']].map(([k, l]) => { const [a, b] = sentRange(k); const n = R.filterRemitos(state, { status: 'enviado', sentFrom: a, sentTo: b }).length;
+                return h('button', { type: 'button', id: 'rem-sent-' + k, class: 'chip toggle', 'aria-pressed': String((remFilter.sentWhen || 'hoy') === k), onclick: () => { remFilter = { ...remFilter, sentWhen: k }; render(); } }, l + ' (' + n + ')'); }),
+              h('button', { type: 'button', class: 'ghost', id: 'rem-sent-off', style: 'margin-left:auto', onclick: () => { remFilter = { ...remFilter, status: 'todos' }; render(); } }, 'Ocultar')) : null,
             h('div', { class: 'row', style: 'gap:8px' }, h('span', { class: 'small muted' }, 'Origen:'),
               [['todos', 'Todos'], ['propio', 'Hechos en Cadelo'], ['importado', 'Importados']].map(([k, l]) => h('button', { type: 'button', id: 'rem-orig-' + k, class: 'chip toggle', 'aria-pressed': String((remFilter.origin || 'todos') === k), onclick: () => { remFilter = { ...remFilter, origin: k }; render(); } }, l)),
               h('button', { type: 'button', id: 'rem-bulk', style: 'margin-left:auto', onclick: () => { remitoUI = { ...remitoUI, mode: 'list', bulk: remitoUI.bulk ? null : { from: C.isoDate(new Date()), to: C.isoDate(new Date()) } }; render(); } }, remitoUI.bulk ? 'Cerrar descarga' : 'Descargar varios')),
@@ -2511,10 +2520,10 @@
             remitoUI.showAll && !view && !C.cleanName(remFilter.q || '') ? h('div', { class: 'row between' }, h('span', { class: 'small muted' }, 'Lista completa'), h('button', { type: 'button', id: 'rem-hide', onclick: () => { remitoUI = { ...remitoUI, showAll: false }; render(); } }, 'Ocultar la lista')) : null,
             h('div', { class: 'row between small muted' }, h('span', null, plural(list.length, 'remito', 'remitos') + ' · ' + plural(tot.units, 'unidad', 'unidades')), h('span', null, 'Total vigente: ', money(tot.total))),
             h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
-              h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Origen'), h('th', null, 'Estado'))),
+              h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, sentOn ? 'Enviado' : 'Origen'), h('th', null, 'Estado'))),
               h('tbody', null, list.slice(0, remLimit).map(r => h('tr', { tabindex: '0', onclick: () => openRemito(r.id), onkeydown: e => { if (e.key === 'Enter') openRemito(r.id); } },
                 h('td', { class: 'num small' }, fmtDate(r.date)), h('td', { class: 'num small' }, r.number), h('td', null, clientNameOf(r)),
-                h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, h('span', { class: 'pill ' + (r.source === 'propio' ? 'pill-info' : 'pill-plain') }, r.source === 'propio' ? 'Cadelo' : 'Importado')), h('td', null, statusPill(r), numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Número a confirmar') : r.source === 'propio' && r.status === 'vigente' && !r.sent ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Sin enviar') : null)))))),
+                h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), sentOn ? h('td', { class: 'small', style: 'white-space:nowrap' }, fmtDate(r.sent.date), h('div', { class: 'muted' }, SENT_SHORT[r.sent.how] || '', R.sentBy(r) ? ' · ' + R.sentBy(r) : '')) : h('td', null, h('span', { class: 'pill ' + (r.source === 'propio' ? 'pill-info' : 'pill-plain') }, r.source === 'propio' ? 'Cadelo' : 'Importado')), h('td', null, statusPill(r), numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Número a confirmar') : r.source === 'propio' && r.status === 'vigente' && !r.sent ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Sin enviar') : null)))))),
             list.length > remLimit ? h('button', { type: 'button', class: 'ghost', onclick: () => { remLimit += 200; render(); } }, 'Mostrar más (' + (list.length - remLimit) + ' restantes)') : null]));
   }
 
@@ -2842,7 +2851,8 @@
     return h('div', { class: 'page' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'rem-back', onclick: () => { remitoUI = exitList(); flash = null; render(); scrollTop(); } }, toCargas ? '← Volver a las cargas' : '← Volver a remitos')),
       h('div', { class: 'page-head' },
-        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, r.source === 'propio' ? 'Remito hecho en Cadelo' : 'Remito importado' + (r.sourceName ? ' · ' + r.sourceName : ' de otro sistema')), h('h1', { class: 'num' }, r.number, numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:8px;font-size:14px;vertical-align:middle', id: 'rem-provisorio' }, 'provisorio') : null)),
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, r.source === 'propio' ? 'Remito hecho en Cadelo' : 'Remito importado' + (r.sourceName ? ' · ' + r.sourceName : ' de otro sistema')), h('h1', { class: 'num' }, r.number, numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:8px;font-size:14px;vertical-align:middle', id: 'rem-provisorio' }, 'provisorio') : null,
+          R.updatedOn(r) && r.status !== 'anulado' ? h('span', { class: 'pill pill-info', style: 'margin-left:8px;font-size:14px;vertical-align:middle', id: 'rem-actualizado' }, 'Actualizado el ' + fmtDate(R.updatedOn(r))) : null)),
         statusPill(r)),
       numPending(r) ? h('div', { class: 'msg warn', id: 'rem-numpend' }, h('strong', null, 'Número a confirmar. '), pendingMsg(), ' Hasta entonces no se puede descargar ni mandar.') : null,
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
@@ -2915,6 +2925,8 @@
     g.textAlign = 'right'; g.fillStyle = BRAND(); g.font = F('800', 30); g.fillText('REMITO', W - pad, y + 30);
     g.fillStyle = '#142624'; g.font = M('600', 28); g.fillText(r.number, W - pad, y + 70);
     g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText('Fecha: ' + fmtDate(r.date), W - pad, y + 106);
+    // Remito modificado: leyenda para diferenciarlo del que se mandó antes.
+    const upd = R.updatedOn(r); if (upd && r.status !== 'anulado') { g.fillStyle = BRAND(); g.font = F('800', 24); g.fillText('ACTUALIZADO EL ' + fmtDate(upd), W - pad, y + 142); }
     g.textAlign = 'left';
     y = 230; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y, W - pad * 2, 2);
     y += 52; g.fillStyle = '#566a67'; g.font = F('600', 22); g.fillText('CLIENTE', pad, y);
@@ -3090,7 +3102,7 @@
   // Texto que acompaña al remito cuando se manda.
   function remitoMessage(r) {
     const cli = clientById(r.clientId);
-    return 'Hola ' + (cli ? cli.name : r.clientName || '') + ', te mando el remito ' + r.number + ' por ' + C.formatMoney(r.total) + (creditApplied(r) > 0 ? '. Saldo a favor aplicado: −' + C.formatMoney(creditApplied(r)) + '. A pagar: ' + C.formatMoney(X.remitoBalance(state, r).due) : '') + (r.payTo ? '. Podés transferir al alias ' + r.payTo.alias : '') + '.';
+    return 'Hola ' + (cli ? cli.name : r.clientName || '') + ', te mando el remito ' + r.number + (R.updatedOn(r) ? ' actualizado (reemplaza al anterior)' : '') + ' por ' + C.formatMoney(r.total) + (creditApplied(r) > 0 ? '. Saldo a favor aplicado: −' + C.formatMoney(creditApplied(r)) + '. A pagar: ' + C.formatMoney(X.remitoBalance(state, r).due) : '') + (r.payTo ? '. Podés transferir al alias ' + r.payTo.alias : '') + '.';
   }
   const remitoFileName = r => 'remito-' + r.number.replace(/[^\dA-Za-z-]+/g, '-').replace(/^-+|-+$/g, '') + '.png';
   // ¿El teléfono deja compartir una imagen (y elegir WhatsApp)?

@@ -287,10 +287,15 @@
     return state.remitos.filter(r => r.clientId === clientId).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
   }
 
-  function filterRemitos(state, { q = '', status = 'todos', origin = 'todos', from = null, to = null } = {}) {
+  // status 'enviado': los que se mandaron (descargados, por WhatsApp, compartidos o de otra forma); sentFrom/sentTo filtran por el día en que se mandaron.
+  function filterRemitos(state, { q = '', status = 'todos', origin = 'todos', from = null, to = null, sentFrom = null, sentTo = null } = {}) {
     const nq = C.normalizeText(q);
-    return state.remitos.filter(r => {
-      if (status !== 'todos' && r.status !== status) return false;
+    const out = state.remitos.filter(r => {
+      if (status === 'enviado') {
+        if (!r.sent) return false;
+        if (sentFrom && r.sent.date < sentFrom) return false;
+        if (sentTo && r.sent.date > sentTo) return false;
+      } else if (status !== 'todos' && r.status !== status) return false;
       if (origin !== 'todos' && r.source !== origin) return false;
       if (from && r.date < from) return false;
       if (to && r.date > to) return false;
@@ -301,7 +306,26 @@
         if (!nq.split(' ').every(t => hay.includes(t))) return false;
       }
       return true;
-    }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+    });
+    if (status === 'enviado') return out.sort((a, b) => b.sent.date.localeCompare(a.sent.date) || b.number.localeCompare(a.number));
+    return out.sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+  }
+  // Si el remito se modificó DESPUÉS de habérselo mandado a la clienta, el día del último cambio:
+  // el remito nuevo sale con la leyenda «Actualizado» para diferenciarlo del que ya tiene.
+  function updatedOn(r) {
+    const hs = (r && r.history) || [], sentTxt = new Set(Object.values(HOW));
+    for (let k = hs.length - 1; k >= 0; k--) {
+      if (!(hs[k].from && hs[k].to)) continue;
+      return hs.slice(0, k).some(x => sentTxt.has(x.what)) ? hs[k].date : null;
+    }
+    return null;
+  }
+  // Quién lo mandó: el que firmó esa anotación en el historial.
+  function sentBy(r) {
+    if (!r || !r.sent) return '';
+    if (r.sent.by) return r.sent.by;
+    const hs = (r.history || []).filter(x => x.what === HOW[r.sent.how] && x.date === r.sent.date);
+    return (hs[0] && hs[0].by) || '';
   }
 
   function totals(remitos) {
@@ -372,7 +396,7 @@
     ANNUL_REASONS, IMPORT_FIELDS,
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
-    cleanLines, lineTotals, createRemito, nextNumber, DISCOUNT_REASONS, discountOf, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
+    cleanLines, lineTotals, createRemito, nextNumber, DISCOUNT_REASONS, discountOf, annulRemito, markSent, sentBy, updatedOn, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
     clientRemitos, filterRemitos, totals, reassignClient, mergePairs, repairMerged,
   };
 });

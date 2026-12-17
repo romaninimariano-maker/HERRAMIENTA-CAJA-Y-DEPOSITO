@@ -192,3 +192,27 @@ test('remitos sin enviar, en $ 0 y los de hoy', () => {
   assert.deepStrictEqual(R.zeroAmount(s).map(r => r.id), ['imp1']);
   assert.deepStrictEqual([R.madeOn(s, '2026-12-16').count, R.madeOn(s, '2026-12-16').total], [2, 1500]);
 });
+
+test('filtro de enviados: por el día en que se mandaron, y quién', () => {
+  let s = C.emptyState('2026-12-01');
+  s = K.addClient(s, { name: 'Ana Inventada' }).state;
+  const ana = s.clients[0].id;
+  let r1 = R.createRemito(s, { date: '2026-12-10', clientId: ana, total: '1000' }); s = r1.state;
+  let r2 = R.createRemito(s, { date: '2026-12-11', clientId: ana, total: '2000' }); s = r2.state;
+  R.createRemito(s, { date: '2026-12-12', clientId: ana, total: '3000' });
+  s = R.markSent(s, r1.remito.id, { how: 'whatsapp', date: '2026-12-15' }).state;
+  s = R.markSent(s, r2.remito.id, { how: 'compartido', date: '2026-12-17' }).state;
+  s = { ...s, remitos: s.remitos.map(r => r.id === r2.remito.id ? { ...r, history: r.history.map(h => ({ ...h, by: 'carolina' })) } : r) };
+  assert.deepStrictEqual(R.filterRemitos(s, { status: 'enviado' }).map(r => r.number), [r2.remito.number, r1.remito.number]);
+  assert.deepStrictEqual(R.filterRemitos(s, { status: 'enviado', sentFrom: '2026-12-17', sentTo: '2026-12-17' }).map(r => r.number), [r2.remito.number]);
+  assert.strictEqual(R.sentBy(R.findByNumber(s, r2.remito.number)), 'carolina');
+  assert.strictEqual(R.sentBy(R.findByNumber(s, r1.remito.number)), '');
+});
+
+test('remito modificado: guarda el día del último cambio para la leyenda «Actualizado»', () => {
+  const r = { history: [{ date: '2026-12-15', what: 'Compartido desde el celular' }, { date: '2026-12-16', what: 'Corregido en Cadelo', from: { total: 2 }, to: { total: 1 } }, { date: '2026-12-17', what: 'Corregido en Cadelo', from: { total: 1 }, to: { total: 3 } }] };
+  assert.strictEqual(R.updatedOn(r), '2026-12-17');
+  assert.strictEqual(R.updatedOn({ history: [{ date: '2026-12-15', what: 'Descargado' }] }), null);
+  // Corregido antes de mandarlo: no lleva la leyenda.
+  assert.strictEqual(R.updatedOn({ history: [{ date: '2026-12-16', what: 'Corregido en Cadelo', from: { total: 2 }, to: { total: 1 } }, { date: '2026-12-17', what: 'Descargado' }] }), null);
+});
