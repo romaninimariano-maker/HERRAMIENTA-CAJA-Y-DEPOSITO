@@ -141,6 +141,15 @@
     const nu = { ...u, perms: cleanPerms(state, perms) };
     return { ok: true, user: nu, state: { ...state, users: list(state).map(x => x.id === id ? nu : x) } };
   }
+  // Nombre con el que firma los mensajes a las clientas (vacío: se usa el usuario acomodado).
+  function setSignName(state, id, signName) {
+    const u = byId(state, id);
+    if (!u || u.active === false) return { ok: false, error: 'No encontré ese usuario.' };
+    const v = C.cleanName(signName || '');
+    if (v.length > 30) return { ok: false, error: 'Poné un nombre más corto (hasta 30 letras).' };
+    const nu = { ...u, signName: v || null };
+    return { ok: true, user: nu, state: { ...state, users: list(state).map(x => x.id === id ? nu : x) } };
+  }
   // Quién puede manejar usuarios: el dueño o quien tiene Configuración.
   const canManage = (state, userId) => can(permsOf(state, userId), 'config');
 
@@ -167,5 +176,5 @@
   }
 
   return { MAX_USERS, ROLES, active, findByName, byId, validName, addUser, removeUser, stamp, key,
-    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas };
+    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas, setSignName };
 });

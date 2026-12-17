@@ -149,7 +149,7 @@
       pickupPoints: [],
       suppliers: [],
       remitoNumbering: { prefix: '0001', next: 1 },
-      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7, cargaDays: 15 },
+      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7, cargaDays: 15, remindDays: 7 },
       openingDate: today,
       ui: { hideAmounts: false },
       clients: [],
@@ -294,7 +294,7 @@
 
   function setAlert(state, key, days) {
     const n = Number(String(days).replace(/\D/g, ''));
-    if (!(key in state.alerts)) return { ok: false, error: 'Alerta desconocida.' };
+    if (!(key in state.alerts) && key !== 'remindDays') return { ok: false, error: 'Alerta desconocida.' };
     if (!Number.isInteger(n) || n < 1 || n > 365) return { ok: false, error: 'Poné una cantidad de días entre 1 y 365.' };
     return { ok: true, state: { ...state, alerts: { ...state.alerts, [key]: n } } };
   }

@@ -90,3 +90,13 @@ test('reportes por área: cada uno ve los de sus áreas; General solo con todo h
   assert.equal(new Set(keys).size, keys.length);
   assert.ok(!keys.includes('tarde'));
 });
+
+test('firma de los mensajes: se guarda, se limpia y vuelve al usuario', () => {
+  let s = C.emptyState('2026-12-01');
+  let r = U.addUser(s, { name: 'NANO', today: '2026-12-17' }); s = r.state; const id = r.user.id;
+  r = U.setSignName(s, id, '  Marian '); assert.ok(r.ok); s = r.state;
+  assert.equal(U.byId(s, id).signName, 'Marian');
+  s = U.setSignName(s, id, '').state; assert.equal(U.byId(s, id).signName, null);
+  assert.equal(U.setSignName(s, 'nadie', 'x').ok, false);
+  assert.equal(C.setAlert(C.emptyState('2026-12-01'), 'remindDays', 10).state.alerts.remindDays, 10);
+});

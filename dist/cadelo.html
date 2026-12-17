@@ -374,6 +374,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 .carga-num strong { font-size: 1.15rem; color: var(--accent); }
 /* Leyenda «Actualizado» del remito corregido: fondo del color elegido, letra blanca */
 .upd-badge { display: inline-block; color: #fff; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.02em; padding: 4px 10px; border-radius: 6px; font-family: var(--font-body); }
+/* Reclamos de pago: vista previa del mensaje */
+.rc-preview { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 0.92rem; line-height: 1.45; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0; max-height: 340px; overflow: auto; }
 
 </style>
 <div id="app"></div>
@@ -529,7 +531,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       pickupPoints: [],
       suppliers: [],
       remitoNumbering: { prefix: '0001', next: 1 },
-      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7, cargaDays: 15 },
+      alerts: { overdueDays: 15, storedOrderDays: 30, exchangeDays: 7, cargaDays: 15, remindDays: 7 },
       openingDate: today,
       ui: { hideAmounts: false },
       clients: [],
@@ -674,7 +676,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
   function setAlert(state, key, days) {
     const n = Number(String(days).replace(/\D/g, ''));
-    if (!(key in state.alerts)) return { ok: false, error: 'Alerta desconocida.' };
+    if (!(key in state.alerts) && key !== 'remindDays') return { ok: false, error: 'Alerta desconocida.' };
     if (!Number.isInteger(n) || n < 1 || n > 365) return { ok: false, error: 'Poné una cantidad de días entre 1 y 365.' };
     return { ok: true, state: { ...state, alerts: { ...state.alerts, [key]: n } } };
   }
@@ -4626,6 +4628,15 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const nu = { ...u, perms: cleanPerms(state, perms) };
     return { ok: true, user: nu, state: { ...state, users: list(state).map(x => x.id === id ? nu : x) } };
   }
+  // Nombre con el que firma los mensajes a las clientas (vacío: se usa el usuario acomodado).
+  function setSignName(state, id, signName) {
+    const u = byId(state, id);
+    if (!u || u.active === false) return { ok: false, error: 'No encontré ese usuario.' };
+    const v = C.cleanName(signName || '');
+    if (v.length > 30) return { ok: false, error: 'Poné un nombre más corto (hasta 30 letras).' };
+    const nu = { ...u, signName: v || null };
+    return { ok: true, user: nu, state: { ...state, users: list(state).map(x => x.id === id ? nu : x) } };
+  }
   // Quién puede manejar usuarios: el dueño o quien tiene Configuración.
   const canManage = (state, userId) => can(permsOf(state, userId), 'config');
 
@@ -4652,7 +4663,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   }
 
   return { MAX_USERS, ROLES, active, findByName, byId, validName, addUser, removeUser, stamp, key,
-    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas };
+    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas, setSignName };
 });
 
 </script>
@@ -5383,6 +5394,128 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
 </script>
 <script>
+/*
+ * Cadelo — Reclamos de pago (avisos de deuda a las clientes).
+ * Dos listados: «Para avisar» (deben hace más de los días elegidos y no se las contactó) y
+ * «En seguimiento» (ya avisadas: se puede volver a avisar pasados los días de Configuración).
+ * Se sale del seguimiento al pagar todo o con «Anular por falta de pago».
+ * Diez mensajes: cinco amables y cinco firmes. Cada uno lleva quién lo manda, el detalle de cada
+ * remito, el total y el alias. WhatsApp pide tocar «Enviar» en cada uno.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'), root.CadeloCaja || req('./caja.js'), root.CadeloRemitos || req('./remitos.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloReclamos = api;
+})(typeof self !== 'undefined' ? self : this, function (C, X, R) {
+  'use strict';
+
+  const TONES = { amable: 'Amable', firme: 'Firme' };
+  const FIRM_AFTER = 30; // a partir de estos días se sugiere un mensaje firme
+  const REMIND_DEFAULT = 7;
+  const ANNUL_REASON = 'Falta de pago';
+
+  // {cliente} primer nombre · {firma} quién lo manda · {negocio} «, de *Negocio*» · {fecha} fecha límite.
+  const MESSAGES = [
+    { id: 1, tone: 'amable', title: 'Simple y cálido', open: '¡Hola {cliente}! ¿Cómo estás? 😊 Soy {firma}{negocio}. Te escribo para recordarte que quedó pendiente este saldo:', close: 'Cuando puedas, me mandás el comprobante por acá. ¡Gracias!' },
+    { id: 2, tone: 'amable', title: 'Pensando que se le pasó', open: '¡Hola {cliente}! Soy {firma}{negocio}. Seguro se te pasó, así que te dejo el resumen de lo que quedó pendiente:', close: 'Cualquier duda me decís. ¡Abrazo!' },
+    { id: 3, tone: 'amable', title: 'Ofreciendo ayuda', open: 'Hola {cliente}, ¿todo bien? Soy {firma}{negocio}. Te paso el estado de tu cuenta:', close: 'Si necesitás pagarlo en partes o tenés alguna duda con algún remito, avisame y lo vemos.' },
+    { id: 4, tone: 'amable', title: 'Corto y directo', open: '¡Hola {cliente}! Soy {firma}{negocio}. Te recuerdo el saldo pendiente:', close: '¡Gracias! 🙌' },
+    { id: 5, tone: 'amable', title: 'Agradeciendo la compra', open: '¡Hola {cliente}! Soy {firma}{negocio}. Gracias por seguir eligiéndonos 💛 Te paso lo que quedó pendiente de tus últimas compras:', close: 'Cuando hagas la transferencia, mandame el comprobante así lo cargo.' },
+    { id: 6, tone: 'firme', title: 'Serio pero respetuoso', open: 'Hola {cliente}. Soy {firma}{negocio}. Te escribo porque tenés un saldo vencido hace {dias} días:', close: 'Te pido que lo regularices esta semana y me mandes el comprobante. Gracias.' },
+    { id: 7, tone: 'firme', title: 'Con fecha límite', open: 'Hola {cliente}. Soy {firma}{negocio}. Seguimos sin registrar el pago de estos remitos:', close: 'Necesitamos que lo abones antes del *{fecha}*. Si ya pagaste, mandanos el comprobante.', deadline: true },
+    { id: 8, tone: 'firme', title: 'Avisando que frena nuevos pedidos', open: 'Hola {cliente}. Soy {firma}{negocio}. Tenés una deuda pendiente con nosotros:', close: 'Hasta que se regularice no podemos tomar pedidos nuevos. Quedo atento al comprobante.' },
+    { id: 9, tone: 'firme', title: 'Pidiendo una respuesta', open: 'Hola {cliente}. Soy {firma}{negocio}. Ya te avisamos de este saldo y todavía figura pendiente:', close: 'Por favor respondé este mensaje con la fecha en que vas a pagar.' },
+    { id: 10, tone: 'firme', title: 'Último aviso', open: 'Hola {cliente}. Soy {firma}{negocio}. Este es un último aviso por el saldo vencido:', close: 'Si no lo regularizás en los próximos días, vamos a tener que anular los pedidos pendientes.' },
+  ];
+  const message = id => MESSAGES.find(m => m.id === Number(id)) || null;
+
+  const r2 = v => Math.round(v * 100) / 100;
+  const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return C.isoDate(d); };
+  const ddmm = iso => iso.split('-').reverse().slice(0, 2).join('/');
+  const DOW = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const longDate = iso => DOW[new Date(iso + 'T12:00:00').getDay()] + ' ' + ddmm(iso);
+  const cap = s => String(s || '').trim().toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase());
+
+  const remindDays = state => (state.alerts && state.alerts.remindDays) || REMIND_DEFAULT;
+  const notices = state => Array.isArray(state.debtNotices) ? state.debtNotices : [];
+  // Con qué nombre firma: el que cargó en Configuración → Usuarios, o su usuario acomodado («NANO» → «Nano»).
+  const signerName = user => (user && (C.cleanName(user.signName || '') || cap(user.name))) || '';
+
+  // Avisos del episodio actual: los hechos desde el remito impago más viejo (si pagó todo y volvió a deber, arranca de cero).
+  function episode(state, clientId, oldest) {
+    return notices(state).filter(n => n.clientId === clientId && n.date >= oldest).sort((a, b) => a.date.localeCompare(b.date) || (a.at || '').localeCompare(b.at || ''));
+  }
+
+  function lists(state, today = C.isoDate(new Date())) {
+    const d = X.debtors(state, today);
+    const remind = remindDays(state);
+    const paraAvisar = [], seguimiento = [];
+    for (const x of d.list) {
+      const ns = episode(state, x.clientId, x.oldest);
+      if (ns.length) {
+        const last = ns[ns.length - 1], first = ns[0];
+        const since = X.daysBetween(last.date, today);
+        seguimiento.push({ ...x, count: ns.length, first, last, sinceLast: since, canRemind: since >= remind, remindOn: addDays(last.date, remind),
+          paidSince: r2(Math.max((first.amount || 0) - x.debt, 0)), suggest: x.days > FIRM_AFTER || ns.length >= 2 ? 'firme' : 'amable' });
+      } else if (x.days > d.overdueDays) paraAvisar.push({ ...x, suggest: x.days > FIRM_AFTER ? 'firme' : 'amable' });
+    }
+    seguimiento.sort((a, b) => Number(b.canRemind) - Number(a.canRemind) || b.days - a.days);
+    const sum = l => r2(l.reduce((t, x) => t + x.debt, 0));
+    return { paraAvisar, seguimiento, totalAvisar: sum(paraAvisar), totalSeguimiento: sum(seguimiento), overdueDays: d.overdueDays, remindDays: remind,
+      toRemind: seguimiento.filter(x => x.canRemind).length };
+  }
+
+  function noticeText(state, clientId, today = C.isoDate(new Date()), { messageId = 1, signer = '', alias = '', deadline = null } = {}) {
+    const m = message(messageId) || MESSAGES[0];
+    const c = (state.clients || []).find(x => x.id === clientId);
+    const unpaid = X.unpaidRemitos(state, clientId);
+    const total = r2(unpaid.reduce((t, u) => t + u.due, 0));
+    const oldest = unpaid.length ? X.daysBetween(unpaid[0].remito.date, today) : 0;
+    const biz = C.cleanName((state.business && state.business.name) || '');
+    const fill = s => (signer ? s : s.replace('Soy {firma}{negocio}.', biz ? 'Te escribimos de *' + biz + '*.' : '')).replace('{cliente}', c ? c.name.trim().split(/\s+/)[0] : '')
+      .replace('{firma}', signer).replace('{negocio}', biz ? ', de *' + biz + '*' : '')
+      .replace('{dias}', String(oldest)).replace('{fecha}', longDate(deadline || addDays(today, 5)))
+      .replace('¡Hola !', '¡Hola!').replace('Hola .', 'Hola.').replace('Hola ,', 'Hola,').replace(/ {2,}/g, ' ');
+    const out = [fill(m.open), ''];
+    for (const u of unpaid) out.push('Remito ' + u.remito.number + ' del ' + ddmm(u.remito.date) + ' · falta ' + C.formatMoney(u.due) + ' · hace ' + X.daysBetween(u.remito.date, today) + (X.daysBetween(u.remito.date, today) === 1 ? ' día' : ' días'));
+    out.push('*Total: ' + C.formatMoney(total) + '*');
+    if (alias) out.push('Alias: *' + alias + '*');
+    out.push('', fill(m.close));
+    return out.join('\n');
+  }
+
+  function registerNotice(state, { clientId, date, by = '', messageId, amount, at = new Date().toISOString() }) {
+    const m = message(messageId);
+    if (!m) return { ok: false, error: 'Elegí el mensaje.' };
+    if (!(state.clients || []).some(c => c.id === clientId)) return { ok: false, error: 'No encontré esa clienta.' };
+    if (!date) return { ok: false, error: 'Falta la fecha.' };
+    const n = { id: C.uid('avi'), clientId, date, at, by, messageId: m.id, tone: m.tone, amount: r2(amount || 0) };
+    return { ok: true, notice: n, state: { ...state, debtNotices: [...notices(state), n] } };
+  }
+
+  // Remitos que se pueden anular por falta de pago: los impagos que no tienen ningún pago.
+  function annullable(state, clientId) {
+    const u = X.unpaidRemitos(state, clientId);
+    return { can: u.filter(x => !x.paid && !x.remito.prepaid).map(x => x.remito), partial: u.filter(x => x.paid || x.remito.prepaid).map(x => x.remito) };
+  }
+  function annulForNonPayment(state, clientId, { date, today = C.isoDate(new Date()) } = {}) {
+    const a = annullable(state, clientId);
+    if (!a.can.length) return { ok: false, error: a.partial.length ? 'Sus remitos tienen pagos: no se pueden anular por falta de pago.' : 'No tiene remitos impagos.' };
+    let s = state;
+    for (const r of a.can) {
+      const res = R.annulRemito(s, r.id, { date: date < r.date ? r.date : date, reason: ANNUL_REASON, today });
+      if (!res.ok) return res;
+      s = res.state;
+    }
+    return { ok: true, state: s, annulled: a.can, kept: a.partial };
+  }
+
+  return { TONES, MESSAGES, FIRM_AFTER, REMIND_DEFAULT, ANNUL_REASON, message, signerName, remindDays, lists, noticeText, registerNotice, annullable, annulForNonPayment };
+});
+
+</script>
+<script>
 /* Cadelo — pantallas. Toda la lógica de cálculo vive en CadeloCore (src/logic). */
 (function () {
   'use strict';
@@ -5828,8 +5961,10 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           h('span', { class: 'upd-badge', id: 'upd-sample', style: 'align-self:flex-start;background:' + updColor() }, 'ACTUALIZADO EL ' + fmtDate(today()))));
     },
     alertas() {
+      const alertVal = key => state.alerts[key] != null ? state.alerts[key] : key === 'remindDays' ? RC.REMIND_DEFAULT : null;
       const rows = [
-        ['overdueDays', 'Avisarme cuando un cliente está ' + t('overdue').toLowerCase() + ' después de', [7, 15, 30]],
+        ['overdueDays', 'Avisarme cuando un cliente está ' + t('overdue').toLowerCase() + ' después de (también es cuándo se le reclama el pago)', [5, 7, 15, 30]],
+        ['remindDays', 'Reclamos de pago: se puede volver a avisar a la misma clienta a los', [3, 5, 7, 15]],
         ['storedOrderDays', 'Pedidos guardados sin retirar: avisarme a los', [15, 30, 45]],
         ['exchangeDays', 'Cambios pendientes de resolver: avisarme a los', [3, 7, 15]],
         ['cargaDays', 'Cargas abiertas sin generar el remito: avisarme a los', [7, 15, 30]],
@@ -5838,9 +5973,9 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         h('div', { class: 'stack', style: 'gap:6px' },
           h('span', { style: 'font-weight:600' }, label),
           h('div', { class: 'row' },
-            presets.map(d => h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(state.alerts[key] === d), onclick: () => apply(C.setAlert(state, key, d)) }, d + ' días')),
+            presets.map(d => h('button', { type: 'button', class: 'chip toggle', id: 'alert-' + key + '-' + d, 'aria-pressed': String(alertVal(key) === d), onclick: () => apply(C.setAlert(state, key, d)) }, d + ' días')),
             h('label', { class: 'row small muted', style: 'gap:6px' }, 'Otro:',
-              h('input', { type: 'text', inputmode: 'numeric', style: 'width:80px', value: presets.includes(state.alerts[key]) ? '' : String(state.alerts[key]), 'aria-label': 'Otra cantidad de días',
+              h('input', { type: 'text', inputmode: 'numeric', style: 'width:80px', value: presets.includes(alertVal(key)) ? '' : String(alertVal(key)), 'aria-label': 'Otra cantidad de días',
                 onchange: e => { if (e.target.value) apply(C.setAlert(state, key, e.target.value)); } }))))),
         h('p', { class: 'muted small' }, 'En la versión en línea estos avisos llegan al celular de quien elijas.'));
     },
@@ -6141,6 +6276,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   // Excel con logo y colores de Cadelo, las columnas en orden y una hoja «Cómo completarla».
   // La biblioteca para armarlo (ExcelJS) se baja recién cuando alguien toca el botón.
   const MD = window.CadeloModelos;
+  const RC = window.CadeloReclamos;
   let excelJsP = null;
   function loadExcelJS() {
     if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
@@ -7500,7 +7636,12 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'usr-table' },
         h('thead', null, h('tr', null, h('th', null, 'Usuario'), h('th', null, 'Qué es'), h('th', null, 'Puede'), h('th', null, 'Desde'), manage ? h('th', null, '') : null)),
         h('tbody', null, act.map(u => h('tr', { id: 'usr-' + U.key(u.name) },
-          h('td', null, h('strong', null, u.name), u.id === me.id ? h('span', { class: 'pill pill-info', style: 'margin-left:6px' }, 'Vos') : null),
+          h('td', null, h('strong', null, u.name), u.id === me.id ? h('span', { class: 'pill pill-info', style: 'margin-left:6px' }, 'Vos') : null,
+            usrUI.sign === u.id ? h('div', { class: 'row', style: 'gap:6px;margin-top:6px;flex-wrap:wrap' },
+                h('input', { id: 'usr-sign-in', type: 'text', value: usrUI.signVal != null ? usrUI.signVal : (u.signName || ''), placeholder: RC.signerName({ name: u.name }), style: 'width:150px', 'aria-label': 'Nombre con el que firma', oninput: e => { usrUI.signVal = e.target.value; } }),
+                h('button', { type: 'button', class: 'primary', id: 'usr-sign-save', onclick: () => { const r = U.setSignName(state, u.id, usrUI.signVal != null ? usrUI.signVal : (u.signName || '')); if (!r.ok) { toast(r.error); return; } usrUI = { ...usrUI, sign: null, signVal: null }; set(r.state); toast('Firma guardada'); } }, 'Guardar'),
+                h('button', { type: 'button', id: 'usr-sign-cancel', onclick: () => { usrUI = { ...usrUI, sign: null, signVal: null }; render(); } }, 'Cancelar'))
+              : h('div', { class: 'small muted' }, 'Firma los reclamos como «' + RC.signerName(u) + '» ', manage || u.id === me.id ? h('button', { type: 'button', class: 'linkish', id: 'usr-sign-' + U.key(u.name), onclick: () => { usrUI = { ...usrUI, sign: u.id, signVal: null }; render(); focusLater('usr-sign-in'); } }, 'Cambiar') : null)),
           h('td', null, U.ROLES[u.role] || 'Usuario'), h('td', { class: 'small' }, permsText(u)), h('td', { class: 'num small' }, u.createdAt ? fmtDate(u.createdAt) : '—'),
           manage ? h('td', { class: 'r' }, u.id === me.id || u.role === 'dueno' ? null
             : usrUI.confirm === u.id ? h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { type: 'button', class: 'danger solid', id: 'usr-del-yes', onclick: () => { const r = U.removeUser(state, u.id, { byId: me.id, today: today() }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } usrUI.confirm = null; flash = null; set(r.state); toast('«' + u.name + '» ya no puede entrar'); } }, 'Sí, dar de baja'), h('button', { type: 'button', id: 'usr-del-no', onclick: () => { usrUI.confirm = null; render(); } }, 'Cancelar'))
@@ -9227,6 +9368,92 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
   /* ----- Deudores y saldo a favor ----- */
   // Deudores: los recuadros de arriba abren la lista ya filtrada (con «Ocultar»); también se abre al buscar.
+  /* ----- Reclamos de pago: «Para avisar» y «En seguimiento» ----- */
+  function reclamosCard() {
+    const td = today();
+    const L = RC.lists(state, td);
+    const rc = cajaUI.rc || {};
+    const canSend = canArea('caja', 'mod');
+    const setRc = patch => { cajaUI = { ...cajaUI, tab: 'deudores', rc: { ...rc, ...patch } }; render(); };
+    const me = curUser();
+    const signer = me ? RC.signerName(U.byId(state, me.id) || me) : '';
+    const daysTxt = n => n + (n === 1 ? ' día' : ' días');
+    const ddmm = iso => fmtDate(iso).slice(0, 5);
+    // Armado del mensaje para una clienta.
+    const composer = x => {
+      const c = clientById(x.clientId);
+      const tone = rc.tone || x.suggest;
+      const msgs = RC.MESSAGES.filter(m => m.tone === tone);
+      const m = RC.message(rc.msg) && RC.message(rc.msg).tone === tone ? RC.message(rc.msg) : msgs[0];
+      const deadline = rc.deadline || C.isoDate(new Date(new Date(td + 'T12:00:00').getTime() + 5 * 86400000));
+      const text = RC.noticeText(state, x.clientId, td, { messageId: m.id, signer, alias: aliasForStatement() || '', deadline });
+      const register = () => {
+        const r = RC.registerNotice(state, { clientId: x.clientId, date: td, by: me ? me.name : '', messageId: m.id, amount: x.debt });
+        if (!r.ok) { toast(r.error); return; }
+        cajaUI = { ...cajaUI, rc: { list: 'seguimiento' } };
+        set(r.state); toast((c ? c.name : 'La clienta') + ' quedó en seguimiento');
+      };
+      const copy = async () => { try { await navigator.clipboard.writeText(text); toast('Mensaje copiado'); } catch (e) { toast('No se pudo copiar'); } };
+      return h('div', { class: 'card inset', id: 'rc-composer' },
+        h('div', { class: 'row between' }, h('h3', null, 'Reclamo a ' + (c ? c.name : '—')), h('button', { type: 'button', id: 'rc-close', onclick: () => setRc({ client: null, tone: null, msg: null, deadline: null }) }, 'Ocultar')),
+        h('p', { class: 'small muted' }, 'Debe ' + C.formatMoney(x.debt) + ' hace ' + daysTxt(x.days) + '.' + (x.suggest === 'firme' ? ' Te sugerimos un mensaje firme.' : '')),
+        h('div', { class: 'chips', id: 'rc-tones' }, Object.entries(RC.TONES).map(([k, l]) => h('button', { type: 'button', class: 'chip toggle', id: 'rc-tone-' + k, 'aria-pressed': String(tone === k), onclick: () => setRc({ tone: k, msg: null }) }, l + (k === x.suggest ? ' · sugerido' : '')))),
+        h('div', { class: 'chips', id: 'rc-msgs' }, msgs.map(mm => h('button', { type: 'button', class: 'chip toggle', id: 'rc-msg-' + mm.id, 'aria-pressed': String(mm.id === m.id), onclick: () => setRc({ tone, msg: mm.id }) }, mm.id + '. ' + mm.title))),
+        m.deadline ? h('label', { class: 'field', for: 'rc-deadline', style: 'max-width:220px' }, 'Fecha límite', h('input', { id: 'rc-deadline', type: 'date', value: deadline, onchange: e => setRc({ deadline: e.target.value }) })) : null,
+        h('pre', { class: 'rc-preview', id: 'rc-preview' }, text),
+        !signer ? null : h('p', { class: 'small muted' }, 'Firmás como «' + signer + '». Se cambia en Configuración → Usuarios.'),
+        h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+          c && c.phone ? h('a', { class: 'btn primary', id: 'rc-send', style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)', href: R.whatsappLink(c.phone, text), target: '_blank', rel: 'noopener', onclick: () => setTimeout(register, 0) }, 'Mandar por WhatsApp')
+            : h('span', { class: 'small muted' }, 'No tiene celular cargado: copiá el mensaje y mandalo, o cargá el celular en su ficha.'),
+          h('button', { type: 'button', id: 'rc-copy', onclick: copy }, 'Copiar mensaje'),
+          c && c.phone ? null : h('button', { type: 'button', id: 'rc-mark', onclick: register }, 'Ya lo mandé: pasar a seguimiento')));
+    };
+    // Anular por falta de pago (con confirmación): solo los remitos sin ningún pago.
+    const annulBox = x => {
+      const a = RC.annullable(state, x.clientId);
+      const c = clientById(x.clientId);
+      const go = () => {
+        const res = RC.annulForNonPayment(state, x.clientId, { date: td, today: td });
+        if (!res.ok) { toast(res.error); return; }
+        let s2 = res.state;
+        if (C.has(state, 'stock')) for (const r of res.annulled) s2 = S.revertRemito(s2, r, td);
+        cajaUI = { ...cajaUI, rc: { list: rc.list } };
+        set(s2); toast(plural(res.annulled.length, 'remito anulado', 'remitos anulados') + ' por falta de pago');
+      };
+      return h('div', { class: 'confirm', id: 'rc-annul-box' }, h('strong', null, 'Anular por falta de pago · ' + (c ? c.name : '')),
+        a.can.length ? h('span', { class: 'small' }, 'Se anulan ' + a.can.map(r => r.number + ' (' + C.formatMoney(r.total) + ')').join(', ') + '. Dejan de contar como venta y deuda' + (C.has(state, 'stock') ? ', la mercadería vuelve al stock' : '') + ' y queda en Reportes → Control con el motivo «Falta de pago».')
+          : h('span', { class: 'small' }, 'No hay remitos para anular: todos tienen algún pago.'),
+        a.partial.length ? h('span', { class: 'small muted' }, 'No se anulan los que tienen pagos: ' + a.partial.map(r => r.number).join(', ') + '.') : null,
+        h('div', { class: 'row' }, a.can.length ? h('button', { type: 'button', class: 'danger solid', id: 'rc-annul-yes', onclick: go }, 'Anular') : null, h('button', { type: 'button', id: 'rc-annul-no', onclick: () => setRc({ annul: null }) }, 'Cancelar')));
+    };
+    const listOpen = rc.list || null;
+    const rows = listOpen === 'avisar' ? L.paraAvisar : listOpen === 'seguimiento' ? L.seguimiento : null;
+    const sel = rc.client ? [...L.paraAvisar, ...L.seguimiento].find(x => x.clientId === rc.client) : null;
+    return h('section', { class: 'card', id: 'rc-card' }, h('h3', null, 'Reclamos de pago'),
+      h('div', { class: 'alert-list' },
+        alertRow('al-rc-avisar', L.paraAvisar.length ? 'warn' : 'ok', L.paraAvisar.length ? 'Para avisar: ' + plural(L.paraAvisar.length, 'clienta', 'clientas') + ' · ' + C.formatMoney(L.totalAvisar) : 'Nadie para avisar',
+          'Deben hace más de ' + daysTxt(L.overdueDays) + ' y todavía no se les reclamó.', L.paraAvisar.length ? () => setRc({ list: listOpen === 'avisar' ? null : 'avisar', client: null, annul: null }) : null, listOpen === 'avisar'),
+        alertRow('al-rc-seg', L.seguimiento.length ? (L.toRemind ? 'warn' : 'info') : 'ok', L.seguimiento.length ? 'En seguimiento: ' + plural(L.seguimiento.length, 'clienta', 'clientas') + ' · ' + C.formatMoney(L.totalSeguimiento) : 'Nadie en seguimiento',
+          L.seguimiento.length ? (L.toRemind ? plural(L.toRemind, 'se puede', 'se pueden') + ' volver a avisar.' : 'Se puede volver a avisar a los ' + daysTxt(L.remindDays) + ' del último aviso.') + ' Sale de acá cuando paga todo o se anula por falta de pago.' : null,
+          L.seguimiento.length ? () => setRc({ list: listOpen === 'seguimiento' ? null : 'seguimiento', client: null, annul: null }) : null, listOpen === 'seguimiento')),
+      !canSend ? h('p', { class: 'small muted' }, 'Los reclamos los manda quien tiene Caja en «Modifica».') : null,
+      rows ? h('div', { class: 'stack', style: 'gap:8px;margin-top:10px', id: 'rc-list' },
+        h('div', { class: 'row between' }, h('strong', null, listOpen === 'avisar' ? 'Para avisar' : 'En seguimiento'), h('button', { type: 'button', id: 'rc-hide', onclick: () => setRc({ list: null, client: null, annul: null }) }, 'Ocultar')),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'rc-table' },
+          h('thead', null, h('tr', null, h('th', null, 'Clienta'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Hace'), listOpen === 'seguimiento' ? h('th', null, 'Avisos') : null, h('th', null, ''))),
+          h('tbody', null, rows.map(x => { const c = clientById(x.clientId); return h('tr', { id: 'rc-row-' + x.clientId },
+            h('td', { class: 'mc-t' }, c ? c.name : '—', c && !c.phone ? h('div', { class: 'small muted' }, 'Sin celular') : null),
+            h('td', { class: 'r' }, money(x.debt), x.paidSince ? h('div', { class: 'small muted' }, 'pagó ' + C.formatMoney(x.paidSince) + ' desde el aviso') : null),
+            h('td', { class: 'r num' }, daysTxt(x.days)),
+            listOpen === 'seguimiento' ? h('td', { class: 'small' }, plural(x.count, 'aviso', 'avisos') + ' · último el ' + ddmm(x.last.date) + (x.last.by ? ' por ' + x.last.by : '') + ' (' + (RC.TONES[x.last.tone] || '').toLowerCase() + ')',
+              x.canRemind ? null : h('div', { class: 'muted' }, 'Volver a avisar desde el ' + ddmm(x.remindOn))) : null,
+            h('td', { class: 'r' }, !canSend ? null : h('div', { class: 'row', style: 'gap:6px;justify-content:flex-end;flex-wrap:wrap' },
+              listOpen === 'avisar' || x.canRemind ? h('button', { type: 'button', class: listOpen === 'avisar' ? 'primary' : '', id: 'rc-go-' + x.clientId, onclick: () => setRc({ client: x.clientId, tone: null, msg: null, deadline: null, annul: null }) }, listOpen === 'avisar' ? 'Reclamar' : 'Volver a avisar') : null,
+              listOpen === 'seguimiento' ? h('button', { type: 'button', class: 'danger', id: 'rc-annul-' + x.clientId, onclick: () => setRc({ annul: x.clientId, client: null }) }, 'Anular por falta de pago') : null))); })))),
+        rc.annul && rows.some(x => x.clientId === rc.annul) ? annulBox(rows.find(x => x.clientId === rc.annul)) : null,
+        sel && canSend ? composer(sel) : null) : null);
+  }
+
   function cajaDeudores() {
     const d = X.debtors(state, today());
     const cr = X.creditors(state);
@@ -9234,7 +9461,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const go = id => { clientUI = { mode: 'ficha', id }; location.hash = '#clientes'; };
     const q = cajaUI.q || '', n = C.normalizeText(q.trim());
     const open = cajaUI.open || null;
-    const set = patch => { cajaUI = { tab: 'deudores', q: cajaUI.q, open: cajaUI.open, cr: cajaUI.cr, ...patch }; render(); };
+    const set = patch => { cajaUI = { tab: 'deudores', q: cajaUI.q, open: cajaUI.open, cr: cajaUI.cr, rc: cajaUI.rc, ...patch }; render(); };
     const toggle = k => set({ open: open === k ? null : k });
     const statBtn = (k, label, v, count) => h('button', { type: 'button', class: 'stat stat-btn', id: 'deu-' + k.replace(' ', '_'), 'aria-pressed': String(open === k && !n), disabled: !count, onclick: () => toggle(k) },
       h('span', { class: 'stat-v' }, money(v)), h('span', { class: 'stat-l' }, label + (count ? ' · ' + plural(count, 'cliente', 'clientes') : '')));
@@ -9249,6 +9476,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       h('section', { class: 'card', id: 'deu-alerts' }, h('h3', null, 'Para atender'),
         h('div', { class: 'alert-list' },
           alertRow('al-deu-muy', muy.length ? 'warn' : 'ok', muy.length ? plural(muy.length, 'cliente debe', 'clientes deben') + ' hace más de ' + d.overdueDays * 2 + ' días · ' + C.formatMoney(d.buckets['muy atrasada']) : 'Nadie debe hace más de ' + d.overdueDays * 2 + ' días', muy.length ? 'Mandales el resumen por WhatsApp.' : '', muy.length ? () => toggle('muy atrasada') : null, open === 'muy atrasada' && !n))),
+      reclamosCard(),
       h('section', { class: 'card' }, h('h3', null, t('receivables')),
         h('div', { class: 'stats' }, statBtn('todos', 'Total', d.total, cnt('todos')), statBtn('al dia', 'Hasta ' + d.overdueDays + ' días', d.buckets['al dia'], cnt('al dia')), statBtn('atrasada', 'De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada, cnt('atrasada')), statBtn('muy atrasada', 'Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'], cnt('muy atrasada'))),
         d.list.length ? h('p', { class: 'small muted' }, 'Tocá un recuadro para ver quiénes son, o buscá un cliente.') : h('p', { class: 'muted' }, 'Nadie te debe plata.'),

@@ -366,3 +366,5 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 .carga-num strong { font-size: 1.15rem; color: var(--accent); }
 /* Leyenda «Actualizado» del remito corregido: fondo del color elegido, letra blanca */
 .upd-badge { display: inline-block; color: #fff; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.02em; padding: 4px 10px; border-radius: 6px; font-family: var(--font-body); }
+/* Reclamos de pago: vista previa del mensaje */
+.rc-preview { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 0.92rem; line-height: 1.45; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0; max-height: 340px; overflow: auto; }

@@ -23,6 +23,7 @@ const html = r('src/index.html')
   .replace('/*USUARIOS*/', () => r('src/logic/usuarios.js'))
   .replace('/*PLANILLAS*/', () => r('src/logic/planillas.js'))
   .replace('/*MODELOS*/', () => r('src/logic/modelos.js'))
+  .replace('/*RECLAMOS*/', () => r('src/logic/reclamos.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
 // Con --seed datos.json --out archivo.html arma una versión que arranca con esos datos (solo si el navegador no tiene nada guardado).
 // Esa versión lleva datos del negocio: se guarda fuera del repositorio.
