@@ -32,6 +32,8 @@ _Última actualización: 14/12/2026_
 ## ⏳ Pendientes
 
 ### ⭐ Importantes
+0000r. **Asistente «Preguntale a Cadelo»** (17/12/2026, pedido de Mariano: pendiente importante). Un chat dentro de Cadelo que contesta las dudas leyendo solo el manual de ayuda (si no sabe, lo dice y ofrece WhatsApp). Se arma después de la ayuda escrita, sobre ese mismo manual. Hace falta: cuenta en Anthropic con tarjeta, un pedacito en Vercel que guarde la clave escondida y tope de preguntas por cuenta y por día. Costo aproximado: unos US$ 20 cada mil preguntas con el modelo más capaz, o menos de US$ 1 con el más económico (habría que probar si alcanza). Primero sin mirar datos del negocio; que mire datos (deudas, stock) se decide más adelante, porque los datos de las clientas saldrían hacia Anthropic.
+
 0000q. ~~**El primer número de cada cosa en una cuenta nueva salta uno**~~ ✅ (17/12/2026, arreglado): el aparato ya no sube su contador; la nube numera sola mirando el último número que existe. Probado: en cuenta nueva la primera compra sale CP-0001 y el primer proveedor P-0001; con dos aparatos cargando a la vez, CP-0002 y CP-0003 sin repetir. Lo ya cargado no se tocó.
 
 0000p. **Revisar en profundidad el contenido de los reportes** (17/12/2026, pedido de Mariano: pendiente importante). Ya están ordenados por áreas y sin repetidos (0000k); falta revisar reporte por reporte qué muestra cada uno, si los números son los que sirven, qué falta y qué sobra. Idea para hacerlo: un Word con cada reporte (qué muestra, de dónde sale cada número, ejemplo) para revisarlo con Carolina y decidir los cambios.
