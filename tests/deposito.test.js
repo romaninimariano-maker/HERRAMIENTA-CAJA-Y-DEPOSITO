@@ -136,6 +136,13 @@ test('hoja de ruta y rendición de la moto: cobra, se queda su pago y trae el re
   const env = X.periodSummary(s, '2026-11-01', '2026-11-30').envios;
   assert.deepEqual(env, { cobrado: 8000, pagado: 22000, resultado: -14000 });
   assert.equal(D.settleRoute(s, rr.route.id, { date: '2026-11-14', broughtCash: 0, results: {} }).ok, false);
+  // Reporte de hojas de ruta: paradas, entregadas, fallidas y lo que rindió.
+  const hr = D.routesReport(s, '2026-11-01', '2026-11-30');
+  assert.equal(hr.routes, 1); assert.equal(hr.stops, 2); assert.equal(hr.delivered, 1); assert.equal(hr.failed, 1);
+  assert.equal(hr.rows[0].courier, 'Moto Uno'); assert.equal(hr.rows[0].status, 'rendida');
+  assert.equal(hr.collected, 58000); assert.equal(hr.courierPay, 22000); assert.equal(hr.diff, 9000);
+  assert.deepEqual(hr.byCourier, [{ courier: 'Moto Uno', routes: 1, stops: 2, courierPay: 22000, diff: 9000 }]);
+  assert.equal(D.routesReport(s, '2026-12-01', '2026-12-31').routes, 0);
 });
 
 test('hoja de ruta: avisa si falta la tarifa de una zona', () => {

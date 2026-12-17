@@ -67,3 +67,26 @@ test('permisos por área: no ve, ve, modifica y Configuración solo con todo', (
   // Usuario nuevo sin elegir nada: no ve nada.
   r = U.addUser(s, { name: 'pedro' }); assert.ok(Object.values(U.permsOf(r.state, r.user.id)).every(v => v === 'no' || v === false));
 });
+
+test('reportes por área: cada uno ve los de sus áreas; General solo con todo habilitado', () => {
+  let s = C.emptyState('2026-12-01');
+  let r = U.addUser(s, { name: 'Mariano', today: '2026-12-17' }); s = r.state; const dueno = r.user;
+  r = U.addUser(s, { name: 'carolina', today: '2026-12-17', perms: { stock: 'mod', reportes: 'ver', caja: 'ver' } }); s = r.state; const caro = r.user;
+  assert.deepEqual(U.reportAreas(s, U.permsOf(s, dueno.id)), ['general', 'caja', 'ventas', 'stock', 'logistica', 'proveedores']);
+  assert.deepEqual(U.reportAreas(s, U.permsOf(s, caro.id)), ['caja', 'stock']);
+  assert.deepEqual(U.reportAreas(s, null), ['general', 'caja', 'ventas', 'stock', 'logistica', 'proveedores']);
+  // Ventas con solo Clientes; Depósito y Logística con solo Logística.
+  r = U.addUser(s, { name: 'luz', today: '2026-12-17', perms: { clientes: 'ver', logistica: 'mod', reportes: 'ver' } }); s = r.state;
+  assert.deepEqual(U.reportAreas(s, U.permsOf(s, r.user.id)), ['ventas', 'logistica']);
+  // Todas las áreas en «Ve» alcanza para General.
+  const todoVer = U.blank(); for (const a of U.AREAS) todoVer[a.id] = 'ver';
+  r = U.addUser(s, { name: 'ana', today: '2026-12-17', perms: todoVer }); s = r.state;
+  assert.ok(U.reportAreas(s, U.permsOf(s, r.user.id)).includes('general'));
+  // Sin Stock ni Depósito contratados, esas áreas no aparecen.
+  s = C.setPlan(s, 'caja').state;
+  assert.deepEqual(U.reportAreas(s, U.permsOf(s, dueno.id)), ['general', 'caja', 'ventas', 'proveedores']);
+  // Control: cada parte va a un área y «Cargado con fecha vieja» queda solo en General.
+  const keys = U.REPORT_AREAS.flatMap(a => a.control || []);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(!keys.includes('tarde'));
+});

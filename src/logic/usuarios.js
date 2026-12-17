@@ -144,6 +144,28 @@
   // Quién puede manejar usuarios: el dueño o quien tiene Configuración.
   const canManage = (state, userId) => can(permsOf(state, userId), 'config');
 
+  // Reportes por área: cada usuario ve los de las áreas que tiene habilitadas («Ve» o «Modifica»).
+  // General (Tablero y Control completo): solo el dueño o quien tiene todas las áreas habilitadas.
+  // control: qué partes del reporte de Control van en cada área («tarde» queda solo en General).
+  const REPORT_AREAS = [
+    { id: 'general', label: 'General', areas: null, control: null },
+    { id: 'caja', label: 'Caja', areas: ['caja'], control: ['ajustes', 'borrados', 'saldos'] },
+    { id: 'ventas', label: 'Ventas y clientes', areas: ['remitos', 'clientes'], control: ['anulados', 'modificados', 'descuentos', 'cero'] },
+    { id: 'stock', label: 'Stock', areas: ['stock'], needs: 'stock', control: ['bajas', 'devoluciones', 'precios'] },
+    { id: 'logistica', label: 'Depósito y Logística', areas: ['deposito', 'logistica'], needs: 'deposito', control: ['cancelados', 'rendiciones'] },
+    { id: 'proveedores', label: 'Proveedores', areas: ['proveedores'], control: [] },
+  ];
+  // perms null = sin usuarios (versión de prueba): ve todo.
+  function reportAreas(state, perms) {
+    const avail = new Set(areasFor(state).map(a => a.id));
+    return REPORT_AREAS.filter(r => {
+      if (r.needs && C.has && !C.has(state, r.needs)) return false;
+      if (!perms) return true;
+      if (r.id === 'general') return areasFor(state).every(a => can(perms, a.id));
+      return r.areas.some(a => avail.has(a) && can(perms, a));
+    }).map(r => r.id);
+  }
+
   return { MAX_USERS, ROLES, active, findByName, byId, validName, addUser, removeUser, stamp, key,
-    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full };
+    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas };
 });

@@ -636,7 +636,7 @@
     const nav = MODULES.filter(m => !m.hidden && (!m.needs || C.has(state, m.needs)) && (!m.show || m.show()) && (!m.upsell || lockedFeatures().length) && canRoute(m.id)).map(m =>
       h('a', { href: '#' + m.id, 'aria-current': route === m.id || (m.id === 'reportes' && route === 'tablero') ? 'page' : null, class: m.stage ? 'soon' : null, onclick: () => resetModule(m.id) },
         h('span', null, m.label), m.stage ? h('span', { class: 'tag' }, 'Etapa ' + m.stage) : null));
-    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, trabajos: viewTrabajos, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
+    const views = { inicio: viewHome, reportes: viewReportes, tablero: () => locked() ? viewLock('el tablero') : !myReportAreas().includes('general') ? viewReportes() : viewBoard(), configuracion: viewConfig, proveedores: viewProveedores, stock: viewStock, trabajos: viewTrabajos, sumar: () => viewUpsell(null), habilitacion: viewHabilitacion, clientes: viewClients, remitos: viewRemitos, caja: viewCaja, deposito: viewDeposito, logistica: viewLogistica };
     const mod = MODULES.find(m => m.id === route);
     const body = !canRoute(route) ? viewNoAccess() : mod && mod.needs && !C.has(state, mod.needs) ? viewUpsell(mod.needs) : views[route] ? views[route]() : viewSoon(mod);
     addReportsBack(route, body);
@@ -1604,8 +1604,14 @@
   /* ---------- Reportes ---------- */
   let repUI = { view: null };
   let fromReports = false; // entró a Caja desde Reportes: se muestra «Volver a reportes»
+  // Reportes por área: cada usuario ve los de las áreas que tiene habilitadas en Configuración → Usuarios.
+  const REP_VIEW_AREA = { ventas: 'ventas', clientes: 'ventas', ranking: 'ventas', rentabilidad: 'stock', reposicion: 'stock', proveedores: 'proveedores', rutas: 'logistica' };
+  const myReportAreas = () => U ? U.reportAreas(state, myPerms()) : ['general', 'caja', 'ventas', 'stock', 'logistica', 'proveedores'];
   function viewReportes() {
     if (locked()) return viewLock('los reportes');
+    const mine = myReportAreas();
+    const allowed = v => mine.includes(v === 'control' ? (repUI.area || 'general') : REP_VIEW_AREA[v]);
+    if (repUI.view && !allowed(repUI.view)) repUI = { view: null };
     const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { repUI = { view: null }; render(); } }, '← Volver a reportes'));
     if (repUI.view === 'ventas') return reportVentas(back);
     if (repUI.view === 'clientes') return reportClientes(back);
@@ -1613,38 +1619,91 @@
     if (repUI.view === 'rentabilidad') return reportRentabilidad(back);
     if (repUI.view === 'ranking') return reportRanking(back);
     if (repUI.view === 'reposicion') return reportReposicion(back);
+    if (repUI.view === 'rutas') return reportRutas(back);
     if (repUI.view === 'control') return reportControl(back);
     const card = (id, title, desc, fn) => h('button', { type: 'button', class: 'choice', id: 'rep-' + id, onclick: fn }, h('strong', null, title), h('span', null, desc));
-    // Reportes agrupados por categoría; una categoría sin reportes (según el plan) no se muestra.
-    const groups = gs => h('div', { class: 'stack', style: 'gap:18px' }, gs.map(([title, cards]) => { const cs = cards.filter(Boolean); return cs.length ? h('section', { class: 'rep-group', id: 'repg-' + C.normalizeText(title).replace(/ /g, '-') }, h('h2', { class: 'rep-group-title' }, title), h('div', { class: 'choice-grid' }, cs)) : null; }));
+    const dep = C.has(state, 'deposito'), stk = C.has(state, 'stock');
+    const cards = {
+      general: [
+        card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { fromReports = true; location.hash = '#tablero'; }),
+        card('control', 'Control completo', 'Todo lo que salió de lo normal, de todas las áreas juntas.', () => { repUI = { view: 'control', area: null }; render(); }),
+      ],
+      caja: [
+        card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
+        !dep ? null : card('deudores', 'Deudores', 'Quién te debe, cuánto y hace cuántos días.', () => { fromReports = true; cajaUI = { tab: 'deudores' }; location.hash = '#caja'; }),
+        card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { fromReports = true; cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
+      ],
+      ventas: [
+        card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
+        card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
+        !stk ? null : card('ranking', 'Más vendidos', 'Los 10 artículos que más se venden y los 10 que más ganancia dejan.', () => { repUI = { view: 'ranking' }; render(); }),
+      ],
+      stock: [
+        card('reposicion', 'Reposición', 'Qué está bajo el mínimo y cuánto pedir a cada proveedor.', () => { repUI = { view: 'reposicion' }; render(); }),
+        card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
+      ],
+      logistica: [
+        card('rutas', 'Hojas de ruta', 'Quién llevó, cuántas paradas, qué se entregó y cuánto rindió cada mensajero.', () => { repUI = { view: 'rutas' }; render(); }),
+        !canArea('caja') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
+      ],
+      proveedores: [
+        card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
+      ],
+    };
+    // «Para atender» de cada área: lo fuera de lo normal del período (sale del reporte de Control).
+    const [f, to] = periodRange(period);
+    const secs = controlSections(Q.report(state, f, to));
+    const attend = ra => {
+      if (ra.control && !ra.control.length) return null;
+      const list = secs.filter(x => x.n && (!ra.control || ra.control.includes(x.key)));
+      const n = list.reduce((t2, x) => t2 + x.n, 0);
+      const sub = (list.length ? list.map(x => x.title + ' (' + x.n + ')').join(' · ') + ' · ' : '') + fmtDate(f) + ' al ' + fmtDate(to);
+      return h('div', { class: 'alert-list', style: 'margin-bottom:10px' }, alertRow('al-rep-' + ra.id, n ? 'warn' : 'ok', n ? plural(n, 'caso', 'casos') + ' fuera de lo normal' : 'Nada fuera de lo normal', sub,
+        n ? () => { repUI = { view: 'control', area: ra.control ? ra.id : null }; render(); } : null));
+    };
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, '¿Qué querés ver?'))),
-      groups([
-        ['Cómo está el negocio', [
-          card('tablero', 'Tablero', 'Cómo está el negocio hoy: plata, deudas y avisos.', () => { fromReports = true; location.hash = '#tablero'; }),
-          card('control', 'Control', 'Lo que salió de lo normal: anulaciones, cambios, ajustes de caja, bajas de mercadería y más.', () => { repUI = { view: 'control' }; render(); }),
-        ]],
-        ['Plata', [
-          card('caja', 'Resumen de caja', 'Saldos por cuenta, en qué se fue la plata, cortes semanales.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
-          !C.has(state, 'deposito') ? null : card('deudores', 'Deudores', 'Quién te debe, cuánto y hace cuántos días.', () => { fromReports = true; cajaUI = { tab: 'deudores' }; location.hash = '#caja'; }),
-          card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { fromReports = true; cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
-        ]],
-        ['Ventas y clientes', [
-          card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
-          card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
-          !C.has(state, 'stock') ? null : card('ranking', 'Más vendidos', 'Los 10 artículos que más se venden y los 10 que más ganancia dejan.', () => { repUI = { view: 'ranking' }; render(); }),
-        ]],
-        ['Ganancia', [
-          !C.has(state, 'stock') ? null : card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
-        ]],
-        ['Mercadería', [
-          !C.has(state, 'stock') ? null : card('reposicion', 'Reposición', 'Qué está bajo el mínimo y cuánto pedir a cada proveedor.', () => { repUI = { view: 'reposicion' }; render(); }),
-          card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
-        ]],
-        ['Entregas', [
-          !C.has(state, 'deposito') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
-        ]],
-      ]));
+      mine.length ? h('div', { class: 'stack', style: 'gap:18px' }, U.REPORT_AREAS.filter(ra => mine.includes(ra.id)).map(ra => {
+        const cs = cards[ra.id].filter(Boolean);
+        return h('section', { class: 'rep-group', id: 'repg-' + ra.id }, h('h2', { class: 'rep-group-title' }, ra.label), attend(ra), h('div', { class: 'choice-grid' }, cs));
+      })) : h('div', { class: 'msg info' }, 'No tenés reportes habilitados. Se habilitan en Configuración → Usuarios, según las áreas de cada persona.'));
+  }
+
+  // Reporte de hojas de ruta: arriba lo que hay que mirar, después por mensajero, y la lista se abre con «Ver».
+  function reportRutas(back) {
+    const [f, to] = periodRange(period);
+    const g = D.routesReport(state, f, to);
+    const open = !!repUI.list;
+    const sub = fmtDate(f) + ' al ' + fmtDate(to);
+    const withDiff = g.rows.filter(x => x.diff);
+    const st = { en_calle: 'En la calle', rendida: 'Rendida' };
+    const signedMoney = v => v == null ? h('span', { class: 'muted' }, '—') : v < 0 ? h('span', { class: 'neg' }, '−', money(-v)) : money(v);
+    return h('div', { class: 'page' }, back,
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes · Depósito y Logística'), h('h1', null, 'Hojas de ruta'))),
+      h('section', { class: 'card' }, periodPicker(render),
+        h('div', { class: 'stats' }, stat('Hojas de ruta', g.routes), stat('Paradas', g.stops), stat('Entregadas', g.delivered), stat('No entregadas', g.failed),
+          statMoney('Cobrado en destino', g.collected), statMoney('Pagado a la mensajería', g.courierPay)),
+        h('p', { class: 'small muted' }, 'Entregadas y no entregadas cuentan las hojas ya rendidas. Cobrado y pagado: en las que están en la calle es lo previsto.')),
+      h('section', { class: 'card', id: 'rutas-alerts' }, h('h3', null, 'Para atender'),
+        h('div', { class: 'alert-list' },
+          alertRow('al-rutas-calle', g.onStreet ? 'warn' : 'ok', g.onStreet ? plural(g.onStreet, 'hoja de ruta en la calle', 'hojas de ruta en la calle') + ' sin rendir' : 'Todas las hojas de ruta están rendidas', g.onStreet ? 'Se rinden en Logística → Hojas de ruta.' : null),
+          alertRow('al-rutas-dif', withDiff.length ? 'warn' : 'ok', withDiff.length ? plural(withDiff.length, 'rendición', 'rendiciones') + ' con diferencia · ' + C.formatMoney(g.diff) : 'Ninguna rendición con diferencia', withDiff.length ? withDiff.map(x => x.number + ' (' + x.courier + ')').join(' · ') : null))),
+      g.byCourier.length ? h('section', { class: 'card' }, h('h3', null, 'Por mensajero'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'rutas-cour' },
+          h('thead', null, h('tr', null, h('th', null, 'Mensajero'), h('th', { class: 'r' }, 'Hojas'), h('th', { class: 'r' }, 'Paradas'), h('th', { class: 'r' }, 'Se le pagó'), h('th', { class: 'r' }, 'Diferencias'))),
+          h('tbody', null, g.byCourier.map(x => h('tr', null, h('td', { class: 'mc-t' }, x.courier), h('td', { class: 'r num' }, String(x.routes)), h('td', { class: 'r num' }, String(x.stops)), h('td', { class: 'r' }, money(x.courierPay)), h('td', { class: 'r' }, signedMoney(x.diff || null)))))))) : null,
+      h('section', { class: 'card', id: 'rutas-list' }, h('div', { class: 'row between' }, h('h3', null, 'Cada hoja de ruta'),
+          g.rows.length ? h('button', { type: 'button', id: 'rutas-toggle', onclick: () => { repUI = { view: 'rutas', list: !open }; render(); } }, open ? 'Ocultar' : 'Ver') : null),
+        g.rows.length ? h('p', { class: 'small muted' }, plural(g.rows.length, 'hoja de ruta', 'hojas de ruta') + ' del ' + sub + '.') : h('p', { class: 'muted' }, 'No hubo hojas de ruta en el período.'),
+        g.rows.length ? exportBar('rutas', () => ({ file: 'hojas-de-ruta', title: 'Hojas de ruta', subtitle: sub,
+          cols: [['Número', 'text'], ['Fecha', 'text'], ['Mensajero', 'text'], ['Estado', 'text'], ['Paradas', 'num'], ['Entregadas', 'num'], ['No entregadas', 'num'], ['Cobrado', 'money'], ['Pagado al mensajero', 'money'], ['Tenía que traer', 'money'], ['Trajo', 'money'], ['Diferencia', 'money']],
+          rows: g.rows.map(x => [x.number, fmtDate(x.date), x.courier, st[x.status] || x.status, x.stops, x.status === 'rendida' ? x.delivered : null, x.status === 'rendida' ? x.failed : null, x.collected, x.courierPay, x.shouldBring, x.brought, x.diff]),
+          total: ['Total', '', '', '', g.stops, g.delivered, g.failed, g.collected, g.courierPay, null, null, g.diff] })) : null,
+        open && g.rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'rutas-table' },
+          h('thead', null, h('tr', null, h('th', null, 'Hoja'), h('th', null, 'Fecha'), h('th', null, 'Mensajero'), h('th', null, 'Estado'), h('th', { class: 'r' }, 'Paradas'), h('th', { class: 'r' }, 'Cobrado'), h('th', { class: 'r' }, 'Pagado'), h('th', { class: 'r' }, 'Diferencia'))),
+          h('tbody', null, g.rows.map(x => h('tr', null, h('td', { class: 'mc-t' }, x.number), h('td', null, fmtDate(x.date)), h('td', null, x.courier),
+            h('td', null, h('span', { class: 'pill ' + (x.status === 'rendida' ? 'pill-ok' : 'pill-warn') }, st[x.status] || x.status)),
+            h('td', { class: 'r num' }, x.status === 'rendida' ? x.delivered + ' de ' + x.stops : String(x.stops)), h('td', { class: 'r' }, money(x.collected)), h('td', { class: 'r' }, money(x.courierPay)), h('td', { class: 'r' }, signedMoney(x.diff))))))) : null));
   }
 
   // Reporte de Control: lo que salió de la operatoria normal. Arriba «Para atender» (cuántos casos hay de cada cosa);
@@ -1707,9 +1766,10 @@
   function reportControl(back) {
     const [f, to] = periodRange(period);
     const q = Q.report(state, f, to);
-    const secs = controlSections(q);
+    const area = repUI.area ? U.REPORT_AREAS.find(a => a.id === repUI.area) : null;
+    const secs = controlSections(q).filter(x => !area || area.control.includes(x.key));
     const open = repUI.open || null;
-    const toggle = k => { repUI = { view: 'control', open: open === k ? null : k }; render(); };
+    const toggle = k => { repUI = { view: 'control', area: repUI.area || null, open: open === k ? null : k }; render(); };
     const sub = (period ? '' : '') + fmtDate(f) + ' al ' + fmtDate(to);
     const withCases = secs.filter(x => x.n), without = secs.filter(x => !x.n);
     const amountTxt = x => x.amount == null || (!x.amount && !x.amountLabel) ? '' : x.amountLabel && /faltó/.test(x.amountLabel) ? x.amountLabel : C.formatMoney(x.amount) + (x.amountLabel ? ' ' + x.amountLabel : '');
@@ -1724,14 +1784,14 @@
       const XL = window.XLSX; if (!XL) { toast('No se pudo preparar el Excel: revisá la conexión.'); return; }
       if (!downloads) { toast('La descarga funciona al abrir Cadelo en claude.ai.'); return; }
       const wb = XL.utils.book_new();
-      XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet([[state.business.name || ''], ['Control · ' + sub], ['Descargado el ' + fmtDate(today())], [], ['Qué', 'Casos', 'Importe'], ...secs.map(x => [x.title, x.n, x.amount == null ? '' : x.amount])]), 'Resumen');
+      XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet([[state.business.name || ''], [(area ? 'Control · ' + area.label : 'Control completo') + ' · ' + sub], ['Descargado el ' + fmtDate(today())], [], ['Qué', 'Casos', 'Importe'], ...secs.map(x => [x.title, x.n, x.amount == null ? '' : x.amount])]), 'Resumen');
       for (const x of secs) if (x.n) XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet([x.cols.map(c => c[0]), ...x.rows.map(r => r.map(v => v == null ? '' : v))]), x.title.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
-      try { await downloads.save({ filename: (C.normalizeText(state.business.name).replace(/ /g, '-') || 'negocio') + '-control-' + today() + '.xlsx', data: new Blob([XL.write(wb, { bookType: 'xlsx', type: 'array' })]) }); toast('Excel descargado'); }
+      try { await downloads.save({ filename: (C.normalizeText(state.business.name).replace(/ /g, '-') || 'negocio') + '-control' + (area ? '-' + area.id : '') + '-' + today() + '.xlsx', data: new Blob([XL.write(wb, { bookType: 'xlsx', type: 'array' })]) }); toast('Excel descargado'); }
       catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar.'); }
     };
     return h('div', { class: 'page' }, back,
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Control'))),
-      h('section', { class: 'card' }, h('p', { class: 'small muted' }, 'Todo lo que salió de lo normal en el período: qué pasó, cuándo y por qué. Más adelante, con una clave por persona, también va a decir quién lo hizo.'),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, area ? 'Control · ' + area.label : 'Control completo'))),
+      h('section', { class: 'card' }, h('p', { class: 'small muted' }, (area ? 'Lo que salió de lo normal en ' + area.label + ' en el período' : 'Todo lo que salió de lo normal en el período, de todas las áreas') + ': qué pasó, cuándo, por qué y quién lo hizo.'),
         periodPicker(render),
         h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, h('button', { type: 'button', id: 'ctl-xlsx-all', onclick: exportAll }, 'Todo en Excel'))),
       h('section', { class: 'card', id: 'ctl-alerts' }, h('h3', null, 'Para atender'),

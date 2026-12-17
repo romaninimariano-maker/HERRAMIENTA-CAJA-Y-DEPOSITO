@@ -380,6 +380,30 @@
     return { ok: true, state: s, settlement };
   }
 
+  // Reporte de hojas de ruta del período: quién llevó, cuántas paradas, entregadas, fallidas y cuánto rindió.
+  function routesReport(state, from, to) {
+    const rows = (state.routes || []).filter(r => r.status !== 'armando' && r.date >= from && r.date <= to).map(r => {
+      const cour = (state.couriers || []).find(c => c.id === r.courierId);
+      let delivered = 0, failed = 0;
+      for (const id of r.shipmentIds) {
+        const sh = ships(state).find(x => x.id === id);
+        const at = sh && (sh.attempts || []).filter(a => a.routeId === r.id).pop();
+        if (r.status === 'rendida') { if (at && at.result === 'fallido') failed++; else delivered++; }
+      }
+      const st = r.settlement;
+      const sum = st ? null : routeSummary(state, r);
+      return { id: r.id, number: r.number, date: r.date, courier: cour ? cour.name : 'Mensajero', status: r.status, stops: r.shipmentIds.length, delivered, failed,
+        collected: st ? st.collected : sum.toCollect, courierPay: st ? st.courierPay : sum.courierPay, shouldBring: st ? st.shouldBring : sum.toBring,
+        brought: st ? st.brought : null, diff: st ? st.diff : null };
+    }).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+    const tot = k => r2(rows.reduce((t, x) => t + (x[k] || 0), 0));
+    const byCourier = {};
+    for (const x of rows) { const c = byCourier[x.courier] || (byCourier[x.courier] = { courier: x.courier, routes: 0, stops: 0, courierPay: 0, diff: 0 }); c.routes++; c.stops += x.stops; c.courierPay = r2(c.courierPay + x.courierPay); c.diff = r2(c.diff + (x.diff || 0)); }
+    return { rows, routes: rows.length, onStreet: rows.filter(x => x.status === 'en_calle').length, stops: rows.reduce((t, x) => t + x.stops, 0),
+      delivered: rows.reduce((t, x) => t + x.delivered, 0), failed: rows.reduce((t, x) => t + x.failed, 0),
+      collected: tot('collected'), courierPay: tot('courierPay'), diff: tot('diff'), byCourier: Object.values(byCourier).sort((a, b) => b.stops - a.stops) };
+  }
+
   return { unshippedRemitos, shipmentFromCobro, deliverNow, STATUS, isPickup, activeShipmentOf, pendingDeliveries, createShipment, updateShipment, shipmentInfo, blockers, markReady, dispatch, markDelivered, cancelShipment,
-    addCourier, setCourier, rateFor, createRoute, openRoute, addToRoute, removeFromRoute, deleteRoute, departRoute, readyWithoutRoute, routeSummary, settleRoute, routeText, markRouteSent, ROUTE_HOW };
+    addCourier, setCourier, rateFor, createRoute, openRoute, addToRoute, removeFromRoute, deleteRoute, departRoute, readyWithoutRoute, routeSummary, settleRoute, routeText, markRouteSent, ROUTE_HOW, routesReport };
 });
