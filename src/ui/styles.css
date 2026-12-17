@@ -252,6 +252,8 @@ input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
 /* Franja que dice en qué versión estás: verde = datos reales, naranja = prueba. */
 .edition-band { margin: -8px auto 16px; max-width: 980px; border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 0.95rem; text-align: center; }
 .edition-band.real { background: var(--accent-soft); color: var(--accent); border: 1.5px solid var(--accent); }
+.edition-band.practica { background: #c62828; color: #fff; border: 1.5px solid #c62828; letter-spacing: .02em; }
+body.cuenta-practica::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 6px; background: repeating-linear-gradient(45deg, #c62828 0 14px, #fff 14px 20px); z-index: 9990; pointer-events: none; }
 .edition-band.test { background: var(--warn-soft); color: var(--fg); border: 1.5px solid var(--warn); }
 /* Sobre el máximo: azul, para distinguirlo del naranja (bajo) y del rojo (sin stock). */
 .pill-sobre { background: #e3edfb; color: #1f4f8f; }

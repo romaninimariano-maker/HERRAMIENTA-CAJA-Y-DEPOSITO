@@ -176,6 +176,13 @@
     return h('div', { class: cls }, b.logo ? h('img', { src: b.logo, alt: 'Logo de ' + (b.name || 'tu negocio') }) : initials(b.name || 'Cadelo'));
   }
 
+  // Marca de cuenta de práctica: raya roja fija arriba y «PRÁCTICA» en el nombre de la pestaña.
+  function practiceMark() {
+    const on = !!(state.business && state.business.practice);
+    try { document.body.classList.toggle('cuenta-practica', on); const t = document.title.replace(/^PRÁCTICA · /, ''); document.title = on ? 'PRÁCTICA · ' + t : t; } catch (e) { /* nada */ }
+    return null;
+  }
+
   /* ---------- Respaldo ---------- */
   async function downloadBackup() {
     if (!downloads) { toast('Esta vista no permite descargar archivos.'); return; }
@@ -231,7 +238,12 @@
           h('div', { class: 'logo-pick' },
             h('div', { class: 'logo-preview' }, b.logo ? h('img', { src: b.logo, alt: 'Logo cargado' }) : 'Sin logo'),
             h('span', { class: 'btn file-btn' }, b.logo ? 'Cambiar logo' : 'Subir logo', h('input', { id: 'biz-logo', type: 'file', accept: 'image/*', onchange: pickLogo, 'aria-label': 'Subir logo' })),
-            b.logo ? h('button', { class: 'ghost', type: 'button', onclick: () => set({ ...state, business: { ...state.business, logo: null } }) }, 'Quitar') : null)));
+            b.logo ? h('button', { class: 'ghost', type: 'button', onclick: () => set({ ...state, business: { ...state.business, logo: null } }) }, 'Quitar') : null)),
+        // Cuenta de práctica: se ve una franja roja arriba para no confundirla con la de verdad.
+        h('div', { class: 'field', id: 'cfg-practica' }, h('span', null, '¿Es una cuenta de práctica? ', h('span', { class: 'hint' }, '(si la usás para practicar, se marca en rojo arriba de todo así no la confundís con la de verdad)')),
+          h('div', { class: 'row' },
+            h('button', { type: 'button', id: 'practica-no', class: 'chip toggle', 'aria-pressed': String(!b.practice), onclick: () => set({ ...state, business: { ...state.business, practice: false } }) }, 'No, es la de verdad'),
+            h('button', { type: 'button', id: 'practica-si', class: 'chip toggle', 'aria-pressed': String(!!b.practice), onclick: () => set({ ...state, business: { ...state.business, practice: true } }) }, 'Sí, es de práctica'))));
     },
     fiscal() {
       const cur = state.business.fiscal;
@@ -638,7 +650,7 @@
           !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : storagePct() >= 70 ? h('a', { class: 'msg warn', href: '#configuracion', id: 'side-space' }, 'Espacio usado: ' + storagePct() + ' %. Mirá Configuración → Espacio.') : null,
           h('span', null, window.Nube ? 'Datos guardados en tu cuenta, en la nube.' : 'Datos guardados en este navegador.'),
           downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
-      h('main', { class: 'main' }, h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo · versión de prueba en la nube' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
+      h('main', { class: 'main' }, practiceMark(), state.business && state.business.practice ? h('div', { class: 'edition-band practica', id: 'edition-band' }, 'CUENTA DE PRÁCTICA · lo que cargues acá no es de verdad') : h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo · versión de prueba en la nube' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
   }
 
   // Al entrar a una sección desde el menú, vuelve a su pantalla principal.
