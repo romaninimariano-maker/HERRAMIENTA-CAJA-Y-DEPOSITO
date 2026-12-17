@@ -216,3 +216,14 @@ test('remito modificado: guarda el día del último cambio para la leyenda «Act
   // Corregido antes de mandarlo: no lleva la leyenda.
   assert.strictEqual(R.updatedOn({ history: [{ date: '2026-12-16', what: 'Corregido en Cadelo', from: { total: 2 }, to: { total: 1 } }, { date: '2026-12-17', what: 'Descargado' }] }), null);
 });
+
+test('números faltantes: con own solo mira los remitos hechos en Cadelo', () => {
+  const s = { remitos: [
+    { number: 'RMV X 0001-00001657', source: 'planilla' }, { number: 'RMV X 0001-00001660', source: 'planilla' },
+    { number: 'R 0001-00000001', source: 'propio' }, { number: 'R 0001-00000002', source: 'propio' },
+  ], cargas: [] };
+  assert.equal(R.missingNumbers(s).length, 1);
+  assert.deepEqual(R.missingNumbers(s, { own: true }), []);
+  s.remitos.push({ number: 'R 0001-00000004', source: 'propio' });
+  assert.deepEqual(R.missingNumbers(s, { own: true }), [{ series: 'R 0001', count: 1, numbers: [3] }]);
+});

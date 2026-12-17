@@ -1940,7 +1940,7 @@
     const t0 = new Date(td + 'T12:00:00');
     const mFrom = C.isoDate(new Date(t0.getFullYear(), t0.getMonth(), 1, 12));
     const sum = X.periodSummary(state, mFrom, td);
-    const gaps = R.missingNumbers(state);
+    const gaps = R.missingNumbers(state, { own: true });
     const late = d.list.filter(x => x.bucket !== 'al dia');
     const dowT = (t0.getDay() + 6) % 7; const lastSun = new Date(t0); lastSun.setDate(t0.getDate() - dowT - 1);
     const alerts = [
@@ -2544,7 +2544,7 @@
     const list = view ? (() => { const ids = new Set(VIEWS[view][1].map(r => r.id)); return base.filter(r => ids.has(r.id)); })() : base;
     const showList = !!(view || sentOn || C.cleanName(remFilter.q || '') || remitoUI.showAll);
     const tot = R.totals(list);
-    const gaps = R.missingNumbers(state);
+    const gaps = R.missingNumbers(state, { own: true });
     const goView = v => { remFilter = { ...remFilter, view: remFilter.view === v ? null : v }; render(); };
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' },

@@ -36,10 +36,11 @@
   }
 
   // Números que faltan dentro de cada serie, entre el más chico y el más grande cargados.
-  function missingNumbers(state, { maxList = 50 } = {}) {
+  // own: true → solo los remitos hechos en Cadelo (los importados de planillas suelen venir salteados).
+  function missingNumbers(state, { maxList = 50, own = false } = {}) {
     const bySeries = new Map();
     // Los números que tienen reservados las cargas abiertas no cuentan como faltantes.
-    for (const r of [...state.remitos, ...(state.cargas || []).filter(c => c.number)]) {
+    for (const r of [...state.remitos.filter(x => !own || x.source === 'propio'), ...(state.cargas || []).filter(c => c.number)]) {
       const p = parseNumber(r.number);
       if (!p) continue;
       if (!bySeries.has(p.series)) bySeries.set(p.series, new Set());
