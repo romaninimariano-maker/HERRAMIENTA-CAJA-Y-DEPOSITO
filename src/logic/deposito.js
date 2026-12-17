@@ -169,12 +169,13 @@
   }
 
   /* ---------- Mensajeros y tarifario ---------- */
-  function addCourier(state, { name, defaultPrice }) {
+  function addCourier(state, { name, defaultPrice, phone }) {
     const n = C.cleanName(name);
     if (!n) return { ok: false, error: 'Escribí el nombre del mensajero.' };
     if ((state.couriers || []).some(c => C.normalizeText(c.name) === C.normalizeText(n))) return { ok: false, error: 'Ya hay un mensajero con ese nombre.' };
     const p = defaultPrice === '' || defaultPrice == null ? null : C.parseMoney(defaultPrice);
-    const c = { id: C.uid('msj'), name: n, defaultPrice: p, rates: [] };
+    const ph = C.cleanName(phone || '');
+    const c = { id: C.uid('msj'), name: n, defaultPrice: p, rates: [], ...(ph ? { phone: ph } : {}) };
     return { ok: true, courier: c, state: { ...state, couriers: [...(state.couriers || []), c] } };
   }
 
@@ -182,6 +183,7 @@
     const c = (state.couriers || []).find(x => x.id === id);
     if (!c) return { ok: false, error: 'No encontré ese mensajero.' };
     const next = { ...c };
+    if (patch.phone != null) next.phone = C.cleanName(patch.phone) || null;
     if (patch.defaultPrice != null) { const p = patch.defaultPrice === '' ? null : C.parseMoney(patch.defaultPrice); if (patch.defaultPrice !== '' && p == null) return { ok: false, error: 'El precio no se entiende.' }; next.defaultPrice = p; }
     if (patch.rates) {
       const rates = [];
@@ -293,6 +295,40 @@
     return ships(state).filter(s => s.status === 'listo' && !s.routeId && !isPickup(state, s.method));
   }
 
+  // Hoja de ruta en texto, para mandarla por WhatsApp al mensajero.
+  function routeText(state, route) {
+    const sum = routeSummary(state, route);
+    const cour = (state.couriers || []).find(c => c.id === route.courierId);
+    const b = state.business || {};
+    const [y, m, d] = String(route.date || '').split('-');
+    const out = ['*Hoja de ruta ' + route.number + '*' + (d ? ' · ' + d + '/' + m + '/' + y : ''), (b.name ? b.name : '') + (cour ? ' · ' + cour.name : ''), ''];
+    sum.shipments.forEach((sh, i) => {
+      const c = (state.clients || []).find(x => x.id === sh.clientId);
+      const inf = shipmentInfo(state, sh);
+      out.push('*' + (i + 1) + '. ' + (c ? c.name : '—') + '*');
+      out.push([c && c.address, c && c.locality].filter(Boolean).join(' · ') || 'Sin dirección');
+      const extra = [c && c.schedule, c && c.phone ? 'Tel. ' + c.phone : '', (sh.bags || 0) + ' ' + ((sh.bags || 0) === 1 ? 'bolsa' : 'bolsas')].filter(Boolean).join(' · ');
+      if (extra) out.push(extra);
+      out.push(inf.toCollect > 0 ? 'COBRAR ' + C.formatMoney(inf.toCollect) : 'PAGADO');
+      out.push('');
+    });
+    out.push('Total a cobrar: ' + C.formatMoney(sum.toCollect));
+    out.push('Tu pago: ' + C.formatMoney(sum.courierPay));
+    out.push('*A rendir: ' + C.formatMoney(sum.toBring) + '*');
+    return out.join('\n');
+  }
+
+  // Registro de cuándo y cómo se le mandó la hoja al mensajero.
+  const ROUTE_HOW = { texto: 'Texto por WhatsApp', imagen: 'Imagen compartida', descarga: 'Imagen descargada' };
+  function markRouteSent(state, routeId, { how, date, by }) {
+    const route = (state.routes || []).find(r => r.id === routeId);
+    if (!route) return { ok: false, error: 'No encontré esa hoja de ruta.' };
+    if (!ROUTE_HOW[how]) return { ok: false, error: 'Forma de envío inválida.' };
+    const e = { how, date, ...(by ? { by } : {}) };
+    const upd = { ...route, sent: e, sentLog: [...(route.sentLog || []), e] };
+    return { ok: true, state: { ...state, routes: state.routes.map(r => r.id === routeId ? upd : r) } };
+  }
+
   function routeSummary(state, route) {
     const list = route.shipmentIds.map(id => ships(state).find(s => s.id === id)).filter(Boolean);
     const toCollect = r2(list.reduce((s, sh) => s + shipmentInfo(state, sh).toCollect, 0));
@@ -345,5 +381,5 @@
   }
 
   return { unshippedRemitos, shipmentFromCobro, deliverNow, STATUS, isPickup, activeShipmentOf, pendingDeliveries, createShipment, updateShipment, shipmentInfo, blockers, markReady, dispatch, markDelivered, cancelShipment,
-    addCourier, setCourier, rateFor, createRoute, openRoute, addToRoute, removeFromRoute, deleteRoute, departRoute, readyWithoutRoute, routeSummary, settleRoute };
+    addCourier, setCourier, rateFor, createRoute, openRoute, addToRoute, removeFromRoute, deleteRoute, departRoute, readyWithoutRoute, routeSummary, settleRoute, routeText, markRouteSent, ROUTE_HOW };
 });

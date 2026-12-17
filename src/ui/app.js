@@ -4325,8 +4325,8 @@
     if (rt.status === 'en_calle') {
       return h('div', { class: 'stack', style: 'gap:16px' }, head,
         h('section', { class: 'card' }, h('h3', null, 'Envíos'), table(false), bring,
-          h('div', { class: 'row' }, downloads ? h('button', { type: 'button', id: 'rt-png', onclick: () => downloadRoute(rt) }, 'Descargar imagen para WhatsApp') : h('span', { class: 'small muted' }, 'La descarga de la imagen funciona en claude.ai.'),
-            logUI.settle ? null : h('button', { type: 'button', class: 'primary', id: 'rt-settle', onclick: () => { logUI = { ...logUI, settle: true }; render(); } }, 'Rendir'))),
+          h('div', { class: 'row' }, logUI.settle ? null : h('button', { type: 'button', class: 'primary', id: 'rt-settle', onclick: () => { logUI = { ...logUI, settle: true }; render(); } }, 'Rendir'))),
+        logUI.settle ? null : routeSendCard(rt),
         logUI.settle ? logSettle(rt) : routePreview(rt));
     }
     const st = rt.settlement;
@@ -4343,14 +4343,19 @@
 
   function logCouriers() {
     const add = () => {
-      const n = document.getElementById('cour-name').value, p = document.getElementById('cour-price').value;
-      if (apply(D.addCourier(state, { name: n, defaultPrice: p }))) toast('Mensajero agregado');
+      const n = document.getElementById('cour-name').value, p = document.getElementById('cour-price').value, ph = document.getElementById('cour-phone').value;
+      if (ph.trim() && !R.whatsappLink(ph, 'x')) { flash = { kind: 'error', text: 'Revisá el celular: con característica, por ejemplo 11 2345-6789.' }; render(); return; }
+      if (apply(D.addCourier(state, { name: n, defaultPrice: p, phone: ph }))) toast('Mensajero agregado');
     };
     return h('div', { class: 'stack', style: 'gap:16px' },
       (state.couriers || []).map(c => {
         const draftRates = (logUI.rates && logUI.rates[c.id]) || c.rates.map(r => ({ zone: r.zone, price: C.formatMoney(r.price).replace('$ ', '') }));
         const setDraft = rates => { logUI = { ...logUI, rates: { ...(logUI.rates || {}), [c.id]: rates } }; };
         return h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, c.name), h('span', { class: 'small muted' }, plural(c.rates.length, 'zona', 'zonas'))),
+          h('label', { class: 'field', for: 'cph-' + c.id, style: 'max-width:280px' }, 'Celular (WhatsApp)', h('span', { class: 'hint' }, 'Para mandarle la hoja de ruta directo a su chat'),
+            h('input', { id: 'cph-' + c.id, type: 'tel', inputmode: 'tel', value: c.phone || '', placeholder: '11 2345-6789', onchange: e => {
+              const v = e.target.value; if (v.trim() && !R.whatsappLink(v, 'x')) { flash = { kind: 'error', text: 'Revisá el celular: con característica, por ejemplo 11 2345-6789.' }; render(); return; }
+              if (apply(D.setCourier(state, c.id, { phone: v }))) toast(v.trim() ? 'Celular guardado' : 'Celular borrado'); } })),
           h('label', { class: 'field', for: 'cp-' + c.id, style: 'max-width:280px' }, 'Precio general por entrega', h('span', { class: 'hint' }, 'Si la zona no está en el tarifario. Vacío = preguntar'),
             h('input', { id: 'cp-' + c.id, type: 'text', inputmode: 'decimal', class: 'money', value: c.defaultPrice == null ? '' : C.formatMoney(c.defaultPrice).replace('$ ', ''), onchange: e => { if (apply(D.setCourier(state, c.id, { defaultPrice: e.target.value }))) toast('Guardado'); } })),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' }, h('thead', null, h('tr', null, h('th', null, 'Zona o localidad'), h('th', { class: 'r' }, 'Precio por entrega'), h('th', null, ''))),
@@ -4364,8 +4369,58 @@
       }),
       h('section', { class: 'card' }, h('h3', null, 'Agregar mensajero'),
         h('div', { class: 'grid2' }, h('label', { class: 'field', for: 'cour-name' }, 'Nombre', h('input', { id: 'cour-name', type: 'text', placeholder: 'Por ejemplo: Moto Juan' })),
-          h('label', { class: 'field', for: 'cour-price' }, 'Precio general por entrega', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cour-price', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 8.000' }))),
+          h('label', { class: 'field', for: 'cour-price' }, 'Precio general por entrega', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cour-price', type: 'text', inputmode: 'decimal', class: 'money', placeholder: '$ 8.000' })),
+          h('label', { class: 'field', for: 'cour-phone' }, 'Celular (WhatsApp)', h('span', { class: 'hint' }, 'Opcional: para mandarle la hoja de ruta'), h('input', { id: 'cour-phone', type: 'tel', inputmode: 'tel', placeholder: '11 2345-6789' }))),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cour-add', onclick: add }, 'Agregar'))));
+  }
+
+  // Mandar la hoja al mensajero: en texto (abre su chat) o como imagen (compartir en el celu; en la compu se descarga y se abre su chat).
+  function routeSendCard(rt) {
+    const cour = courierById(rt.courierId);
+    const who = cour ? cour.name : 'el mensajero';
+    const wa = cour && cour.phone ? R.whatsappLink(cour.phone, D.routeText(state, rt)) : null;
+    const share = canShareFiles();
+    const sent = rt.sent;
+    return h('section', { class: 'card', id: 'rt-send' }, h('h3', null, 'Mandar la hoja a ' + who),
+      sent ? h('div', { class: 'msg info', id: 'rt-sent' }, 'Enviada el ' + fmtDate(sent.date) + ' · ' + (D.ROUTE_HOW[sent.how] || sent.how) + (sent.by ? ' · ' + sent.by : '')) : null,
+      h('div', { class: 'row' },
+        h('a', { class: 'btn' + (wa ? ' primary' : ''), id: 'rt-wa-text', href: wa || waNoPhone(D.routeText(state, rt)), target: '_blank', rel: 'noopener', onclick: () => setTimeout(() => markRouteNow(rt, 'texto'), 0) }, 'WhatsApp en texto'),
+        share ? h('button', { type: 'button', id: 'rt-share', onclick: () => shareRoute(rt) }, 'Compartir imagen')
+          : downloads ? h('button', { type: 'button', id: 'rt-img-wa', onclick: () => imageToCourier(rt) }, 'Imagen por WhatsApp') : null,
+        downloads ? h('button', { type: 'button', class: 'ghost', id: 'rt-png', onclick: () => downloadRoute(rt) }, 'Descargar imagen') : null),
+      h('p', { class: 'small muted', id: 'rt-send-help' }, !wa ? 'Para que WhatsApp abra directo el chat de ' + who + ', cargá su celular en Logística → Mensajeros y tarifas. Mientras tanto, elegís el contacto en WhatsApp.'
+        : share ? '«WhatsApp en texto» abre el chat de ' + who + ' con la hoja escrita. «Compartir imagen» adjunta la imagen: elegí a ' + who + ' y enviá.'
+          : '«WhatsApp en texto» abre el chat de ' + who + ' con la hoja escrita. «Imagen por WhatsApp» descarga la imagen y abre su chat para que la adjuntes.'));
+  }
+  const waNoPhone = text => 'https://wa.me/?text=' + encodeURIComponent(text);
+  function markRouteNow(rt, how) {
+    const me = curUser();
+    const r = D.markRouteSent(state, rt.id, { how, date: today(), by: me ? me.name : undefined });
+    if (r.ok) { state = r.state; save(); render(); }
+  }
+  async function routeFile(rt) {
+    const cv = await routeCanvas(rt);
+    const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+    return new File([blob], 'hoja-de-ruta-' + rt.number + '-' + rt.date + '.png', { type: 'image/png' });
+  }
+  async function shareRoute(rt) {
+    try {
+      await navigator.share({ files: [await routeFile(rt)], text: 'Hoja de ruta ' + rt.number });
+      markRouteNow(rt, 'imagen'); toast('Hoja de ruta compartida');
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      toast('El teléfono no dejó compartir desde acá. Usá «Descargar imagen» y después WhatsApp.');
+    }
+  }
+  async function imageToCourier(rt) {
+    const cour = courierById(rt.courierId);
+    try {
+      await downloads.save({ filename: 'hoja-de-ruta-' + rt.number + '-' + rt.date + '.png', data: await routeFile(rt) });
+    } catch (e) { if (!(e && e.code === 'declined')) toast('No se pudo descargar la imagen.'); return; }
+    const msg = 'Hola' + (cour ? ' ' + cour.name : '') + ', te mando la hoja de ruta ' + rt.number + ' del ' + fmtDate(rt.date) + ' (va la imagen).';
+    const link = cour && cour.phone ? R.whatsappLink(cour.phone, msg) : waNoPhone(msg);
+    try { window.open(link, '_blank', 'noopener'); } catch (e) { /* nada */ }
+    markRouteNow(rt, 'descarga'); toast('Imagen descargada: adjuntala en el chat de WhatsApp');
   }
 
   function routePreview(rt) {
@@ -4373,7 +4428,7 @@
     const img = h('img', { class: 'remito-img', alt: 'Hoja de ruta ' + rt.number });
     routeCanvas(rt).then(cv => { img.src = cv.toDataURL('image/png'); }).catch(e => console.error('hoja de ruta', e));
     return h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h3', null, 'Hoja de ruta ' + rt.number),
-      downloads ? h('button', { type: 'button', class: 'primary', id: 'rt-png', onclick: () => downloadRoute(rt) }, 'Descargar imagen para WhatsApp') : h('span', { class: 'small muted' }, 'La descarga funciona en claude.ai.')), img);
+      rt.status === 'en_calle' ? null : downloads ? h('button', { type: 'button', class: 'primary', id: 'rt-png', onclick: () => downloadRoute(rt) }, 'Descargar imagen') : null), img);
   }
 
   // Imagen grande y clara para leer en el celular del mensajero.

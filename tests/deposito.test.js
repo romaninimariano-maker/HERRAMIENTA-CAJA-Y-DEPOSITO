@@ -110,6 +110,19 @@ test('hoja de ruta y rendición de la moto: cobra, se queda su pago y trae el re
   assert.equal(sum.toCollect, 68000);
   assert.equal(sum.courierPay, 22000);
   assert.equal(sum.toBring, 46000);
+  // Texto para WhatsApp: cada parada, cuánto cobrar y el total a rendir
+  const txt = D.routeText(s, rr.route);
+  assert.ok(txt.startsWith('*Hoja de ruta ' + rr.route.number + '* · 14/11/2026'));
+  assert.ok(txt.includes('*1. '));
+  assert.ok(txt.includes('COBRAR $'));
+  assert.ok(/\*A rendir: \$ ?46\.000\*/.test(txt), txt);
+  // Teléfono del mensajero y registro del envío
+  s = D.setCourier(s, cour.courier.id, { phone: '11 0000-0000' }).state;
+  assert.equal(s.couriers[0].phone, '11 0000-0000');
+  const ms = D.markRouteSent(s, rr.route.id, { how: 'texto', date: '2026-11-14', by: 'NANO' });
+  assert.ok(ms.ok);
+  assert.deepEqual(ms.state.routes[0].sent, { how: 'texto', date: '2026-11-14', by: 'NANO' });
+  assert.equal(D.markRouteSent(s, rr.route.id, { how: 'paloma', date: '2026-11-14' }).ok, false);
   // Lucía no estaba: se reprograma y el costo lo paga ella la próxima
   const st = D.settleRoute(s, rr.route.id, { date: '2026-11-14', broughtCash: '45.000', results: { [e2.shipment.id]: { result: 'fallido', reason: 'No estaba', chargeClient: true } } });
   assert.ok(st.ok, st.error);
