@@ -32,6 +32,8 @@ _Última actualización: 14/12/2026_
 ## ⏳ Pendientes
 
 ### ⭐ Importantes
+0000x. **Pasar el repositorio de Cadelo a privado** (17/12/2026, pendiente importante; Mariano lo hace el 18/12). Para proteger el producto antes de registrarlo. GitHub → HERRAMIENTA-CAJA-Y-DEPOSITO → Settings → Danger Zone → Change visibility → Private. No cambia el link de Vercel. Rentabilidad Real ya es privado. Va junto con los Word de descripción de Cadelo y de RR para el registro (en preparación).
+
 0000w. **Etiquetas: la Brother no imprimía** (17/12/2026). Rollo compatible DK 1204 de 17 × 54 mm (misma medida). La QL-800 toma esa etiqueta parada (17 de ancho × 54 de largo) y Cadelo la mandaba acostada. ✅ Arreglado: ahora cada hoja sale parada de 17 × 54 mm con la etiqueta girada (se ve igual que la aprobada); probado que el código se lee. En la ventana de imprimir: papel «17mm x 54mm», diseño «Vertical», márgenes «Ninguno», escala 100 %; y la luz verde «Editor Lite» apagada. Falta probarlo en la Brother real.
 
 0000v. **Respaldo automático en una carpeta de la compu** — ✅ **hecho el 17/12/2026.** Configuración → Respaldo → «Elegir carpeta para los respaldos» (se elige o se crea una sola vez). Cada día, al abrir Cadelo en la compu, se guarda ahí solo «Respaldo Cadelo <negocio>.json» y pisa al anterior: siempre queda el último. Si el navegador pide permiso para la carpeta, aparece arriba «Respaldo del día» con «Permitir» y «Hoy no». También «Guardar ahora», «Cambiar carpeta» y «Dejar de usar la carpeta». Funciona en la compu con Chrome o Edge; en el celu y en Safari el respaldo sigue yendo a Descargas con el botón. Cada compu tiene su carpeta.
