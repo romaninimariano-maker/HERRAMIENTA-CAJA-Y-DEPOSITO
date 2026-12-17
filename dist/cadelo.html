@@ -6997,7 +6997,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const mine = myReportAreas();
     const allowed = v => mine.includes(v === 'control' ? (repUI.area || 'general') : REP_VIEW_AREA[v]);
     if (repUI.view && !allowed(repUI.view)) repUI = { view: null };
-    const back = h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { repUI = { view: null }; render(); } }, '← Volver a reportes'));
+    const back = repUI.fromRemito ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'ctl-back-remito', onclick: () => { repUI = { view: null }; location.hash = '#remitos'; } }, '← Volver al remito'))
+      : h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { repUI = { view: null }; render(); } }, '← Volver a reportes'));
     if (repUI.view === 'ventas') return reportVentas(back);
     if (repUI.view === 'clientes') return reportClientes(back);
     if (repUI.view === 'proveedores') return reportProveedores(back);
@@ -7154,11 +7155,14 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const area = repUI.area ? U.REPORT_AREAS.find(a => a.id === repUI.area) : null;
     const secs = controlSections(q).filter(x => !area || area.control.includes(x.key));
     const open = repUI.open || null;
-    const toggle = k => { repUI = { view: 'control', area: repUI.area || null, open: open === k ? null : k }; render(); };
+    const toggle = k => { repUI = { view: 'control', area: repUI.area || null, open: open === k ? null : k, fromRemito: repUI.fromRemito }; render(); };
     const sub = (period ? '' : '') + fmtDate(f) + ' al ' + fmtDate(to);
     const withCases = secs.filter(x => x.n), without = secs.filter(x => !x.n);
     const amountTxt = x => x.amount == null || (!x.amount && !x.amountLabel) ? '' : x.amountLabel && /faltó/.test(x.amountLabel) ? x.amountLabel : C.formatMoney(x.amount) + (x.amountLabel ? ' ' + x.amountLabel : '');
-    const sec = secs.find(x => x.key === open && x.n);
+    const only = repUI.remito || null;
+    let sec = secs.find(x => x.key === open && x.n);
+    if (sec && only) { const idx = sec.src.map((y, i) => (y.id === only ? i : -1)).filter(i => i >= 0); if (idx.length) sec = { ...sec, rows: idx.map(i => sec.rows[i]), src: idx.map(i => sec.src[i]), single: sec.src[idx[0]].number }; }
+    const showAll = () => { repUI = { ...repUI, remito: null }; render(); };
     const cell = (v, kind) => v == null || v === '' ? h('span', { class: 'muted' }, '—') : kind === 'money' ? (v < 0 ? h('span', { class: 'neg' }, '−', money(-v)) : money(v)) : kind === 'num' ? qtyTxt(v) : String(v);
     const table = x => h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'ctl-table' },
       h('thead', null, h('tr', null, x.cols.map(([l, k]) => h('th', { class: k === 'money' || k === 'num' ? 'r' : null }, l)))),
@@ -7183,6 +7187,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         withCases.length ? h('div', { class: 'alert-list' }, withCases.map(x => alertRow('al-ctl-' + x.key, 'warn', plural(x.n, 'caso', 'casos') + ' · ' + x.title, amountTxt(x), () => toggle(x.key), open === x.key))) : h('p', { class: 'muted' }, 'Nada fuera de lo normal en este período.'),
         without.length ? h('p', { class: 'small muted', id: 'ctl-sin' }, 'Sin novedades: ' + without.map(x => x.title).join(' · ') + '.') : null),
       sec ? h('section', { class: 'card', id: 'ctl-open' }, h('div', { class: 'row between' }, h('h3', null, sec.title), h('button', { type: 'button', id: 'ctl-hide', onclick: () => toggle(sec.key) }, 'Ocultar')),
+        sec.single ? h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap', id: 'ctl-solo' }, h('span', { class: 'chip', style: 'padding:5px 12px' }, 'Solo el remito ' + sec.single), h('button', { type: 'button', class: 'linkish', id: 'ctl-ver-todos', onclick: showAll }, 'Ver todos')) : null,
         sec.note ? h('p', { class: 'small muted' }, sec.note) : null,
         groupList(sec.key === 'ajustes' ? 'Por cuenta' : 'Por motivo', sec.groups, true), groupList('Por rubro', sec.groups2, true),
         exportBar('ctl-' + sec.key, () => ({ file: 'control-' + sec.key, title: sec.title, subtitle: sub, cols: sec.cols, rows: sec.rows })),
@@ -7970,6 +7975,26 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     return onClick ? h('button', { type: 'button', class: 'al-row', id, 'aria-pressed': String(!!on), onclick: onClick }, body) : h('div', { class: 'al-row', id }, body);
   }
 
+  // En el remito corregido o anulado: qué pasó, cuándo y quién, con acceso directo al reporte de Control.
+  function remitoControlNote(r) {
+    const mods = (r.history || []).filter(x => x.from && x.to);
+    if (!mods.length && r.status !== 'anulado') return null;
+    const last = mods[mods.length - 1];
+    const key = r.status === 'anulado' ? 'anulados' : 'modificados';
+    const date = r.status === 'anulado' ? r.annulment.date : last.date;
+    const txt = r.status === 'anulado' ? 'Anulado el ' + fmtDate(r.annulment.date) + ((r.annulment.by || r.updatedBy) ? ' por ' + (r.annulment.by || r.updatedBy) : '') + ' · ' + r.annulment.reason
+      : (mods.length > 1 ? 'Corregido ' + mods.length + ' veces · la última' : 'Corregido') + ' el ' + fmtDate(last.date) + (last.by ? ' por ' + last.by : '') + ' · de ' + C.formatMoney(last.from.total || 0) + ' a ' + C.formatMoney(last.to.total || 0);
+    const can = myReportAreas().some(a => a === 'ventas' || a === 'general') && canArea('reportes');
+    const go = () => {
+      const [f, to] = periodRange(period);
+      if (date < f || date > to) period = { preset: 'custom', from: date, to: today() };
+      repUI = { view: 'control', area: myReportAreas().includes('ventas') ? 'ventas' : null, open: key, remito: r.id, fromRemito: true };
+      location.hash = '#reportes';
+    };
+    return h('div', { class: 'msg info row between', id: 'rem-control' }, h('span', null, txt),
+      can ? h('button', { type: 'button', id: 'rem-ver-control', onclick: go }, 'Ver en Control') : null);
+  }
+
   function viewRemitos() {
     const m = remitoUI.mode;
     if (m === 'nuevo') return viewRemitoNew();
@@ -8374,6 +8399,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, r.source === 'propio' ? 'Remito hecho en Cadelo' : 'Remito importado' + (r.sourceName ? ' · ' + r.sourceName : ' de otro sistema')), h('h1', { class: 'num' }, r.number, numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:8px;font-size:14px;vertical-align:middle', id: 'rem-provisorio' }, 'provisorio') : null,
           R.updatedOn(r) && r.status !== 'anulado' ? h('span', { class: 'upd-badge', style: 'margin-left:8px;font-size:14px;vertical-align:middle;background:' + updColor(), id: 'rem-actualizado' }, 'Actualizado el ' + fmtDate(R.updatedOn(r))) : null)),
         statusPill(r)),
+      remitoControlNote(r),
       numPending(r) ? h('div', { class: 'msg warn', id: 'rem-numpend' }, h('strong', null, 'Número a confirmar. '), pendingMsg(), ' Hasta entonces no se puede descargar ni mandar.') : null,
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       remitoUI.justCreated ? h('div', { class: 'msg info row between' }, h('span', null, h('strong', null, 'Remito guardado. '), numPending(r) ? 'Cuando tenga el número confirmado lo podés descargar o mandar; el pago lo podés asentar ya.' : 'Lo podés descargar, mandar o asentar el pago ahora o cuando quieras desde Remitos.'), h('button', { type: 'button', class: 'primary', id: 'rem-done', onclick: () => { if (!r.sent && !numPending(r) && confirming !== 'rem-done-' + r.id) { confirming = 'rem-done-' + r.id; render(); return; } confirming = null; remitoUI = exitList(); render(); scrollTop(); toast('Remito guardado'); } }, toCargas ? 'Guardar y seguir con las cargas' : 'Guardar y salir')) : null,
