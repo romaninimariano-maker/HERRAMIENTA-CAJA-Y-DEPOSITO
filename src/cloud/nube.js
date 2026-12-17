@@ -344,18 +344,16 @@ html.nb-inst{--nb-acc:#c2410c}
   // Colores institucionales (negro y naranja): iguales en Cadelo y Rentabilidad Real, no cambian con la paleta de adentro.
   const INST = () => cfg.look === 'cadelo' || cfg.look === 'rr';
   const mark = () => cfg.look === 'rr' ? el('div', { class: 'nb-mark rr' }, 'Rentabilidad ', el('i', null, 'Real')) : el('div', { class: 'nb-mark' }, 'Ca', el('i', null, 'de'), 'lo');
-  // Presentación al abrir: negro, franja naranja que baja por la izquierda y corre por abajo, el nombre y la frase.
+  // Presentación al abrir: negro, franja naranja que baja por la izquierda y corre por abajo, y el nombre.
+  // La frase «Por emprendedores, para emprendedores» se sacó por ahora (17/12/2026, pedido de Mariano).
   function splash() {
     return new Promise(res => {
-      const phrase = el('div', { class: 'nb-phrase' }, 'Por emprendedores,', el('br'), el('em', null, 'para emprendedores.'));
-      const box = el('div', { id: 'nube-splash', role: 'presentation' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' }), el('div', { class: 'nb-center' }, mark(), phrase));
+      const box = el('div', { id: 'nube-splash', role: 'presentation' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' }), el('div', { class: 'nb-center' }, mark()));
       let done = false; const ts = [];
       const end = () => { if (done) return; done = true; ts.forEach(clearTimeout); res(); box.classList.add('out'); setTimeout(() => box.remove(), 500); };
       box.addEventListener('click', end);
       document.body.append(box);
-      ts.push(setTimeout(() => phrase.classList.add('on'), 1700));
-      ts.push(setTimeout(() => phrase.classList.remove('on'), 4100));
-      ts.push(setTimeout(end, 4700));
+      ts.push(setTimeout(end, 2800));
     });
   }
   // Con usuarios (cfg.users): mail y clave del negocio + usuario. switching = «Cambiar de usuario» (se puede cancelar).
