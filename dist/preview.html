@@ -6996,11 +6996,11 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     if (locked()) return viewLock('los reportes');
     const mine = myReportAreas();
     const allowed = v => mine.includes(v === 'control' ? (repUI.area || 'general') : REP_VIEW_AREA[v]);
+    if (repUI.view === 'clientes') repUI = { view: 'ventas', tab: 'cliente' };
     if (repUI.view && !allowed(repUI.view)) repUI = { view: null };
     const back = repUI.fromRemito ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'ctl-back-remito', onclick: () => { repUI = { view: null }; location.hash = '#remitos'; } }, '← Volver al remito'))
       : h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { repUI = { view: null }; render(); } }, '← Volver a reportes'));
     if (repUI.view === 'ventas') return reportVentas(back);
-    if (repUI.view === 'clientes') return reportClientes(back);
     if (repUI.view === 'proveedores') return reportProveedores(back);
     if (repUI.view === 'rentabilidad') return reportRentabilidad(back);
     if (repUI.view === 'ranking') return reportRanking(back);
@@ -7020,17 +7020,15 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         card('impuestos', 'Impuestos', 'Topes de monotributo e impuestos pagados.', () => { fromReports = true; cajaUI = { tab: 'impuestos' }; location.hash = '#caja'; }),
       ],
       ventas: [
-        card('ventas', 'Ventas', 'Cuánto vendiste en el período y cómo viene contra el anterior.', () => { repUI = { view: 'ventas' }; render(); }),
-        card('clientes', 'Clientes', 'Quién compra más, ranking y compras fuera de lo habitual.', () => { repUI = { view: 'clientes' }; render(); }),
-        !stk ? null : card('ranking', 'Más vendidos', 'Los 10 artículos que más se venden y los 10 que más ganancia dejan.', () => { repUI = { view: 'ranking' }; render(); }),
+        card('ventas', 'Ventas', 'Cuánto vendiste por semana y por cliente: quién compra más y compras fuera de lo habitual.', () => { repUI = { view: 'ventas' }; render(); }),
+        !stk ? null : card('ranking', 'Más vendidos', 'Los 10 artículos que más se venden, por unidades o por pesos.', () => { repUI = { view: 'ranking' }; render(); }),
       ],
       stock: [
         card('reposicion', 'Reposición', 'Qué está bajo el mínimo y cuánto pedir a cada proveedor.', () => { repUI = { view: 'reposicion' }; render(); }),
         card('rentabilidad', 'Rentabilidad bruta', 'Cuánto ganás sobre lo que vendés: por artículo, rubro, proveedor y cliente.', () => { repUI = { view: 'rentabilidad' }; render(); }),
       ],
       logistica: [
-        card('rutas', 'Hojas de ruta', 'Quién llevó, cuántas paradas, qué se entregó y cuánto rindió cada mensajero.', () => { repUI = { view: 'rutas' }; render(); }),
-        !canArea('caja') ? null : card('envios', 'Envíos', 'Lo cobrado por envíos contra lo pagado a la mensajería.', () => { fromReports = true; cajaUI = { tab: 'resumen' }; location.hash = '#caja'; }),
+        card('rutas', 'Hojas de ruta y envíos', 'Quién llevó, qué se entregó, lo cobrado por envíos y lo pagado a cada mensajero.', () => { repUI = { view: 'rutas' }; render(); }),
       ],
       proveedores: [
         card('proveedores', 'Proveedores', 'Lo que les pagaste, lo que te facturaron y lo que vence.', () => { repUI = { view: 'proveedores' }; render(); }),
@@ -7065,7 +7063,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const st = { en_calle: 'En la calle', rendida: 'Rendida' };
     const signedMoney = v => v == null ? h('span', { class: 'muted' }, '—') : v < 0 ? h('span', { class: 'neg' }, '−', money(-v)) : money(v);
     return h('div', { class: 'page' }, back,
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes · Depósito y Logística'), h('h1', null, 'Hojas de ruta'))),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes · Depósito y Logística'), h('h1', null, 'Hojas de ruta y envíos'))),
       h('section', { class: 'card' }, periodPicker(render),
         h('div', { class: 'stats' }, stat('Hojas de ruta', g.routes), stat('Paradas', g.stops), stat('Entregadas', g.delivered), stat('No entregadas', g.failed),
           statMoney('Cobrado en destino', g.collected), statMoney('Pagado a la mensajería', g.courierPay)),
@@ -7074,6 +7072,10 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         h('div', { class: 'alert-list' },
           alertRow('al-rutas-calle', g.onStreet ? 'warn' : 'ok', g.onStreet ? plural(g.onStreet, 'hoja de ruta en la calle', 'hojas de ruta en la calle') + ' sin rendir' : 'Todas las hojas de ruta están rendidas', g.onStreet ? 'Se rinden en Logística → Hojas de ruta.' : null),
           alertRow('al-rutas-dif', withDiff.length ? 'warn' : 'ok', withDiff.length ? plural(withDiff.length, 'rendición', 'rendiciones') + ' con diferencia · ' + C.formatMoney(g.diff) : 'Ninguna rendición con diferencia', withDiff.length ? withDiff.map(x => x.number + ' (' + x.courier + ')').join(' · ') : null))),
+      (() => { const env = X.periodSummary(state, f, to).envios; return h('section', { class: 'card', id: 'rutas-envios' }, h('h3', null, 'Envíos: lo cobrado contra lo pagado'),
+        h('div', { class: 'stats' }, statMoney('Cobrado a clientes por envíos', env.cobrado), statMoney('Pagado a la mensajería', env.pagado),
+          h('div', { class: 'stat' }, h('span', { class: 'stat-v ' + (env.resultado < 0 ? 'neg' : 'pos') }, env.resultado < 0 ? ['−', money(-env.resultado)] : money(env.resultado)), h('span', { class: 'stat-l' }, env.resultado < 0 ? 'Pusiste de tu bolsillo' : 'Te quedó a favor'))),
+        h('p', { class: 'small muted' }, 'Sale de la caja del período: lo que cobraste por envíos y lo que le pagaste a la mensajería.')); })(),
       g.byCourier.length ? h('section', { class: 'card' }, h('h3', null, 'Por mensajero'),
         h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'rutas-cour' },
           h('thead', null, h('tr', null, h('th', null, 'Mensajero'), h('th', { class: 'r' }, 'Hojas'), h('th', { class: 'r' }, 'Paradas'), h('th', { class: 'r' }, 'Se le pagó'), h('th', { class: 'r' }, 'Diferencias'))),
@@ -7262,15 +7264,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
             h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Unidades'), h('th', { class: 'r' }, 'Vendido'))),
             h('tbody', null, sold.map((x, i) => h('tr', null, h('td', { class: 'num' }, String(i + 1)), h('td', null, h('strong', null, x.name), x.code ? h('div', { class: 'small muted' }, x.code) : null),
               h('td', { class: 'r num' + (by === 'units' ? '' : ' muted') }, qtyTxt(x.qty)), h('td', { class: 'r', style: nw }, money(x.revenue)))))))] : empty),
-      h('section', { class: 'card', id: 'rk-gain' }, h('h3', null, 'Los 10 que más ganancia dejan'),
-        h('p', { class: 'small muted' }, 'Ganancia bruta en pesos: lo vendido menos lo que costó esa mercadería. Al lado, el margen (qué parte de lo vendido es ganancia).'),
-        tp.byGain.length ? [exportBar('masganancia', () => ({ file: 'mas-ganancia', title: 'Los 10 que más ganancia dejan', subtitle: sub,
-            cols: [['#', 'num'], ['Código', 'text'], ['Artículo', 'text'], ['Ganancia bruta', 'money'], ['Margen', 'pct'], ['Unidades', 'num'], ['Vendido', 'money']], rows: tp.byGain.map((x, i) => [i + 1, x.code, x.name, x.gain, x.margin, x.qty, x.revenue]) })),
-          h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-            h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Artículo'), h('th', { class: 'r' }, 'Ganancia'), h('th', { class: 'r' }, 'Margen'), h('th', { class: 'r' }, 'Unid.'))),
-            h('tbody', null, tp.byGain.map((x, i) => h('tr', null, h('td', { class: 'num' }, String(i + 1)), h('td', null, h('strong', null, x.name), x.code ? h('div', { class: 'small muted' }, x.code) : null),
-              h('td', { class: 'r', style: nw }, h('strong', { class: x.gain < 0 ? 'neg' : '' }, money(x.gain))), h('td', { class: 'r num', style: nw }, pct(x.margin)), h('td', { class: 'r num' }, qtyTxt(x.qty)))))))] : empty,
-        tp.noCost ? h('p', { class: 'small muted' }, plural(tp.noCost, 'artículo vendido no tiene', 'artículos vendidos no tienen') + ' costo cargado y no entra en esta lista.') : null));
+      myReportAreas().includes('stock') ? h('p', { class: 'small muted', id: 'rk-gain-link' }, 'Qué artículos dejan más ganancia: ', h('button', { type: 'button', class: 'linkish', onclick: () => { repUI = { view: 'rentabilidad' }; render(); } }, 'Rentabilidad bruta → por artículo'), '.') : null);
   }
 
   function reportReposicion(back) {
@@ -7295,13 +7289,17 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       withMin && !rp.rows.length ? h('section', { class: 'card' }, h('p', { class: 'muted' }, 'No hay nada para reponer: todo está por encima del mínimo.')) : null);
   }
 
+  // Ventas: «Por semana» (cuánto se vendió) y «Por cliente» (quién compró más y compras fuera de lo habitual).
   function reportVentas(back) {
     const [f, to] = periodRange(period);
+    const tab = repUI.tab === 'cliente' ? 'cliente' : 'semana';
+    const tabs = h('div', { class: 'chips' }, [['semana', 'Por semana'], ['cliente', 'Por cliente']].map(([k, l]) => h('button', { type: 'button', id: 'ven-tab-' + k, class: 'chip toggle', 'aria-pressed': String(tab === k), onclick: () => { repUI = { view: 'ventas', tab: k }; render(); } }, l)));
+    const head = h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes · Ventas y clientes'), h('h1', null, 'Ventas')));
+    if (tab === 'cliente') return h('div', { class: 'page' }, back, head, h('section', { class: 'card' }, tabs, periodPicker(render)), ...clientesBody(f, to));
     const v = P.sales(state, f, to);
     const weeks = X.weeks(f, to).map(w => { const a = w.from < f ? f : w.from, b = w.to > to ? to : w.to; return { ...w, v: P.sales(state, a, b) }; });
-    return h('div', { class: 'page' }, back,
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Ventas'))),
-      h('section', { class: 'card' }, periodPicker(render),
+    return h('div', { class: 'page' }, back, head,
+      h('section', { class: 'card' }, tabs, periodPicker(render),
         h('div', { class: 'stats' }, statMoney(v.returns ? 'Vendido (menos devoluciones)' : 'Vendido', v.total), v.returns ? statMoney('Devoluciones', -v.returns) : null, stat(C.has(state, 'deposito') ? 'Remitos' : 'Ventas', v.count), C.has(state, 'deposito') ? stat('Unidades', v.units) : null, stat('Clientes que compraron', v.clients), statMoney('Ticket promedio', v.ticket),
           h('div', { class: 'stat' }, h('span', { class: 'stat-v num ' + (v.change == null ? '' : v.change >= 0 ? 'pos' : 'neg') }, v.change == null ? '—' : (v.change > 0 ? '+' : '') + v.change + '%'), h('span', { class: 'stat-l' }, 'Contra el período anterior (' + C.formatMoney(v.prev) + ')')))),
       h('section', { class: 'card' }, h('h3', null, 'Por semana'),
@@ -7314,27 +7312,32 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         h('tbody', null, weeks.map(w => h('tr', null, h('td', { class: 'num small' }, fmtDate(w.from) + ' – ' + fmtDate(w.to)), h('td', { class: 'r' }, money(w.v.total)), h('td', { class: 'r num' }, String(w.v.count)), C.has(state, 'deposito') ? h('td', { class: 'r num' }, String(w.v.units)) : null)))))));
   }
 
-  function reportClientes(back) {
-    const [f, to] = periodRange(period);
+  // Por cliente: arriba las compras fuera de lo habitual; el ranking muestra los 10 primeros y el resto con «Ver todos».
+  function clientesBody(f, to) {
     const rk = P.clientRanking(state, f, to);
     const al = P.unusualPurchases(state, today());
+    const all = !!repUI.all;
     const open = id => { clientUI = { mode: 'ficha', id }; location.hash = '#clientes'; };
-    return h('div', { class: 'page' }, back,
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Reportes'), h('h1', null, 'Clientes'))),
-      al.length ? h('section', { class: 'card' }, h('h3', null, 'Compras fuera de lo habitual (últimos 7 días)'),
-        al.map(u => h('div', { class: 'msg info' }, h('strong', null, u.name), ' compró ' + C.formatMoney(u.week) + (u.reason === 'limite' ? ', más que su límite de ' + C.formatMoney(u.limit) + ' por semana.' : ', cuando lo habitual es ' + C.formatMoney(u.usual) + ' por semana.')))) : null,
-      h('section', { class: 'card' }, periodPicker(render),
-        rk.length ? exportBar('clientes', () => ({ file: 'clientes', title: 'Ranking de clientes', subtitle: fmtDate(periodRange(period)[0]) + ' al ' + fmtDate(periodRange(period)[1]),
+    const shown = all ? rk.slice(0, 500) : rk.slice(0, 10);
+    return [
+      h('section', { class: 'card', id: 'cli-alerts' }, h('h3', null, 'Para atender'),
+        al.length ? h('div', { class: 'stack', style: 'gap:8px' }, h('p', { class: 'small muted' }, 'Compras fuera de lo habitual (últimos 7 días):'),
+          al.map(u => h('div', { class: 'msg info' }, h('strong', null, u.name), ' compró ' + C.formatMoney(u.week) + (u.reason === 'limite' ? ', más que su límite de ' + C.formatMoney(u.limit) + ' por semana.' : ', cuando lo habitual es ' + C.formatMoney(u.usual) + ' por semana.'))))
+          : h('p', { class: 'muted' }, 'Ninguna compra fuera de lo habitual en los últimos 7 días.')),
+      h('section', { class: 'card', id: 'cli-rank' }, h('div', { class: 'row between' }, h('h3', null, all ? 'Todos los clientes que compraron' : 'Los 10 que más compraron'),
+          rk.length > 10 ? h('button', { type: 'button', id: 'cli-todos', onclick: () => { repUI = { view: 'ventas', tab: 'cliente', all: !all }; render(); } }, all ? 'Ocultar' : 'Ver todos (' + rk.length + ')') : null),
+        rk.length ? exportBar('clientes', () => ({ file: 'clientes', title: 'Ranking de clientes', subtitle: fmtDate(f) + ' al ' + fmtDate(to),
           cols: [['#', 'num'], ['Cliente', 'text'], ['Compró', 'money'], ['Remitos', 'num'], ['Unidades', 'num'], ['% del total', 'pct'], ['Contra el anterior', 'text']],
           rows: rk.map((x, i) => [i + 1, x.name, x.total, x.count, x.units, Math.round(x.share * 1000) / 10, x.change == null ? 'Nuevo' : (x.change > 0 ? '+' : '') + x.change + '%']),
           total: ['', 'Total (' + plural(rk.length, 'cliente', 'clientes') + ')', C.round2(rk.reduce((t2, x) => t2 + x.total, 0)), rk.reduce((t2, x) => t2 + x.count, 0), rk.reduce((t2, x) => t2 + x.units, 0), 100, ''] })) : null,
-        rk.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+        rk.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable', id: 'cli-table' },
           h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Compró'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Unidades'), h('th', { class: 'r' }, '% del total'), h('th', { class: 'r' }, 'Contra el anterior'))),
-          h('tbody', null, rk.slice(0, 200).map((x, i) => h('tr', { tabindex: '0', onclick: () => open(x.clientId), onkeydown: e => { if (e.key === 'Enter') open(x.clientId); } },
+          h('tbody', null, shown.map((x, i) => h('tr', { tabindex: '0', onclick: () => open(x.clientId), onkeydown: e => { if (e.key === 'Enter') open(x.clientId); } },
             h('td', { class: 'num' }, String(i + 1)), h('td', null, x.name), h('td', { class: 'r' }, money(x.total)), h('td', { class: 'r num' }, String(x.count)), h('td', { class: 'r num' }, String(x.units)),
             h('td', { class: 'r num' }, (x.share * 100).toFixed(1).replace('.', ',') + '%'), h('td', { class: 'r num ' + (x.change == null ? '' : x.change >= 0 ? 'pos' : 'neg') }, x.change == null ? 'Nuevo' : (x.change > 0 ? '+' : '') + x.change + '%'))))))
           : h('p', { class: 'muted' }, 'No hubo ventas en el período.'),
-        h('p', { class: 'small muted' }, 'Para ponerle a un cliente un límite de aviso, entrá a su ficha. Si no tiene límite, Cadelo mide lo habitual de sus primeras 2 semanas.')));
+        h('p', { class: 'small muted' }, 'Para ponerle a un cliente un límite de aviso, entrá a su ficha. Si no tiene límite, Cadelo mide lo habitual de sus primeras 2 semanas.')),
+    ];
   }
 
   function refreshNav() { const el = document.getElementById('nav-name'); if (el) el.textContent = state.business.name || 'Tu negocio'; }
