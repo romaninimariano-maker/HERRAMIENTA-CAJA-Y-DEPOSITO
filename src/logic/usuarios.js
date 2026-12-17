@@ -94,7 +94,7 @@
     { id: 'clientes', label: 'Clientes' },
     { id: 'proveedores', label: 'Proveedores' },
     { id: 'stock', label: 'Stock', needs: 'stock' },
-    { id: 'remitos', label: 'Remitos', needs: 'deposito' },
+    { id: 'remitos', label: 'Facturación', needs: 'deposito' },
     { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', needs: 'deposito' },
     { id: 'logistica', label: 'Logística', needs: 'deposito' },

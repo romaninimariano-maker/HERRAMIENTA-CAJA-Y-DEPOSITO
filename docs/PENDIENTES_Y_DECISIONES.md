@@ -99,6 +99,7 @@ _Última actualización: 14/12/2026_
 ## ✅ Decisiones tomadas
 
 ### Producto
+- **Remitos pasa a llamarse «Facturación»** (17/12/2026, Mariano): el menú, el título de la pantalla y el área de permisos dicen «Facturación», porque ahí se cargan los remitos y en el futuro irá la factura de ARCA. El documento sigue siendo «remito» (Nuevo remito, Remito R 0001-…, mensajes y reportes).
 1. La herramienta es de **Caja, Depósito y Logística**, apoyada sobre una **base común**: clientas, remitos, cuentas, configuración y alertas.
 2. **Carga madre única de remitos:** fecha, número, clienta, unidades e importe. Se carga una sola vez y la usan todos los sectores. Puede importarse de Zoologic o de otro Excel, o cargarse a mano. Cualquier frecuencia de carga (diaria, por ciclos, semanal).
 3. **Remitos manuales** generados por la app, con la marca (logo y nombre) del negocio.

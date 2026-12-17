@@ -598,7 +598,7 @@
     { id: 'proveedores', label: 'Proveedores' },
     { id: 'stock', label: 'Stock', needs: 'stock' },
     { id: 'trabajos', label: 'Trabajos', needs: 'stock', show: () => usesWorkOrders() },
-    { id: 'remitos', label: 'Remitos', needs: 'deposito' },
+    { id: 'remitos', label: 'Facturación', needs: 'deposito' },
     { id: 'caja', label: 'Caja' },
     { id: 'deposito', label: 'Depósito', needs: 'deposito' },
     { id: 'logistica', label: 'Logística', needs: 'deposito' },
@@ -2444,9 +2444,9 @@
     return h('section', { class: 'card', id: 'cli-atajos' }, h('h3', null, 'Hacer algo con este cliente'),
       h('div', { class: 'shortcuts' },
         sc('cli-go-cobrar', 'Cobrar', 'Caja', () => { cobroForm = newCobro(c.id); cajaUI = { tab: 'cobrar' }; location.hash = '#caja'; render(); focusLater('cob-amount'); }),
-        dep ? sc('cli-go-remito', 'Generar remito', 'Remitos', () => { draft = newDraft(); draft.clientId = c.id; presetAlias(draft, c); remitoUI = { mode: 'nuevo' }; flash = null; location.hash = '#remitos'; render(); scrollTop(); }) : null,
-        dep ? sc('cli-go-carga', cg ? 'Seguir la carga' : 'Empezar carga', 'Remitos', () => startCarga(c.id)) : null,
-        sc('cli-go-devol', 'Devolución o cambio', dep ? 'Remitos' : 'Clientes', () => openDevol(c.id, c.id))));
+        dep ? sc('cli-go-remito', 'Generar remito', 'Facturación', () => { draft = newDraft(); draft.clientId = c.id; presetAlias(draft, c); remitoUI = { mode: 'nuevo' }; flash = null; location.hash = '#remitos'; render(); scrollTop(); }) : null,
+        dep ? sc('cli-go-carga', cg ? 'Seguir la carga' : 'Empezar carga', 'Facturación', () => startCarga(c.id)) : null,
+        sc('cli-go-devol', 'Devolución o cambio', dep ? 'Facturación' : 'Clientes', () => openDevol(c.id, c.id))));
   }
 
   // Ficha para mirar: arriba lo que más se consulta (cuenta, carga, compras); abajo los datos.
@@ -2644,7 +2644,7 @@
     const goView = v => { remFilter = { ...remFilter, view: remFilter.view === v ? null : v }; render(); };
     return h('div', { class: 'page' },
       h('div', { class: 'page-head' },
-        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Remitos'), h('h1', null, state.remitos.length ? state.remitos.length + ' remitos' : 'Tus remitos')),
+        h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Facturación'), h('h1', null, state.remitos.length ? state.remitos.length + ' remitos' : 'Tus remitos')),
         h('div', { class: 'row' },
           h('button', { type: 'button', id: 'rem-import', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; flash = null; render(); } }, 'Importar desde Excel'),
           h('button', { type: 'button', id: 'rem-devol', onclick: () => openDevol(null, null) }, 'Devolución o cambio'),
