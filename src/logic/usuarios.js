@@ -150,6 +150,21 @@
     const nu = { ...u, signName: v || null };
     return { ok: true, user: nu, state: { ...state, users: list(state).map(x => x.id === id ? nu : x) } };
   }
+  // Cuántos minutos sin usar Cadelo espera antes de pedir de nuevo la clave y el usuario, en celu y en compu.
+  const LOCK_KINDS = { celu: 'En el celular', compu: 'En la computadora' };
+  const LOCK_OPTIONS = { celu: [5, 15, 30, 60], compu: [15, 30, 60, 120] };
+  const LOCK_DEFAULT = 15;
+  function lockMinutes(state, kind) {
+    const v = state && state.security && state.security.lock && state.security.lock[kind];
+    return Number.isInteger(v) && v >= 1 && v <= 480 ? v : LOCK_DEFAULT;
+  }
+  function setLockMinutes(state, kind, minutes) {
+    if (!LOCK_KINDS[kind]) return { ok: false, error: 'Elegí celular o computadora.' };
+    const n = Number(String(minutes).replace(/\D/g, ''));
+    if (!Number.isInteger(n) || n < 1 || n > 480) return { ok: false, error: 'Poné entre 1 y 480 minutos.' };
+    const sec = state.security || {};
+    return { ok: true, state: { ...state, security: { ...sec, lock: { ...(sec.lock || {}), [kind]: n } } } };
+  }
   // Quién puede manejar usuarios: el dueño o quien tiene Configuración.
   const canManage = (state, userId) => can(permsOf(state, userId), 'config');
 
@@ -176,5 +191,5 @@
   }
 
   return { MAX_USERS, ROLES, active, findByName, byId, validName, addUser, removeUser, stamp, key,
-    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas, setSignName };
+    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas, setSignName, LOCK_KINDS, LOCK_OPTIONS, LOCK_DEFAULT, lockMinutes, setLockMinutes };
 });

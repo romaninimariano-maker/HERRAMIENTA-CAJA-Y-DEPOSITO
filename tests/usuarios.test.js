@@ -100,3 +100,17 @@ test('firma de los mensajes: se guarda, se limpia y vuelve al usuario', () => {
   assert.equal(U.setSignName(s, 'nadie', 'x').ok, false);
   assert.equal(C.setAlert(C.emptyState('2026-12-01'), 'remindDays', 10).state.alerts.remindDays, 10);
 });
+
+test('tiempo para pedir de nuevo la clave: celu y compu por separado, 15 por defecto', () => {
+  let s = C.emptyState('2026-12-01');
+  assert.equal(U.lockMinutes(s, 'celu'), 15);
+  assert.equal(U.lockMinutes(s, 'compu'), 15);
+  s = U.setLockMinutes(s, 'compu', 60).state;
+  assert.equal(U.lockMinutes(s, 'compu'), 60);
+  assert.equal(U.lockMinutes(s, 'celu'), 15);
+  s = U.setLockMinutes(s, 'celu', 5).state;
+  assert.equal(U.lockMinutes(s, 'celu'), 5);
+  assert.equal(U.setLockMinutes(s, 'tablet', 5).ok, false);
+  assert.equal(U.setLockMinutes(s, 'celu', 0).ok, false);
+  assert.equal(U.setLockMinutes(s, 'celu', 999).ok, false);
+});

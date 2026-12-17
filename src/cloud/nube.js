@@ -485,9 +485,16 @@ html.nb-inst{--nb-acc:#c2410c}
     if (rec.name !== u.name || rec.role !== u.role) write(K('user'), { id: rec.id, name: rec.name, role: rec.role });
     return null;
   }
-  // A los 15 minutos sin usar (o al volver a la app después de 15 minutos) pide de nuevo la clave y el usuario.
+  // A los minutos elegidos en Configuración → Usuarios (15 si no se eligió), sin usar o al volver a la app,
+  // pide de nuevo la clave y el usuario. Celular y computadora pueden tener tiempos distintos.
+  function idleMinutes() {
+    const kind = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 'celu' : 'compu';
+    const st = readJSON(cfg.storeKey, null);
+    const v = st && st.security && st.security.lock && st.security.lock[kind];
+    return Number.isInteger(v) && v >= 1 && v <= 480 ? v : 15;
+  }
   function idleLock() {
-    const IDLE = 15 * 60 * 1000;
+    const IDLE = idleMinutes() * 60 * 1000;
     let last = Date.now(), locked = false;
     const touch = () => { if (!locked) last = Date.now(); };
     for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel']) document.addEventListener(ev, touch, { passive: true, capture: true });

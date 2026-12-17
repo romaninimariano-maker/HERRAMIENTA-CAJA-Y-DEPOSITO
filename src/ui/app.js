@@ -2147,7 +2147,21 @@
             h('button', { type: 'button', class: 'primary', id: 'usr-add', onclick: add }, 'Crear usuario'),
             h('button', { type: 'button', id: 'usr-new-cancel', onclick: () => { usrUI = { ...usrUI, mode: null, name: '', perms: null }; flash = null; render(); } }, 'Cancelar')))
       : h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'usr-new-open', onclick: () => { usrUI = { ...usrUI, mode: 'new', name: '', perms: U.blank(), edit: null, confirm: null }; render(); goConfig('usr-new-box'); focusLater('usr-new'); } }, 'Nuevo usuario')),
-      h('p', { class: 'small muted' }, 'Dar de baja no borra nada: lo que hizo esa persona sigue firmado con su nombre.'));
+      h('p', { class: 'small muted' }, 'Dar de baja no borra nada: lo que hizo esa persona sigue firmado con su nombre.'),
+      manage ? lockBox() : null);
+  }
+  // Cuánto tiempo sin usar espera Cadelo antes de pedir de nuevo la clave y el usuario.
+  function lockBox() {
+    const txt = m => m >= 60 && m % 60 === 0 ? (m === 60 ? '1 hora' : m / 60 + ' horas') : m + ' min';
+    const pick = (kind, m) => { const r = U.setLockMinutes(state, kind, m); if (!r.ok) { toast(r.error); return; } set(r.state); toast(U.LOCK_KINDS[kind] + ': pide la clave después de ' + txt(m) + ' sin usar'); };
+    return h('div', { class: 'card inset', id: 'cfg-bloqueo' },
+      h('h3', null, 'Pedir de nuevo la clave'),
+      h('p', { class: 'small muted' }, 'Si nadie toca Cadelo durante este tiempo, pide de nuevo la clave del negocio y el usuario. Lo que se estaba cargando no se pierde. Vale para todos los usuarios de la cuenta.'),
+      Object.entries(U.LOCK_KINDS).map(([k, l]) => { const cur = U.lockMinutes(state, k); return h('div', { class: 'stack', style: 'gap:6px' },
+        h('span', { style: 'font-weight:600' }, l),
+        h('div', { class: 'row' }, U.LOCK_OPTIONS[k].map(m => h('button', { type: 'button', class: 'chip toggle', id: 'lock-' + k + '-' + m, 'aria-pressed': String(cur === m), onclick: () => pick(k, m) }, txt(m))),
+          U.LOCK_OPTIONS[k].includes(cur) ? null : h('span', { class: 'chip', style: 'padding:5px 12px' }, txt(cur)))); }),
+      h('p', { class: 'small muted' }, 'El cambio se aplica la próxima vez que se abre Cadelo en cada aparato.'));
   }
   function viewConfig() {
     const sections = C.stepsFor(state).map(s => h('section', { class: 'card', id: 'cfg-' + s.id }, h('h2', null, s.title), h('p', { class: 'muted small' }, LEADS[s.id]), blocks[s.id]()));
