@@ -38,7 +38,8 @@
   // Números que faltan dentro de cada serie, entre el más chico y el más grande cargados.
   function missingNumbers(state, { maxList = 50 } = {}) {
     const bySeries = new Map();
-    for (const r of state.remitos) {
+    // Los números que tienen reservados las cargas abiertas no cuentan como faltantes.
+    for (const r of [...state.remitos, ...(state.cargas || []).filter(c => c.number)]) {
       const p = parseNumber(r.number);
       if (!p) continue;
       if (!bySeries.has(p.series)) bySeries.set(p.series, new Set());
@@ -213,7 +214,7 @@
     return { ok: true, info: { kind, value, amount, reason } };
   }
 
-  function createRemito(state, { date, clientId, units, total, lines, notes, aliasAccountId, discount, today = C.isoDate(new Date()) }) {
+  function createRemito(state, { date, clientId, units, total, lines, notes, aliasAccountId, discount, number: fixedNumber, today = C.isoDate(new Date()) }) {
     const cli = state.clients.find(c => c.id === clientId);
     if (!cli) return { ok: false, error: 'Elegí el cliente.' };
     if (!date) return { ok: false, error: 'Poné la fecha.' };
@@ -230,17 +231,26 @@
     const dsc = discountOf(t, discount); if (!dsc.ok) return dsc;
     const subtotal = t;
     if (dsc.info) t = C.round2(t - dsc.info.amount);
-    const { prefix, next } = state.remitoNumbering;
-    let n = next;
-    let number = C.formatRemitoNumber(prefix, n);
-    while (findByNumber(state, number)) { n++; number = C.formatRemitoNumber(prefix, n); }
+    // Si viene de una carga con número reservado, usa ese número y no mueve la numeración.
+    const keep = !!fixedNumber && !findByNumber(state, fixedNumber);
+    const nx = keep ? null : nextNumber(state);
+    const number = keep ? fixedNumber : nx.number;
     const a = amounts(t, state.business.fiscal);
     const acc = aliasAccountId ? state.accounts.find(x => x.id === aliasAccountId && x.alias) : null;
     if (aliasAccountId && !acc) return { ok: false, error: 'Esa cuenta no tiene alias cargado.' };
     const rem = { id: C.uid('rem'), number, source: 'propio', date, clientId: cli.id, clientName: cli.name, units: u, total: a.total, neto: a.neto, iva: a.iva,
       items: cl.lines, notes: C.cleanName(notes), payTo: acc ? { alias: acc.alias, account: acc.name } : null, status: 'vigente', annulment: null, history: [], createdAt: today };
     if (dsc.info) { rem.subtotal = subtotal; rem.discount = dsc.info; }
-    return { ok: true, remito: rem, state: { ...state, remitos: [...state.remitos, rem], remitoNumbering: { prefix, next: n + 1 } } };
+    if (keep) rem.cargaNumber = fixedNumber;
+    return { ok: true, remito: rem, state: { ...state, remitos: [...state.remitos, rem], remitoNumbering: keep ? state.remitoNumbering : nx.numbering } };
+  }
+
+  // Próximo número de remito libre (saltea los usados por remitos y los reservados por cargas).
+  function nextNumber(state) {
+    const { prefix, next } = state.remitoNumbering;
+    let n = next, number = C.formatRemitoNumber(prefix, n);
+    while (findByNumber(state, number) || (state.cargas || []).some(c => c.number === number)) { n++; number = C.formatRemitoNumber(prefix, n); }
+    return { number, numbering: { prefix, next: n + 1 } };
   }
 
   /* ---------- Enviado / descargado ---------- */
@@ -362,7 +372,7 @@
     ANNUL_REASONS, IMPORT_FIELDS,
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
-    cleanLines, lineTotals, createRemito, DISCOUNT_REASONS, discountOf, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
+    cleanLines, lineTotals, createRemito, nextNumber, DISCOUNT_REASONS, discountOf, annulRemito, markSent, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
     clientRemitos, filterRemitos, totals, reassignClient, mergePairs, repairMerged,
   };
 });

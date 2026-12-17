@@ -57,16 +57,29 @@
     const src = (lines || []).filter(l => C.cleanName(l.desc) || l.qty || !(l.price == null || l.price === ''));
     const out = cl.lines.map((it, i) => ({ ...it, addedOn: (src[i] && src[i].addedOn) || today }));
     const cur = openFor(state, clientId);
-    const carga = cur ? { ...cur, lines: out, clientName: cli.name, updatedAt: today } : { id: C.uid('cga'), clientId, clientName: cli.name, startDate: today, updatedAt: today, lines: out };
-    let s = { ...state, cargas: cur ? cargas(state).map(c => c.id === cur.id ? carga : c) : [...cargas(state), carga] };
+    let carga = cur ? { ...cur, lines: out, clientName: cli.name, updatedAt: today } : { id: C.uid('cga'), clientId, clientName: cli.name, startDate: today, updatedAt: today, lines: out };
+    // La carga reserva su número de remito desde el primer día: va en la bolsa y es el del remito final.
+    let numbering = state.remitoNumbering;
+    if (!carga.number) { const nx = R.nextNumber(state); carga = { ...carga, number: nx.number }; numbering = nx.numbering; }
+    let s = { ...state, remitoNumbering: numbering, cargas: cur ? cargas(state).map(c => c.id === cur.id ? carga : c) : [...cargas(state), carga] };
     if (withStock) s = reserveStock(s, carga);
     return { ok: true, carga, state: s };
   }
 
   // Borra la carga entera: lo apartado vuelve al stock.
-  function deleteCarga(state, id) {
-    if (!byId(state, id)) return { ok: false, error: 'No encontré esa carga.' };
-    return { ok: true, state: releaseStock({ ...state, cargas: cargas(state).filter(c => c.id !== id) }, id) };
+  // Si ya tenía número de remito, ese número queda como remito anulado para que no falte en la serie.
+  function deleteCarga(state, id, { today = C.isoDate(new Date()), keepNumber = true } = {}) {
+    const cg = byId(state, id);
+    if (!cg) return { ok: false, error: 'No encontré esa carga.' };
+    let s = releaseStock({ ...state, cargas: cargas(state).filter(c => c.id !== id) }, id);
+    if (keepNumber && cg.number && !R.findByNumber(s, cg.number)) {
+      const why = 'Carga borrada (tenía este número reservado)';
+      const rem = { id: C.uid('rem'), number: cg.number, cargaNumber: cg.number, source: 'propio', date: cg.startDate, clientId: cg.clientId, clientName: cg.clientName,
+        units: 0, total: 0, neto: 0, iva: 0, items: [], notes: '', payTo: null, status: 'anulado', annulment: { date: today < cg.startDate ? cg.startDate : today, reason: why },
+        history: [{ date: today, what: 'Anulado: ' + why }], createdAt: today };
+      s = { ...s, remitos: [...s.remitos, rem] };
+    }
+    return { ok: true, state: s };
   }
 
   // Cierra la carga para generar el remito: saca el apartado (el remito descuenta el stock) y la borra.

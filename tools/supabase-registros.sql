@@ -61,9 +61,15 @@ begin
     newdata := it->'data';
     changed := false;
     -- Números correlativos: los da la nube al dar de alta.
-    if not is_found and not p_seed and newdata is not null and jsonb_typeof(newdata) = 'object' and not coalesce((it->>'deleted')::boolean, false) then
+    -- Las cargas reservan número de remito desde el primer día (también las viejas que todavía no tenían).
+    -- El remito que sale de una carga (o la carga borrada, que queda como remito anulado) conserva ese número.
+    if not p_seed and newdata is not null and jsonb_typeof(newdata) = 'object' and not coalesce((it->>'deleted')::boolean, false)
+       and (not is_found or (c = 'cargas' and coalesce(cur.data->>'number', '') = '')) then
       seqkey := null;
-      if c = 'remitos' and newdata->>'source' = 'propio' then
+      if c = 'remitos' and newdata->>'source' = 'propio' and coalesce(newdata->>'cargaNumber', '') <> '' and newdata->>'number' = newdata->>'cargaNumber'
+         and not exists (select 1 from public.app_records where user_id = me and coll = 'remitos' and not deleted and data->>'number' = newdata->>'number') then
+        null; -- se queda con el número que reservó su carga
+      elsif (c = 'remitos' and newdata->>'source' = 'propio') or c = 'cargas' then
         select * into sq from public.app_records where user_id = me and coll = '_' and rid = 'remitoNumbering' for update;
         sq_found := found;
         rpfx := coalesce(case when sq_found then sq.data->>'prefix' end, substring(newdata->>'number' from '^R (\d+)-'), '0001');
@@ -74,7 +80,7 @@ begin
         end if;
         if n < 1 then n := 1; end if;
         cand := 'R ' || cd_pad(rpfx::bigint, 4) || '-' || cd_pad(n, 8);
-        while exists (select 1 from public.app_records where user_id = me and coll = 'remitos' and not deleted and data->>'number' = cand) loop
+        while exists (select 1 from public.app_records where user_id = me and coll in ('remitos', 'cargas') and not deleted and data->>'number' = cand) loop
           n := n + 1; cand := 'R ' || cd_pad(rpfx::bigint, 4) || '-' || cd_pad(n, 8);
         end loop;
         if newdata->>'number' is distinct from cand then newdata := jsonb_set(newdata, '{number}', to_jsonb(cand)); changed := true; end if;

@@ -84,3 +84,31 @@ test('monto cargado por día, sumando todos los clientes', () => {
   assert.strictEqual(d[1].total, rem * 2 + buzo);
   assert.strictEqual(d[1].units, 3);
 });
+
+test('la carga reserva su número de remito desde el primer día', () => {
+  let s = base(); const [ana, bea] = s.clients.map(c => c.id);
+  s = G.saveCarga(s, { clientId: ana, lines: [ln(s, 'Remera', 1)], today: '2026-12-01' }).state;
+  const n1 = G.openFor(s, ana).number;
+  assert.strictEqual(n1, 'R 0001-00000001');
+  // Un remito común que sale mientras tanto toma el siguiente.
+  let r = R.createRemito(s, { date: '2026-12-02', clientId: bea, total: '5000' }); s = r.state;
+  assert.strictEqual(r.remito.number, 'R 0001-00000002');
+  // Sumar a la carga otro día no cambia el número.
+  s = G.saveCarga(s, { clientId: ana, lines: [...G.openFor(s, ana).lines, ln(s, 'Buzo', 1)], today: '2026-12-03' }).state;
+  assert.strictEqual(G.openFor(s, ana).number, n1);
+  assert.deepStrictEqual(R.missingNumbers(s), []);
+  // Al generar el remito, sale con el número de la carga y la numeración no se mueve.
+  const cg = G.openFor(s, ana); s = G.closeCarga(s, cg.id);
+  r = R.createRemito(s, { date: '2026-12-05', clientId: ana, lines: cg.lines, number: cg.number }); assert.ok(r.ok); s = r.state;
+  assert.strictEqual(r.remito.number, n1); assert.strictEqual(r.remito.cargaNumber, n1);
+  assert.strictEqual(s.remitoNumbering.next, 3);
+  // Una carga que se borra deja su número como remito anulado: no queda un hueco.
+  s = G.saveCarga(s, { clientId: bea, lines: [ln(s, 'Remera', 1)], today: '2026-12-06' }).state;
+  const n3 = G.openFor(s, bea).number; assert.strictEqual(n3, 'R 0001-00000003');
+  s = R.createRemito(s, { date: '2026-12-06', clientId: ana, total: '1000' }).state; // el 4
+  s = G.deleteCarga(s, G.openFor(s, bea).id, { today: '2026-12-07' }).state;
+  const anul = R.findByNumber(s, n3);
+  assert.strictEqual(anul.status, 'anulado'); assert.strictEqual(anul.total, 0);
+  assert.deepStrictEqual(R.missingNumbers(s), []);
+  assert.strictEqual(X.clientAccount(s, bea).debt, 5000);
+});

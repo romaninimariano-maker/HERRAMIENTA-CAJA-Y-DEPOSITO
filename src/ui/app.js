@@ -93,6 +93,9 @@
   window.CadeloRemoto = changed => { if (changed) { state = load(); lastSaved = state; } remotePaint(); };
   // Remito hecho acá que todavía no tiene el número confirmado por la nube.
   const numPending = r => !!(r && r.source === 'propio' && window.Nube && typeof window.Nube.pending === 'function' && window.Nube.pending('remitos', r.id));
+  // Número de remito que reservó la carga (va en la bolsa). Provisorio hasta que la nube lo confirma.
+  const cargaPending = cg => !!(cg && window.Nube && typeof window.Nube.pending === 'function' && window.Nube.pending('cargas', cg.id));
+  const cargaNum = cg => cg && cg.number ? cg.number + (cargaPending(cg) ? ' (provisorio)' : '') : 'Se numera al guardar la carga';
   const pendingMsg = () => (window.Nube && window.Nube.isOnline && !window.Nube.isOnline() ? 'Sin internet: el número se confirma cuando vuelva la conexión.' : 'La nube está dando el número: un segundo.');
   // Regla: nunca deuda y saldo a favor juntos; si pasa, se descuenta solo.
   function settle(s) { const r = X.settleCredits(s, today()); return r.settled.length ? r.state : s; }
@@ -2613,13 +2616,13 @@
     return h('div', { class: 'stack', id: 'cargas-open', style: 'gap:8px;padding:10px 0 2px' },
       h('p', { class: 'small muted' }, 'Tocá una para seguir cargando o generar el remito.'),
       exportBar('cargas', () => ({ file: 'cargas-abiertas', title: 'Cargas abiertas', subtitle: 'al ' + fmtDate(today()),
-        cols: [['Cliente', 'text'], ['Desde', 'text'], ['Días', 'num'], ['Unidades', 'num'], ['Total', 'money'], ['Estado', 'text']],
-        rows: l.map(x => [x.name, fmtDate(x.carga.startDate), x.days, x.units, x.total, x.overdue ? 'Pasó los ' + x.limit + ' días' : 'En término']),
-        total: ['Total (' + plural(l.length, 'carga', 'cargas') + ')', '', null, C.round2(l.reduce((t2, x) => t2 + x.units, 0)), C.round2(l.reduce((t2, x) => t2 + x.total, 0)), ''] })),
+        cols: [['Remito N°', 'text'], ['Cliente', 'text'], ['Desde', 'text'], ['Días', 'num'], ['Unidades', 'num'], ['Total', 'money'], ['Estado', 'text']],
+        rows: l.map(x => [x.carga.number ? cargaNum(x.carga) : '', x.name, fmtDate(x.carga.startDate), x.days, x.units, x.total, x.overdue ? 'Pasó los ' + x.limit + ' días' : 'En término']),
+        total: ['Total (' + plural(l.length, 'carga', 'cargas') + ')', '', '', null, C.round2(l.reduce((t2, x) => t2 + x.units, 0)), C.round2(l.reduce((t2, x) => t2 + x.total, 0)), ''] })),
       h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
         h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', null, 'Desde'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'))),
         h('tbody', null, l.map(x => h('tr', { tabindex: '0', onclick: () => startCarga(x.carga.clientId), onkeydown: e => { if (e.key === 'Enter') startCarga(x.carga.clientId); } },
-          h('td', null, h('strong', null, x.name), h('div', null, h('span', { class: 'pill ' + (x.overdue ? 'pill-warn' : 'pill-plain'), style: 'white-space:nowrap' }, x.overdue ? 'Pasó ' + x.days + ' días' : x.days ? plural(x.days, 'día', 'días') : 'Hoy'))),
+          h('td', null, h('strong', null, x.name), h('div', { class: 'small muted num' }, x.carga.number ? cargaNum(x.carga) : 'Sin número (se numera al guardar)'), h('div', null, h('span', { class: 'pill ' + (x.overdue ? 'pill-warn' : 'pill-plain'), style: 'white-space:nowrap' }, x.overdue ? 'Pasó ' + x.days + ' días' : x.days ? plural(x.days, 'día', 'días') : 'Hoy'))),
           h('td', { class: 'num small', style: 'white-space:nowrap' }, fmtDate(x.carga.startDate)),
           h('td', { class: 'r num' }, qtyTxt(x.units)), h('td', { class: 'r', style: 'white-space:nowrap' }, money(x.total))))))),
       days.length ? h('div', { class: 'stack', id: 'cargas-dias', style: 'gap:6px;margin-top:6px' },
@@ -2682,8 +2685,11 @@
     const submit = () => {
       if (noStock()) return;
       const fromCarga = !!(d.cargaId && G.byId(state, d.cargaId));
+      const cgNow = fromCarga ? G.byId(state, d.cargaId) : null;
+      // Sale con el número que reservó la carga (si la nube ya lo confirmó).
+      const keepNum = cgNow && cgNow.number && !cargaPending(cgNow) ? cgNow.number : null;
       const base = d.cargaId && G.byId(state, d.cargaId) ? G.closeCarga(state, d.cargaId) : state;
-      const r = R.createRemito(base, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null, discount: dscArg(d.dsc) });
+      const r = R.createRemito(base, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null, discount: dscArg(d.dsc), number: keepNum });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
       flash = null; draft = null; state = K.touchRecent(r.state, d.clientId); state = { ...state, ui: { ...state.ui, lastAlias: d.aliasAcc || null } };
       if (C.has(state, 'stock')) state = S.applyRemito(state, r.remito);
@@ -2696,8 +2702,8 @@
     const saveC = () => { if (noStock()) return;
       if (dscArg(d.dsc)) { flash = { kind: 'error', text: 'El descuento al total se aplica solo al generar el remito: la carga no lo guarda. Sacalo con «Ocultar y sacar el descuento» o tocá «Generar remito».' }; render(); scrollTop(); return; } const r = G.saveCarga(state, { clientId: d.clientId, lines: d.lines, today: today(), withStock: C.has(state, 'stock') });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-      const nm = (clientById(d.clientId) || {}).name || ''; flash = null; draft = null; remitoUI = { mode: 'list' }; set(K.touchRecent(r.state, d.clientId)); scrollTop(); toast('Carga de ' + nm + ' guardada'); };
-    const delC = () => { const r = G.deleteCarga(state, d.cargaId); if (!r.ok) return; confirming = null; draft = null; remitoUI = { mode: 'list' }; set(r.state); toast('Carga borrada: lo apartado volvió al stock'); };
+      const nm = (clientById(d.clientId) || {}).name || ''; flash = null; draft = null; remitoUI = { mode: 'list' }; set(K.touchRecent(r.state, d.clientId)); scrollTop(); toast('Carga de ' + nm + ' guardada · Remito ' + cargaNum(r.carga)); };
+    const delC = () => { const delCg = G.byId(state, d.cargaId) || {}, delNum = cargaPending(delCg) ? null : delCg.number; const r = G.deleteCarga(state, d.cargaId, { today: today(), keepNumber: !!delNum }); if (!r.ok) return; confirming = null; draft = null; remitoUI = { mode: 'list' }; set(r.state); toast('Carga borrada: lo apartado volvió al stock' + (delNum ? '. El ' + delNum + ' queda como remito anulado' : '')); };
     const openC = cli && G.openFor(state, cli.id);
     const lineRow = (l, i) => h('tr', null,
       l.articleId ? h('td', null, h('strong', null, l.desc), (() => { const a = articleById(l.articleId); const q = a ? C.round2(S.stockOf(state, a.id) + (d.cargaId ? G.reservedIn(state, d.cargaId, a.id) : 0)) : 0; const want = C.round2(d.lines.filter(x => x.articleId === l.articleId).reduce((t, x) => t + (Number(String(x.qty).replace(',', '.')) || 0), 0));
@@ -2710,7 +2716,8 @@
       h('td', { class: 'r', style: 'width:44px' }, d.lines.length > 1 || l.articleId ? h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar línea', onclick: () => { d.lines.splice(i, 1); render(); } }, '×') : null));
     return h('div', { class: 'page' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { remitoUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a remitos')),
-      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, d.carga ? 'Carga' : 'Generar remito'), d.carga ? h('h1', null, cli ? cli.name : 'Nueva carga') : h('h1', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)))),
+      h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, d.carga ? 'Carga' : 'Generar remito'), d.carga ? h('h1', null, cli ? cli.name : 'Nueva carga') : h('h1', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)),
+        d.carga && cli ? (() => { const cg = d.cargaId && G.byId(state, d.cargaId); return h('div', { class: 'carga-num', id: 'carga-num' }, h('span', { class: 'small muted' }, 'Remito N° (va en la bolsa)'), h('strong', { class: 'num' }, cg ? cargaNum(cg) : 'Se numera al guardar la carga')); })() : null)),
       d.carga ? h('div', { class: 'msg info' + (cli ? (d.cargaId && G.byId(state, d.cargaId) ? ' m-compact' : ' m-hide') : ''), id: 'carga-info' }, d.cargaId && G.byId(state, d.cargaId) ? (() => { const cg = G.byId(state, d.cargaId); const t = G.totals(cg); return ['Carga abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Seguís sumando.']; })()
         : 'Sumá artículos y guardá la carga. Podés volver otro día a seguir cargando; cuando termina el ciclo, generás el remito con todo junto.') : null,
       !d.carga && openC ? h('div', { class: 'msg warn row between', id: 'rem-has-carga' }, h('span', null, cli.name + ' tiene una carga abierta desde el ' + fmtDate(openC.startDate) + '.'), h('button', { type: 'button', id: 'rem-go-carga', onclick: () => startCarga(cli.id) }, 'Abrir la carga')) : null,
@@ -3839,7 +3846,7 @@
     const t = cg ? G.totals(cg) : null;
     const lim = G.daysFor(state, c.id);
     return h('section', { class: 'card', id: 'cli-carga' }, h('h3', null, 'Carga'),
-      cg ? h('div', { class: 'msg ' + (G.listOpen(state, today()).find(x => x.carga.id === cg.id).overdue ? 'warn' : 'info') + ' row between' }, h('span', null, 'Carga abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Todavía no es deuda.'),
+      cg ? h('div', { class: 'msg ' + (G.listOpen(state, today()).find(x => x.carga.id === cg.id).overdue ? 'warn' : 'info') + ' row between' }, h('span', null, 'Carga ', h('strong', { class: 'num' }, cargaNum(cg)), ', abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Todavía no es deuda.'),
           null)
         : h('p', { class: 'muted small' }, 'No tiene una carga abierta.'),
       h('p', { class: 'small muted' }, 'Avisa si la carga lleva más de ' + plural(lim, 'día', 'días') + (c.cargaDays ? ' (propio de este cliente).' : ' (el general de Configuración).') + ' Se cambia en «Modificar datos».'));
