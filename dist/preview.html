@@ -5952,7 +5952,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : storagePct() >= 70 ? h('a', { class: 'msg warn', href: '#configuracion', id: 'side-space' }, 'Espacio usado: ' + storagePct() + ' %. Mirá Configuración → Espacio.') : null,
           h('span', null, window.Nube ? 'Datos guardados en tu cuenta, en la nube.' : 'Datos guardados en este navegador.'),
           downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
-      h('main', { class: 'main' }, practiceMark(), state.business && state.business.practice ? h('div', { class: 'edition-band practica', id: 'edition-band' }, 'CUENTA DE PRÁCTICA · lo que cargues acá no es de verdad') : h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo · versión de prueba en la nube' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
+      h('main', { class: 'main' }, practiceMark(), state.business && state.business.practice ? h('div', { class: 'edition-band practica', id: 'edition-band' }, 'CUENTA DE PRÁCTICA · lo que cargues acá no es de verdad') : h('div', { class: 'edition-band ' + (EDITION.real || EDITION.cloud ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? ('Cadelo ' + C.cleanName((state.business && state.business.name) || '')).trim().toUpperCase() : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
   }
 
   // Al entrar a una sección desde el menú, vuelve a su pantalla principal.
