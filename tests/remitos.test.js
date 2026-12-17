@@ -177,7 +177,7 @@ test('el renglón del remito guarda el código del artículo y se busca por cód
   assert.strictEqual(R2.filterRemitos(r.state, { q: 'zzz' }).length, 0);
 });
 
-test('remitos sin descargar, en $ 0 y los de hoy', () => {
+test('remitos sin enviar, en $ 0 y los de hoy', () => {
   let s = C.emptyState('2026-12-16');
   s = K.addClient(s, { name: 'Cliente Inventada' }, { force: true }).state;
   const cl = s.clients[0].id;

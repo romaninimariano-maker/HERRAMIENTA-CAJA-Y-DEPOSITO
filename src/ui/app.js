@@ -1882,7 +1882,7 @@
           exp ? ['warn', 'Hay ' + C.formatMoney(exp) + ' de saldos a favor vencidos: dalos de baja o respetalos.', '#caja', go] : null]; })(),
       b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
       gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
-      R.notSent(state).length ? ['warn', plural(R.notSent(state).length, 'remito hecho en Cadelo no se descargó', 'remitos hechos en Cadelo no se descargaron') + ' (se entiende que no se mandaron).', '#remitos', () => { remitoUI = { mode: 'mandar' }; }] : null,
+      R.notSent(state).length ? ['warn', plural(R.notSent(state).length, 'remito hecho en Cadelo sin enviar', 'remitos hechos en Cadelo sin enviar') + ' (no se descargaron ni se mandaron).', '#remitos', () => { remitoUI = { mode: 'mandar' }; }] : null,
       ...(() => { const l = G.listOpen(state, td); if (!l.length) return []; const ov = l.filter(x => x.overdue), tot = C.round2(l.reduce((t2, x) => t2 + x.total, 0));
         return [[ov.length ? 'warn' : 'info', 'Cargas abiertas: ' + plural(l.length, 'carga', 'cargas') + ' por ' + C.formatMoney(tot) + (ov.length ? ' · ' + (ov.length === 1 ? 'la de ' + ov[0].name + ' lleva ' + ov[0].days + ' días' : plural(ov.length, 'pasó', 'pasaron') + ' los días de aviso') : '') + '. Generá los remitos.', '#remitos', () => { remitoUI = { mode: 'list', cargasOpen: true }; }]]; })(),
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
@@ -2464,7 +2464,7 @@
     if (m === 'devol') return viewDevolCambio();
     const ns = R.notSent(state), zero = R.zeroAmount(state), hoy = R.madeOn(state, today());
     const cargas = G.listOpen(state, today()), cOver = cargas.filter(x => x.overdue).length;
-    const VIEWS = { sindesc: ['Sin descargar', ns], cero: ['En $ 0', zero], hoy: ['Hechos hoy', hoy.list] };
+    const VIEWS = { sindesc: ['Sin enviar', ns], cero: ['En $ 0', zero], hoy: ['Hechos hoy', hoy.list] };
     const view = remFilter.view && VIEWS[remFilter.view] ? remFilter.view : null;
     const base = R.filterRemitos(state, remFilter);
     const list = view ? (() => { const ids = new Set(VIEWS[view][1].map(r => r.id)); return base.filter(r => ids.has(r.id)); })() : base;
@@ -2484,7 +2484,7 @@
       cargas.length ? cargasBox(cargas) : null,
       state.remitos.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
         h('div', { class: 'alert-list' },
-          alertRow('al-sindesc', ns.length ? 'warn' : 'ok', ns.length ? plural(ns.length, 'remito sin descargar', 'remitos sin descargar') : 'Todos los remitos hechos en Cadelo se descargaron o se mandaron', ns.length ? 'Si no se descargó, se entiende que no se mandó.' : '', ns.length ? () => goView('sindesc') : null, view === 'sindesc'),
+          alertRow('al-sindesc', ns.length ? 'warn' : 'ok', ns.length ? plural(ns.length, 'remito sin enviar', 'remitos sin enviar') : 'Todos los remitos hechos en Cadelo se enviaron', ns.length ? 'Si no se descargó ni se mandó, se entiende que no se envió.' : '', ns.length ? () => goView('sindesc') : null, view === 'sindesc'),
           ns.length ? h('div', { class: 'row', style: 'padding:2px 0 6px 22px' }, h('button', { type: 'button', class: 'primary', id: 'rem-mandar', onclick: () => { remitoUI = { mode: 'mandar' }; flash = null; render(); } }, 'Mandarlos uno por uno')) : null,
           alertRow('al-gaps', gaps.length ? 'warn' : 'ok', gaps.length ? 'Faltan ' + plural(gaps.reduce((t2, g) => t2 + g.count, 0), 'número de remito', 'números de remito') + ' en la serie' : 'No faltan números de remito', gaps.length ? 'Puede ser un remito anulado en tu sistema o uno que no se exportó.' : '', gaps.length ? () => { remitoUI = { ...remitoUI, gapsOpen: !remitoUI.gapsOpen }; render(); } : null, !!remitoUI.gapsOpen),
           gaps.length && remitoUI.gapsOpen ? h('p', { class: 'small', id: 'al-gaps-detail' }, gaps.map(g => g.series + ': ' + g.numbers.slice(0, 40).join(', ') + (g.count > 40 ? ' y ' + (g.count - 40) + ' más' : '')).join(' · ')) : null,
@@ -2511,7 +2511,7 @@
               h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Número'), h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Origen'), h('th', null, 'Estado'))),
               h('tbody', null, list.slice(0, remLimit).map(r => h('tr', { tabindex: '0', onclick: () => openRemito(r.id), onkeydown: e => { if (e.key === 'Enter') openRemito(r.id); } },
                 h('td', { class: 'num small' }, fmtDate(r.date)), h('td', { class: 'num small' }, r.number), h('td', null, clientNameOf(r)),
-                h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, h('span', { class: 'pill ' + (r.source === 'propio' ? 'pill-info' : 'pill-plain') }, r.source === 'propio' ? 'Cadelo' : 'Importado')), h('td', null, statusPill(r), numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Número a confirmar') : r.source === 'propio' && r.status === 'vigente' && !r.sent ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Sin descargar') : null)))))),
+                h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), h('td', null, h('span', { class: 'pill ' + (r.source === 'propio' ? 'pill-info' : 'pill-plain') }, r.source === 'propio' ? 'Cadelo' : 'Importado')), h('td', null, statusPill(r), numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Número a confirmar') : r.source === 'propio' && r.status === 'vigente' && !r.sent ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Sin enviar') : null)))))),
             list.length > remLimit ? h('button', { type: 'button', class: 'ghost', onclick: () => { remLimit += 200; render(); } }, 'Mostrar más (' + (list.length - remLimit) + ' restantes)') : null]));
   }
 
@@ -2533,7 +2533,7 @@
                  link ? h('a', { class: 'btn', id: 'mandar-wa-' + r.id, href: link, target: '_blank', rel: 'noopener', onclick: () => setTimeout(() => markSentNow(r.id, 'whatsapp'), 0) }, 'WhatsApp') : null],
             h('button', { type: 'button', class: 'ghost', id: 'mandar-ok-' + r.id, onclick: () => markSentNow(r.id, 'manual') }, 'Ya lo mandé'),
             h('button', { type: 'button', class: 'ghost', onclick: () => openRemito(r.id) }, 'Ver')));
-      })) : h('div', { class: 'empty' }, h('h3', null, 'Listo'), h('p', null, 'Todos los remitos hechos en Cadelo se descargaron o se mandaron.')));
+      })) : h('div', { class: 'empty' }, h('h3', null, 'Listo'), h('p', null, 'Todos los remitos hechos en Cadelo se enviaron.')));
   }
 
   // Descarga en masa: todos los remitos de un rango de fechas, en un ZIP con una imagen por remito.
@@ -2840,8 +2840,8 @@
       numPending(r) ? h('div', { class: 'msg warn', id: 'rem-numpend' }, h('strong', null, 'Número a confirmar. '), pendingMsg(), ' Hasta entonces no se puede descargar ni mandar.') : null,
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       remitoUI.justCreated ? h('div', { class: 'msg info row between' }, h('span', null, h('strong', null, 'Remito guardado. '), numPending(r) ? 'Cuando tenga el número confirmado lo podés descargar o mandar; el pago lo podés asentar ya.' : 'Lo podés descargar, mandar o asentar el pago ahora o cuando quieras desde Remitos.'), h('button', { type: 'button', class: 'primary', id: 'rem-done', onclick: () => { if (!r.sent && !numPending(r) && confirming !== 'rem-done-' + r.id) { confirming = 'rem-done-' + r.id; render(); return; } confirming = null; remitoUI = exitList(); render(); scrollTop(); toast('Remito guardado'); } }, toCargas ? 'Guardar y seguir con las cargas' : 'Guardar y salir')) : null,
-      remitoUI.justCreated && !r.sent && confirming === 'rem-done-' + r.id ? h('div', { class: 'msg warn row between', id: 'rem-done-warn' }, h('span', null, h('strong', null, 'Ojo: '), 'este remito no se descargó. ¿Lo descargás ahora?'),
-        h('div', { class: 'row' }, downloads ? h('button', { type: 'button', class: 'primary', onclick: () => { confirming = null; downloadRemito(r); } }, 'Descargar') : null, h('button', { type: 'button', id: 'rem-done-anyway', onclick: () => { confirming = null; remitoUI = exitList(); render(); scrollTop(); toast('Remito guardado sin descargar'); } }, 'Salir igual'))) : null,
+      remitoUI.justCreated && !r.sent && confirming === 'rem-done-' + r.id ? h('div', { class: 'msg warn row between', id: 'rem-done-warn' }, h('span', null, h('strong', null, 'Ojo: '), 'este remito todavía no se envió. ¿Lo descargás ahora?'),
+        h('div', { class: 'row' }, downloads ? h('button', { type: 'button', class: 'primary', onclick: () => { confirming = null; downloadRemito(r); } }, 'Descargar') : null, h('button', { type: 'button', id: 'rem-done-anyway', onclick: () => { confirming = null; remitoUI = exitList(); render(); scrollTop(); toast('Remito guardado sin enviar'); } }, 'Salir igual'))) : null,
       h('div', { class: 'remito-layout' },
         h('section', { class: 'card' },
           h('dl', { class: 'kv' },
@@ -2873,7 +2873,7 @@
             r.status === 'vigente' && !remitoUI.annul && !remitoUI.fix ? h('button', { type: 'button', class: 'danger', id: 'rem-annul', onclick: () => { remitoUI = { ...remitoUI, annul: { date: C.isoDate(new Date()), reason: '' } }; render(); } }, 'Anular') : null),
           h('p', { class: 'small muted' }, canShareFiles() ? '«Compartir» abre WhatsApp con la imagen del remito ya adjunta: elegí el contacto y enviá.' : 'WhatsApp abre el chat con el mensaje escrito: adjuntá la imagen descargada y enviá.'),
           r.source === 'propio' && r.status === 'vigente' && !numPending(r) ? (r.sent ? h('p', { class: 'small', id: 'rem-sent' }, h('span', { class: 'pill pill-ok' }, R.SENT_HOW[r.sent.how]), ' el ' + fmtDate(r.sent.date))
-            : h('div', { class: 'msg warn row between', id: 'rem-notsent' }, h('span', null, 'Este remito todavía no se descargó ni se mandó.'), h('button', { type: 'button', id: 'rem-sent-manual', onclick: () => markSentNow(r.id, 'manual') }, 'Ya lo mandé de otra forma'))) : null,
+            : h('div', { class: 'msg warn row between', id: 'rem-notsent' }, h('span', null, 'Este remito todavía no se envió (no se descargó ni se mandó).'), h('button', { type: 'button', id: 'rem-sent-manual', onclick: () => markSentNow(r.id, 'manual') }, 'Ya lo mandé de otra forma'))) : null,
           remitoUI.annul && r.status === 'vigente' ? annulForm() : null,
           remitoUI.fix && r.status === 'vigente' ? fixForm(r) : null),
         h('section', { class: 'card remito-preview' }, h('span', { class: 'small muted' }, 'Así se ve el remito'), img)));
