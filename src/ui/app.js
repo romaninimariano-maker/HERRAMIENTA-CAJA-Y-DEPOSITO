@@ -423,7 +423,12 @@
             h('input', { id: 'rem-prefix', type: 'text', inputmode: 'numeric', value: n.prefix, onchange: e => apply(C.setNumbering(state, { prefix: e.target.value })) })),
           h('label', { class: 'field', for: 'rem-next' }, 'Próximo número', h('span', { class: 'hint' }, 'Si venías numerando en otro sistema, seguí desde ahí'),
             h('input', { id: 'rem-next', type: 'text', inputmode: 'numeric', value: String(n.next), onchange: e => apply(C.setNumbering(state, { next: e.target.value })) }))),
-        h('div', { class: 'msg info' }, 'Tu próximo remito va a salir con el número ', h('strong', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)), '. Los números siguen solos, uno tras otro.'));
+        h('div', { class: 'msg info' }, 'Tu próximo remito va a salir con el número ', h('strong', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)), '. Los números siguen solos, uno tras otro.'),
+        h('div', { class: 'stack', style: 'gap:6px', id: 'cfg-upd-color' },
+          h('span', { style: 'font-weight:600' }, 'Color de la leyenda «Actualizado»', h('span', { class: 'muted small', style: 'font-weight:450' }, ' · Sale en el remito que se corrige después de mandárselo a la clienta. Elegí uno que resalte.')),
+          h('div', { class: 'row' }, Object.entries(UPD_COLORS).map(([k, [lbl, col]]) => h('button', { type: 'button', id: 'upd-color-' + k, class: 'chip toggle', 'aria-pressed': String(updKey() === k), onclick: () => apply({ ok: true, state: { ...state, business: { ...state.business, updatedColor: k } } }) },
+            h('span', { 'aria-hidden': 'true', style: 'display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:6px;vertical-align:-2px;background:' + (col || BRAND()) }), lbl))),
+          h('span', { class: 'upd-badge', id: 'upd-sample', style: 'align-self:flex-start;background:' + updColor() }, 'ACTUALIZADO EL ' + fmtDate(today()))));
     },
     alertas() {
       const rows = [
@@ -2816,8 +2821,17 @@
         discountBox(f.dsc, fixSub, 'fix'),
         h('p', { class: 'small' }, 'Antes: ' + C.formatMoney(r.total) + ' · Ahora: ', h('strong', { id: 'fix-new-total' }, C.formatMoney(fixTotal)), ' (' + lt.units + ' unidades)')]
       : h('div', { class: 'grid2' },
-          h('label', { class: 'field', for: 'fix-units' }, 'Unidades', h('input', { id: 'fix-units', type: 'text', inputmode: 'numeric', class: 'money', value: f.units, oninput: e => { f.units = e.target.value.replace(/\D/g, ''); } })),
-          h('label', { class: 'field', for: 'fix-total' }, 'Importe total', f.dsc && String(f.dsc.value || '').trim() ? h('span', { class: 'hint' }, 'Antes del descuento') : null, h('input', { id: 'fix-total', type: 'text', inputmode: 'decimal', class: 'money', value: f.total, onchange: e => { f.total = e.target.value; render(); } }))),
+          h('label', { class: 'field', for: 'fix-units' }, 'Unidades', h('input', { id: 'fix-units', type: 'text', inputmode: 'numeric', class: 'money', value: f.units, oninput: e => {
+            f.units = e.target.value.replace(/\D/g, '');
+            // Remito sin artículos: si cambian las unidades, el importe se recalcula al mismo precio por unidad (se puede cambiar a mano).
+            const u0 = Number(r.units) || 0, u1 = Number(f.units) || 0, base = r.subtotal != null ? r.subtotal : r.total;
+            if (u0 > 0 && u1 > 0 && !f.totalTouched) {
+              f.total = C.formatMoney(C.round2(base / u0 * u1)).replace('$ ', '');
+              const ti = document.getElementById('fix-total'); if (ti) ti.value = f.total;
+              const hi = document.getElementById('fix-recalc'); if (hi) hi.textContent = u1 === u0 ? '' : 'Recalculado a ' + C.formatMoney(C.round2(base / u0)) + ' por unidad. Si no es así, cambialo.';
+            } } })),
+          h('label', { class: 'field', for: 'fix-total' }, 'Importe total', f.dsc && String(f.dsc.value || '').trim() ? h('span', { class: 'hint' }, 'Antes del descuento') : null, h('input', { id: 'fix-total', type: 'text', inputmode: 'decimal', class: 'money', value: f.total, oninput: e => { f.total = e.target.value; f.totalTouched = true; }, onchange: e => { f.total = e.target.value; f.totalTouched = true; render(); } }),
+            h('span', { class: 'hint', id: 'fix-recalc', style: 'color:var(--warn)' }, ''))),
       detailed ? null : discountBox(f.dsc, fixSub, 'fix'),
       h('label', { class: 'field', for: 'fix-reason' }, 'Motivo', h('span', { class: 'hint' }, 'Opcional. Por ejemplo: la cliente sacó una prenda'), h('input', { id: 'fix-reason', type: 'text', value: f.reason, oninput: e => { f.reason = e.target.value; } })),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'fix-save', onclick: go }, 'Guardar corrección'), h('button', { type: 'button', onclick: () => { remitoUI = { mode: 'detalle', id: r.id }; flash = null; render(); } }, 'Cancelar')));
@@ -2852,7 +2866,7 @@
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'rem-back', onclick: () => { remitoUI = exitList(); flash = null; render(); scrollTop(); } }, toCargas ? '← Volver a las cargas' : '← Volver a remitos')),
       h('div', { class: 'page-head' },
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, r.source === 'propio' ? 'Remito hecho en Cadelo' : 'Remito importado' + (r.sourceName ? ' · ' + r.sourceName : ' de otro sistema')), h('h1', { class: 'num' }, r.number, numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:8px;font-size:14px;vertical-align:middle', id: 'rem-provisorio' }, 'provisorio') : null,
-          R.updatedOn(r) && r.status !== 'anulado' ? h('span', { class: 'pill pill-info', style: 'margin-left:8px;font-size:14px;vertical-align:middle', id: 'rem-actualizado' }, 'Actualizado el ' + fmtDate(R.updatedOn(r))) : null)),
+          R.updatedOn(r) && r.status !== 'anulado' ? h('span', { class: 'upd-badge', style: 'margin-left:8px;font-size:14px;vertical-align:middle;background:' + updColor(), id: 'rem-actualizado' }, 'Actualizado el ' + fmtDate(R.updatedOn(r))) : null)),
         statusPill(r)),
       numPending(r) ? h('div', { class: 'msg warn', id: 'rem-numpend' }, h('strong', null, 'Número a confirmar. '), pendingMsg(), ' Hasta entonces no se puede descargar ni mandar.') : null,
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
@@ -2926,7 +2940,11 @@
     g.fillStyle = '#142624'; g.font = M('600', 28); g.fillText(r.number, W - pad, y + 70);
     g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText('Fecha: ' + fmtDate(r.date), W - pad, y + 106);
     // Remito modificado: leyenda para diferenciarlo del que se mandó antes.
-    const upd = R.updatedOn(r); if (upd && r.status !== 'anulado') { g.fillStyle = BRAND(); g.font = F('800', 24); g.fillText('ACTUALIZADO EL ' + fmtDate(upd), W - pad, y + 142); }
+    const upd = R.updatedOn(r); if (upd && r.status !== 'anulado') {
+      const txt = 'ACTUALIZADO EL ' + fmtDate(upd); g.font = F('800', 24); const tw = g.measureText(txt).width;
+      g.fillStyle = updColor(); g.beginPath(); if (g.roundRect) g.roundRect(W - pad - tw - 28, y + 118, tw + 28, 38, 8); else g.rect(W - pad - tw - 28, y + 118, tw + 28, 38); g.fill();
+      g.fillStyle = '#ffffff'; g.fillText(txt, W - pad - 14, y + 146);
+    }
     g.textAlign = 'left';
     y = 230; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y, W - pad * 2, 2);
     y += 52; g.fillStyle = '#566a67'; g.font = F('600', 22); g.fillText('CLIENTE', pad, y);
@@ -2958,7 +2976,7 @@
     }
     y += 70; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 26); g.fillText('TOTAL', W - pad - 300, y);
     g.fillStyle = '#142624'; g.font = M('600', 44); g.fillText(C.formatMoney(r.total), W - pad - 18, y + 4); g.textAlign = 'left';
-    if (r.units != null) { g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText(r.units + ' unidades', pad + 18, y); }
+    if (r.units != null) { g.fillStyle = '#566a67'; g.font = F('500', 24); g.fillText(plural(r.units, 'unidad', 'unidades'), pad + 18, y); }
     const cr = creditApplied(r);
     if (cr > 0) {
       y += 56; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('SALDO A FAVOR APLICADO', W - pad - 300, y);
@@ -4402,6 +4420,10 @@
     else if (themeForcedDark) { document.documentElement.removeAttribute('data-theme'); themeForcedDark = false; }
   }
   const BRAND = () => C.themeColors((state.ui && state.ui.theme) || null).light.accent;
+  // Color de la leyenda «Actualizado» (lo elige el negocio en Configuración → Remitos). Rojo de entrada, para que resalte.
+  const UPD_COLORS = { rojo: ['Rojo', '#c62828'], naranja: ['Naranja', '#e65100'], azul: ['Azul', '#1565c0'], violeta: ['Violeta', '#6a1b9a'], negro: ['Negro', '#142624'], marca: ['El de tu app', null] };
+  const updKey = () => (state.business && UPD_COLORS[state.business.updatedColor] ? state.business.updatedColor : 'rojo');
+  const updColor = () => UPD_COLORS[updKey()][1] || BRAND();
   // Color principal del logo: el más vivo que no sea casi blanco.
   function logoColor(src) {
     return loadImage(src).then(im => {
