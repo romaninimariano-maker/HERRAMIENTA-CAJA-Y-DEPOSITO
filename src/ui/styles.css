@@ -386,8 +386,9 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   body.printing-labels > *:not(#print-labels) { display: none !important; }
   body.printing-labels #print-labels { display: block; }
   body.printing-labels { margin: 0; padding: 0; background: #fff; }
-  #print-labels .lbl { break-after: page; page-break-after: always; }
-  #print-labels .lbl:last-child { break-after: auto; page-break-after: auto; }
+  #print-labels .lbl-hoja { width: 17mm; height: 54mm; position: relative; overflow: hidden; break-after: page; page-break-after: always; }
+  #print-labels .lbl-hoja:last-child { break-after: auto; page-break-after: auto; }
+  #print-labels .lbl-hoja .lbl { position: absolute; top: 0; left: 0; transform-origin: top left; transform: translate(17mm, 0) rotate(90deg); }
 }
 
 /* Ayuda: botón fijo abajo a la derecha y ventana con preguntas, pasos y fotos. */

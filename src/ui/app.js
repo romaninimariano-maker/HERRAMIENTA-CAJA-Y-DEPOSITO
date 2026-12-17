@@ -1256,8 +1256,9 @@
   function printLabels(list) {
     document.getElementById('print-labels')?.remove(); document.getElementById('lbl-page')?.remove();
     const box = h('div', { id: 'print-labels' });
-    for (const it of list) for (let i = 0; i < it.qty; i++) box.append(labelEl(it.a));
-    const st = h('style', { id: 'lbl-page' }, '@page{size:' + LB.SIZE.w + 'mm ' + LB.SIZE.h + 'mm;margin:0}');
+    // La Brother toma el DK-1204 parado (17 mm de ancho × 54 mm de largo): cada hoja va parada y la etiqueta, girada.
+    for (const it of list) for (let i = 0; i < it.qty; i++) box.append(h('div', { class: 'lbl-hoja' }, labelEl(it.a)));
+    const st = h('style', { id: 'lbl-page' }, '@page{size:' + LB.SIZE.h + 'mm ' + LB.SIZE.w + 'mm;margin:0}');
     document.head.append(st); document.body.append(box); document.body.classList.add('printing-labels');
     const done = () => { document.body.classList.remove('printing-labels'); box.remove(); st.remove(); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
@@ -1278,7 +1279,7 @@
     return h('div', { class: 'lbl-overlay', id: 'lbl-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Etiquetas para imprimir', onclick: e => { if (e.target.id === 'lbl-dialog') close(); } },
       h('section', { class: 'card' },
         h('div', { class: 'row between' }, h('h3', { style: 'margin:0' }, 'Etiquetas para imprimir', L.from ? h('span', { class: 'muted small', style: 'font-weight:450' }, ' · ' + L.from) : null), h('button', { type: 'button', id: 'lbl-close', onclick: close }, 'Ocultar')),
-        h('p', { class: 'small muted' }, 'Rollo Brother DK-11204 (17 × 54 mm) en la QL-800.'),
+        h('p', { class: 'small muted' }, 'Rollo DK-11204 o compatible DK 1204 (17 × 54 mm) en la QL-800. Sale parada, como la toma la Brother.'),
         L.made && L.made.length ? h('div', { class: 'msg ok', id: 'lbl-made' }, (L.made.length === 1 ? 'Se le armó código de barras a ' + L.made[0].name + ': ' + L.made[0].code : 'Se les armó código de barras a ' + L.made.length + ' artículos que no tenían') + '. Ya queda guardado en su ficha.') : null,
         phone ? h('div', { class: 'msg warn', id: 'lbl-phone' }, 'La Brother QL-800 va por cable a la compu: imprimí desde ahí. Desde el celu podés ver cómo quedan.') : null,
         h('div', { class: 'lbl-prev', id: 'lbl-preview' }, rows.length ? labelEl(rows[0].a) : null),
@@ -1292,7 +1293,8 @@
           h('ol', null,
             h('li', null, 'Imprimí desde la compu que tiene la Brother QL-800 conectada, con su programa (driver) instalado.'),
             h('li', null, 'En la ventana de imprimir, en «Destino», elegí la Brother QL-800.'),
-            h('li', null, 'En «Más opciones»: tamaño de papel 17 mm × 54 mm, márgenes «Ninguno» y escala 100 %.'),
+            h('li', null, 'En «Más opciones»: tamaño de papel «17mm x 54mm» (DK-1204), diseño «Vertical», márgenes «Ninguno» y escala 100 %.'),
+            h('li', null, 'Si la impresora tiene prendida la luz verde «Editor Lite», dejá apretado ese botón hasta que se apague: con esa luz prendida no imprime desde la compu.'),
             h('li', null, 'Mirá la vista previa: una etiqueta por hoja. Imprimí primero una de prueba y pasale la pistola.')))));
   }
 
