@@ -6341,7 +6341,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     if (currentRoute() === 'deposito' && depUI.shipId === sh.id) return null;
     const c = clientById(sh.clientId);
     return h('div', { class: 'savebar', style: 'margin-bottom:16px;max-width:980px;margin-inline:auto' }, h('span', null, h('strong', null, 'Gestión sin terminar: '), 'envío ' + sh.number + (c ? ' de ' + c.name : '') + '. Falta la preparación y el control.'),
-      h('button', { type: 'button', class: 'primary', id: 'pf-go', onclick: () => { depUI = { shipId: sh.id }; location.hash = '#deposito'; render(); } }, 'Terminar la gestión'));
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'pf-go', onclick: () => { depUI = { shipId: sh.id }; location.hash = '#deposito'; render(); } }, 'Terminar la gestión'),
+        h('button', { type: 'button', id: 'pf-later', onclick: () => { set({ ...state, pendingFlow: null }); toast('Queda en Depósito como «envío armándose»: lo retomás o lo cancelás desde ahí.'); } }, 'Dejarlo para después')));
   }
 
   /* ---------- Escalones: sumar módulos y habilitación ---------- */
@@ -9384,7 +9385,11 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           const r = D.shipmentFromCobro(state, { clientId: a.clientId, method: a.method, shipCharge: a.charge, shipAmount: a.charge === 'destino' ? (a.shipAmount || 0) : a.shipAmount, deliveryDate: a.date });
           if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
           flash = null; state = r.state; save(); goDeposit(r.shipment);
-        } }, 'Continuar con depósito →')));
+        } }, 'Continuar con depósito →')),
+        h('div', { class: 'stack', id: 'af-exit', style: 'gap:6px;border-top:1px solid var(--line, #ddd);padding-top:12px' }, h('span', { class: 'small muted' }, '¿No lo mandás ahora? El cobro ya quedó registrado.'),
+          h('div', { class: 'row' },
+            h('button', { type: 'button', id: 'af-ship-later', onclick: () => { cajaUI = { tab: 'cobrar' }; flash = null; render(); toast('Cobro registrado. ' + (pend.length === 1 ? 'El pedido queda' : 'Los pedidos quedan') + ' en Depósito sin enviar: armás el envío cuando quieras.'); } }, 'Armar el envío después'),
+            h('button', { type: 'button', id: 'af-ship-now', onclick: () => { const r = D.deliverNow(state, { clientId: a.clientId, date: today() }); if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; } flash = null; cajaUI = { tab: 'cobrar' }; set(r.state); toast('Entregado. Gestión terminada.'); } }, 'Se lo lleva ahora'))));
     }
     return h('section', { class: 'card' }, h('span', { class: 'eyebrow' }, 'Cobro registrado'), h('h3', null, '¿Cómo lo entrega?'),
       h('p', { class: 'small muted' }, plural(pend.length, 'pedido', 'pedidos') + ' de ' + (cli ? cli.name : '') + ' sin entregar: ' + pend.map(r => r.number).join(', ') + '.'),
@@ -10081,7 +10086,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
             h('td', null, r.status === 'anulado' ? h('span', { class: 'pill pill-bad' }, 'Anulado') : b.due ? h('span', { class: 'pill pill-warn' }, 'Debe ' + C.formatMoney(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago')),
             h('td', { class: 'r' }, editable && sh.remitoIds.length > 1 ? h('button', { type: 'button', class: 'icon', onclick: () => up({ remitoIds: sh.remitoIds.filter(x => x !== r.id) }) }, 'Sacar') : null)); })))),
         editable && others.length ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Otros pedidos del cliente:'), others.map(p => h('button', { type: 'button', class: 'chip toggle', onclick: () => up({ remitoIds: [...sh.remitoIds, p.remito.id] }) }, '+ ' + p.remito.number))) : null),
-      state.pendingFlow && state.pendingFlow.shipmentId === sh.id && sh.status === 'armando' ? h('div', { class: 'msg info' }, h('strong', null, 'Para terminar la gestión: '), 'completá quién preparó, quién controló, bolsas, unidades y control físico, y tocá «Marcar listo para salir».') : null,
+      state.pendingFlow && state.pendingFlow.shipmentId === sh.id && sh.status === 'armando' ? h('div', { class: 'msg info row between', id: 'sh-pf' }, h('span', null, h('strong', null, 'Para terminar la gestión: '), 'completá quién preparó, quién controló, bolsas, unidades y control físico, y tocá «Marcar listo para salir».'),
+        h('button', { type: 'button', id: 'sh-pf-later', onclick: () => { depUI = { ...(depUI.back || {}) }; set({ ...state, pendingFlow: null }); toast('Queda como «envío armándose»: lo retomás cuando quieras.'); } }, 'Dejarlo para después')) : null,
       h('section', { class: 'card' }, h('h3', null, 'Fecha de entrega'), h('input', { id: 'sh-date', type: 'date', style: 'max-width:220px', disabled: !editable, value: sh.deliveryDate || '', onchange: e => up({ deliveryDate: e.target.value || null }) })),
       h('section', { class: 'card' }, h('h3', null, 'Cómo sale'),
         h('div', { class: 'chips' }, methods.map(m => h('button', { type: 'button', class: 'chip toggle', disabled: !editable, 'aria-pressed': String(sh.method === m), onclick: () => up({ method: m }) }, m)))),
