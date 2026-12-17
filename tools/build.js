@@ -25,6 +25,7 @@ const html = r('src/index.html')
   .replace('/*MODELOS*/', () => r('src/logic/modelos.js'))
   .replace('/*RECLAMOS*/', () => r('src/logic/reclamos.js'))
   .replace('/*ETIQUETAS*/', () => r('src/logic/etiquetas.js'))
+  .replace('/*AYUDA*/', () => r('src/logic/ayuda.js'))
   .replace('/*APP*/', () => r('src/ui/app.js'));
 // Con --seed datos.json --out archivo.html arma una versión que arranca con esos datos (solo si el navegador no tiene nada guardado).
 // Esa versión lleva datos del negocio: se guarda fuera del repositorio.
@@ -55,6 +56,9 @@ if (process.argv.includes('--cloud')) {
   const web = path.join(__dirname, '..', 'web');
   fs.mkdirSync(web, { recursive: true });
   for (const f of fs.readdirSync(path.join(__dirname, '..', 'pwa'))) fs.copyFileSync(path.join(__dirname, '..', 'pwa', f), path.join(web, f));
+  // Fotos de la Ayuda (se sacan con tools/fotos-ayuda.js, con datos inventados).
+  const fotos = path.join(__dirname, '..', 'ayuda-fotos');
+  if (fs.existsSync(fotos)) { fs.mkdirSync(path.join(web, 'ayuda'), { recursive: true }); for (const f of fs.readdirSync(fotos)) if (f.endsWith('.webp')) fs.copyFileSync(path.join(fotos, f), path.join(web, 'ayuda', f)); }
   fs.writeFileSync(path.join(web, 'manifest.webmanifest'), JSON.stringify({
     name: 'Cadelo', short_name: 'Cadelo', description: 'Caja, depósito y logística', lang: 'es-AR', start_url: '/', scope: '/', display: 'standalone',
     background_color: '#000000', theme_color: '#000000',

@@ -4858,6 +4858,150 @@
       state.business.logo ? null : h('p', { class: 'small muted' }, 'Para usar los colores de tu logo, primero cargalo en los datos del negocio.'));
   }
 
+  /* ---------- Ayuda: preguntas por área, con pasos, foto del aparato y «Llevame ahí» ---------- */
+  const AY = window.CadeloAyuda;
+  let ayUI = null; // { sec, q, art, admin, sentMsg }
+  const isPhone = () => { try { return window.matchMedia('(max-width: 640px)').matches; } catch (e) { return false; } };
+  const ayDevice = () => isPhone() ? 'celu' : 'compu';
+  const ayCan = area => area === 'config' ? (!myPerms() || U.can(myPerms(), 'config')) : canArea(area);
+  const ayRead = (k, d) => { try { const t = localStorage.getItem(k); return t ? JSON.parse(t) : d; } catch (e) { return d; } };
+  const ayWrite = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* nada */ } };
+  const ayCloud = () => window.Nube && window.Nube.rest;
+  // «Llevame ahí»: deja la app en esa pantalla (lo usan también las fotos automáticas).
+  const AY_GO = {
+    'rem-list': () => { remitoUI = { mode: 'list' }; return '#remitos'; },
+    'rem-nuevo': () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; return '#remitos'; },
+    'rem-detalle': () => { const r = (state.remitos || []).filter(x => x.status === 'vigente').slice(-1)[0]; remitoUI = r ? { mode: 'detalle', id: r.id } : { mode: 'list' }; return '#remitos'; },
+    'rem-carga': () => { startCarga(null); return '#remitos'; },
+    'rem-import': () => { remitoUI = { mode: 'importar', step: 'archivo' }; return '#remitos'; },
+    'rem-devol': () => { remitoUI = { mode: 'list' }; setTimeout(() => openDevol(null, null), 0); return '#remitos'; },
+    'caja-cobrar': () => { cobroForm = newCobro(); cajaUI = { tab: 'cobrar' }; return '#caja'; },
+    'caja-mov': () => { movForm = newMov(); cajaUI = { tab: 'movimiento' }; return '#caja'; },
+    'caja-deu': () => { cajaUI = { tab: 'deudores' }; return '#caja'; },
+    'caja-arq': () => { cajaUI = { tab: 'arqueo' }; return '#caja'; },
+    'caja-movs': () => { cajaUI = { tab: 'movimientos' }; return '#caja'; },
+    'dep': () => { depUI = {}; return '#deposito'; },
+    'dep-pend': () => { depUI = { open: 'pend' }; return '#deposito'; },
+    'log': () => { logUI = {}; return '#logistica'; },
+    'log-cour': () => { logUI = { view: 'mensajeros', back: {} }; return '#logistica'; },
+    'clientes': () => { clientUI = { mode: 'list' }; return '#clientes'; },
+    'cfg-negocio': () => '#configuracion|cfg-negocio',
+    'cfg-usuarios': () => '#configuracion|cfg-usuarios',
+  };
+  function ayGo(key) {
+    const f = AY_GO[key]; if (!f) return false;
+    flash = null; confirming = null; fromReports = false;
+    const [hash, sec] = f().split('|');
+    ayUI = null;
+    if (sec) { goConfig(sec); return true; }
+    if (location.hash !== hash) location.hash = hash; else { render(); scrollTop(); }
+    return true;
+  }
+  window.CadeloAyudaGo = ayGo;
+  const ayShotSrc = (id, dev) => 'ayuda/' + id + '-' + dev + '.webp';
+  // Baja las fotos de lo que puede ver, para que la ayuda ande sin señal (las guarda el acceso directo).
+  let ayPrefetched = false;
+  function ayPrefetch() {
+    if (ayPrefetched || !window.Nube) return; ayPrefetched = true;
+    const ids = new Set(); AY.visible(ayCan).forEach(a => AY.shotsOf(a).forEach(s => ids.add(s)));
+    setTimeout(() => ids.forEach(id => { const i = new Image(); i.src = ayShotSrc(id, ayDevice()); }), 300);
+  }
+  // Preguntas sin respuesta: se anotan en la nube (o quedan en cola sin señal).
+  const AY_COLA = 'cadelo.ayuda.cola';
+  async function ayFlush() {
+    if (!ayCloud()) return;
+    const cola = ayRead(AY_COLA, []); if (!cola.length) return;
+    try { const r = await window.Nube.rest('help_questions', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(cola) }); if (r.ok) ayWrite(AY_COLA, []); } catch (e) { /* sin señal: queda en cola */ }
+  }
+  function ayRecord(text) {
+    const q = AY.question(text, { route: currentRoute(), device: ayDevice(), user: curUser() ? curUser().name : null });
+    if (!q) return false;
+    if (window.Nube && window.Nube.email) q.account = window.Nube.email();
+    ayWrite(AY_COLA, [...ayRead(AY_COLA, []), q]); ayFlush(); return true;
+  }
+  // Número de WhatsApp de soporte: vive en la nube (no en el código público). Se guarda para usarlo sin señal.
+  let ayWa = ayRead('cadelo.ayuda.wa', null), ayAdmin = false, ayConfLoaded = false;
+  async function ayLoadConf() {
+    if (ayConfLoaded || !ayCloud()) return; ayConfLoaded = true;
+    try { const r = await window.Nube.rest('app_config?key=eq.soporte_whatsapp&select=value'); if (r.ok && r.body && r.body[0]) { ayWa = String(r.body[0].value).replace(/\D/g, ''); ayWrite('cadelo.ayuda.wa', ayWa); } } catch (e) { /* nada */ }
+    try { const r = await window.Nube.rest('rpc/help_is_admin', { method: 'POST', body: '{}' }); ayAdmin = r.ok && r.body === true; } catch (e) { /* nada */ }
+    if (ayUI) render();
+  }
+  function openAyuda(sec) {
+    ayUI = { sec: sec || AY.sectionFor(currentRoute()) || 'primeros', q: '', art: null };
+    if (!AY.sections(ayCan).some(s => s.id === ayUI.sec)) ayUI.sec = 'primeros';
+    render(); ayPrefetch(); ayLoadConf(); ayFlush();
+    setTimeout(() => { const o = document.getElementById('ayuda'); if (o) o.scrollTop = 0; }, 0);
+  }
+  function ayContact(text) {
+    const t = String(text || '').trim();
+    const sent = h('div', { class: 'msg ok', id: 'ay-sent' }, ayUI.sentMsg || '');
+    return h('div', { class: 'card ay-contact', id: 'ay-contact' },
+      h('strong', null, '¿No encontraste la respuesta?'),
+      h('p', { class: 'small muted', style: 'margin:0' }, 'Escribí tu duda arriba y mandánosla. Queda anotada para mejorar esta ayuda.'),
+      h('div', { class: 'row' },
+        ayWa ? h('a', { class: 'btn primary', id: 'ay-wa', target: '_blank', rel: 'noopener', href: 'https://wa.me/' + ayWa + '?text=' + encodeURIComponent(AY.waText(t || '(contame tu duda)', { business: state.business && state.business.name, user: curUser() && curUser().name })), onclick: () => { if (t) ayRecord(t); } }, 'Escribinos por WhatsApp') : null,
+        h('button', { type: 'button', id: 'ay-send', disabled: t.length < 3, onclick: () => { if (ayRecord(t)) { ayUI.sentMsg = 'Listo, tu pregunta quedó anotada. ¡Gracias!'; render(); } } }, 'Mandar mi pregunta')),
+      ayUI.sentMsg ? sent : null);
+  }
+  function ayList(list) {
+    return h('div', { class: 'stack ay-list', style: 'gap:6px' }, list.map(a => h('button', { type: 'button', class: 'ay-item', id: 'ay-a-' + a.id, onclick: () => { ayUI = { ...ayUI, art: a.id, sentMsg: null }; render(); const o = document.getElementById('ayuda'); if (o) o.scrollTop = 0; } }, h('span', null, a.title), h('span', { 'aria-hidden': 'true', class: 'muted' }, '›'))));
+  }
+  function ayResults() {
+    const vis = AY.visible(ayCan);
+    const q = ayUI.q.trim();
+    if (q) {
+      const res = AY.search(q, vis);
+      return h('div', { class: 'stack', style: 'gap:12px', id: 'ay-res' },
+        res.length ? [h('span', { class: 'small muted' }, plural(res.length, 'respuesta', 'respuestas')), ayList(res.slice(0, 8))] : (() => { const hid = AY.hiddenMatch(q, ayCan); return h('div', { class: 'msg info', id: 'ay-none' }, hid ? 'Eso es de ' + hid + ', que tu usuario no tiene habilitado. Pedile acceso a quien maneja la cuenta.' : 'No encontramos una respuesta para eso.'); })(),
+        ayContact(q));
+    }
+    const secs = AY.sections(ayCan);
+    return h('div', { class: 'stack', style: 'gap:12px', id: 'ay-res' },
+      h('div', { class: 'chips', id: 'ay-secs' }, secs.map(s => h('button', { type: 'button', class: 'chip toggle', id: 'ay-sec-' + s.id, 'aria-pressed': String(ayUI.sec === s.id), onclick: () => { ayUI = { ...ayUI, sec: s.id }; render(); } }, s.label))),
+      ayList(vis.filter(a => a.sec === ayUI.sec)),
+      ayContact(''));
+  }
+  function ayArticle(a) {
+    const dev = ayDevice();
+    return h('div', { class: 'stack', style: 'gap:14px', id: 'ay-art' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'ay-back', onclick: () => { ayUI = { ...ayUI, art: null }; render(); } }, '← Volver')),
+      h('h2', { style: 'margin:0' }, a.title),
+      h('ol', { class: 'ay-steps' }, a.steps.map((s, i) => h('li', null, h('span', null, s.t),
+        s.shot ? h('picture', { class: 'ay-shot' }, h('source', { media: '(max-width: 640px)', srcset: ayShotSrc(s.shot, 'celu') }), h('img', { src: ayShotSrc(s.shot, 'compu'), alt: 'Foto: ' + s.t, loading: 'lazy', id: 'ay-img-' + i, 'data-dev': dev, onerror: e => { const p = e.target.closest('picture'); if (p) p.remove(); } })) : null))),
+      a.go ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'ay-go', onclick: () => ayGo(a.go) }, 'Llevame ahí')) : null,
+      ayContact(''));
+  }
+  function ayAdminView() {
+    const rows = ayUI.adminRows;
+    if (!rows) {
+      window.Nube.rest('help_questions?select=question,route,device,user_name,account,created_at&order=created_at.desc&limit=300').then(r => { if (ayUI && ayUI.admin) { ayUI.adminRows = r.ok ? r.body : []; render(); } }).catch(() => { if (ayUI) { ayUI.adminRows = []; render(); } });
+    }
+    const shown = rows ? (ayUI.adminAll ? rows : rows.slice(0, 20)) : [];
+    return h('div', { class: 'stack', style: 'gap:12px', id: 'ay-admin-view' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'ay-admin-back', onclick: () => { ayUI = { ...ayUI, admin: false, adminRows: null, adminAll: false }; render(); } }, '← Volver')),
+      h('h2', { style: 'margin:0' }, 'Preguntas de los usuarios'),
+      !rows ? h('p', { class: 'muted' }, 'Cargando…') : !rows.length ? h('p', { class: 'muted' }, 'Todavía no hay preguntas.') :
+        [h('div', { class: 'table-wrap' }, h('table', { class: 'list', id: 'ay-admin-table' },
+          h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Pregunta'), h('th', null, 'Cuenta'), h('th', null, 'Usuario'), h('th', null, 'Pantalla'), h('th', null, 'Aparato'))),
+          h('tbody', null, shown.map(x => h('tr', null, h('td', { class: 'small' }, fmtDate(String(x.created_at).slice(0, 10))), h('td', null, x.question), h('td', { class: 'small' }, x.account || '—'), h('td', { class: 'small' }, x.user_name || '—'), h('td', { class: 'small' }, x.route || '—'), h('td', { class: 'small' }, x.device || '—')))))),
+        rows.length > 20 && !ayUI.adminAll ? h('div', { class: 'row' }, h('button', { type: 'button', id: 'ay-admin-all', onclick: () => { ayUI = { ...ayUI, adminAll: true }; render(); } }, 'Ver todas (' + rows.length + ')')) : null]);
+  }
+  function ayudaDialog() {
+    const close = () => { ayUI = null; render(); };
+    const a = ayUI.art ? AY.byId(ayUI.art) : null;
+    const body = ayUI.admin ? ayAdminView() : a ? ayArticle(a) : [
+      h('input', { id: 'ay-q', type: 'search', placeholder: 'Escribí tu duda con tus palabras', 'aria-label': 'Buscar en la ayuda', value: ayUI.q, autocomplete: 'off',
+        oninput: e => { ayUI.q = e.target.value; ayUI.sentMsg = null; const old = document.getElementById('ay-res'); if (old) old.replaceWith(ayResults()); } }),
+      ayResults(),
+      ayAdmin ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'ay-admin', onclick: () => { ayUI = { ...ayUI, admin: true, adminRows: null }; render(); } }, 'Ver preguntas de los usuarios')) : null];
+    return h('div', { class: 'lbl-overlay ay-overlay', id: 'ayuda', role: 'dialog', 'aria-label': 'Ayuda', onclick: e => { if (e.target.id === 'ayuda') close(); } },
+      h('div', { class: 'card stack', style: 'gap:14px' },
+        h('div', { class: 'row between' }, h('h3', { style: 'margin:0' }, 'Ayuda'), h('button', { type: 'button', id: 'ay-close', onclick: close }, 'Ocultar')),
+        body));
+  }
+  const ayButton = () => h('button', { type: 'button', class: 'ay-fab', id: 'ayuda-q', title: 'Ayuda de esta pantalla', onclick: () => openAyuda() }, h('span', { class: 'ay-q', 'aria-hidden': 'true' }, '?'), h('span', null, 'Ayuda'));
+
   function render() {
     applyTheme();
     if (pointerDown) { pendingRender = true; return; }
@@ -4868,7 +5012,7 @@
     let view;
     if (!state.setupDone) view = state.setupStep > 0 ? viewSetup() : viewWelcome();
     else view = viewShell();
-    root.replaceChildren(...[view, lblUI && state.setupDone ? labelDialog() : null].filter(Boolean));
+    root.replaceChildren(...[view, state.setupDone && !lblUI ? ayButton() : null, ayUI && state.setupDone ? ayudaDialog() : null, lblUI && state.setupDone ? labelDialog() : null].filter(Boolean));
     cardLabels(root);
     if (focusId) {
       const el = document.getElementById(focusId);

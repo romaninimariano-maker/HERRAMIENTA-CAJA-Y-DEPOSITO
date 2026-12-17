@@ -389,3 +389,23 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   #print-labels .lbl { break-after: page; page-break-after: always; }
   #print-labels .lbl:last-child { break-after: auto; page-break-after: auto; }
 }
+
+/* Ayuda: botón fijo abajo a la derecha y ventana con preguntas, pasos y fotos. */
+.ay-fab { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(10px, env(safe-area-inset-bottom, 0px)); z-index: 50; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px 6px 6px; border-radius: 999px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.14); font-weight: 650; }
+.ay-fab .ay-q { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+.ay-overlay { z-index: 9990; }
+.ay-overlay > .card { max-width: 720px; }
+.ay-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; width: 100%; padding: 12px 14px; font-weight: 550; }
+.ay-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+.ay-steps li { line-height: 1.45; }
+.ay-shot { display: block; margin-top: 8px; }
+.ay-shot img { display: block; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.1); }
+.ay-contact { background: var(--surface-2); gap: 8px; display: flex; flex-direction: column; }
+@media (max-width: 640px) {
+  .ay-fab { padding: 6px; min-height: 0; }
+  .ay-fab .ay-q + span { display: none; }
+  .ay-overlay { padding: 0; }
+  .ay-overlay > .card { border-radius: 0; min-height: 100%; padding-bottom: 76px; }
+  .ay-shot img { max-width: min(100%, 300px); }
+}
+@media print { .ay-fab { display: none !important; } }

@@ -673,5 +673,6 @@ html.nb-inst{--nb-acc:#c2410c}
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     },
   };
-  root.Nube = { start, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline', user: currentUser, switchUser };
+  async function rest(p, opts = {}) { try { await fresh(); } catch (e) { /* sin señal */ } return call('/rest/v1/' + p, opts); }
+  root.Nube = { start, rest, email: () => (sess && sess.email) || null, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline', user: currentUser, switchUser };
 })(typeof self !== 'undefined' ? self : this);
