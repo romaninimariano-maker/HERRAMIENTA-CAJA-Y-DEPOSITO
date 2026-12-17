@@ -196,8 +196,10 @@
       if (conflictKeys.has(k)) return true;
       const [coll, rid] = splitKey(k);
       if (coll === '_' && COLL_SET.has(rid)) return true;
-      if (coll === '_' && SERVER_OWNED.has(rid) && ctx.revs[k] != null) {
-        if (rid !== 'remitoNumbering') return true;
+      // Los contadores (compras, clientes, hojas de ruta…) los lleva solo la nube, aunque todavía no exista:
+      // si el aparato subiera el suyo, la nube le sumaría uno y el primer número saldría salteado.
+      if (coll === '_' && SERVER_OWNED.has(rid) && rid !== 'remitoNumbering') return true;
+      if (coll === '_' && rid === 'remitoNumbering' && ctx.revs[k] != null) {
         const l = ctx.local.remitoNumbering, b = ctx.base.remitoNumbering;
         return !(isObj(l) && l.setAt && (!isObj(b) || l.setAt !== b.setAt));
       }

@@ -32,7 +32,7 @@ _Última actualización: 14/12/2026_
 ## ⏳ Pendientes
 
 ### ⭐ Importantes
-0000q. **El primer número de cada cosa en una cuenta nueva salta uno** (17/12/2026, encontrado al probar etiquetas). En una cuenta recién estrenada, la primera compra sale CP-0002 en vez de CP-0001 (lo mismo puede pasar con la primera hoja de ruta, envío, orden de trabajo, cliente o proveedor). Pasa una sola vez por cuenta y no rompe nada, pero queda un número salteado. Arreglo propuesto: que el aparato no suba su contador y deje que la nube numere siempre. Falta el «arrancá».
+0000q. ~~**El primer número de cada cosa en una cuenta nueva salta uno**~~ ✅ (17/12/2026, arreglado): el aparato ya no sube su contador; la nube numera sola mirando el último número que existe. Probado: en cuenta nueva la primera compra sale CP-0001 y el primer proveedor P-0001; con dos aparatos cargando a la vez, CP-0002 y CP-0003 sin repetir. Lo ya cargado no se tocó.
 
 0000p. **Revisar en profundidad el contenido de los reportes** (17/12/2026, pedido de Mariano: pendiente importante). Ya están ordenados por áreas y sin repetidos (0000k); falta revisar reporte por reporte qué muestra cada uno, si los números son los que sirven, qué falta y qué sobra. Idea para hacerlo: un Word con cada reporte (qué muestra, de dónde sale cada número, ejemplo) para revisarlo con Carolina y decidir los cambios.
 0000n. **Elegir la cuenta con un botón al entrar** (17/12/2026, pedido de Mariano: pendiente importante). Hoy Cadelo recuerda en cada aparato el mail de la última cuenta con la que se entró, y solo hay que poner clave y usuario. Propuesta: que recuerde las dos cuentas usadas en ese aparato y muestre arriba dos botones («EL BAUL» y «Práctica»); al tocar uno se completa su mail. Falta el «arrancá».

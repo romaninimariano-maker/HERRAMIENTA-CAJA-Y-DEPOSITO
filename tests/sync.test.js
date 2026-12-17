@@ -179,3 +179,12 @@ test('la firma de quién tocó por última vez no hace chocar', () => {
   const m = S.merge3(b, { ...b, total: 2, updatedBy: 'Mariano', updatedAt: '1' }, { ...b, sent: true, updatedBy: 'Carolina', updatedAt: '2' });
   assert.deepStrictEqual(m.value, { id: 'r1', total: 2, sent: true, updatedBy: 'Carolina', updatedAt: '2' });
 });
+
+test('cuenta nueva: los contadores no se suben, así el primer número no sale salteado', () => {
+  const d = device({ ...start(), purchaseSeq: 1, clientSeq: 1, routeSeq: 1, purchases: [{ id: 'p1', number: 'CP-0001' }] });
+  const sent = S.pending(d);
+  const keys = sent.map(c => c.coll + '/' + c.rid);
+  assert.ok(keys.includes('purchases/p1'));
+  for (const k of ['_/purchaseSeq', '_/clientSeq', '_/routeSeq']) assert.ok(!keys.includes(k), k + ' no se sube');
+  assert.ok(keys.includes('_/remitoNumbering'), 'la numeración de remitos elegida sí se sube');
+});
