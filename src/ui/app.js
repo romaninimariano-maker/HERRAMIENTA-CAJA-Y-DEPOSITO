@@ -740,6 +740,57 @@
     return wrap;
   }
 
+  /* ---------- Planillas modelo para importar ---------- */
+  // Excel con logo y colores de Cadelo, las columnas en orden y una hoja «Cómo completarla».
+  // La biblioteca para armarlo (ExcelJS) se baja recién cuando alguien toca el botón.
+  const MD = window.CadeloModelos;
+  let excelJsP = null;
+  function loadExcelJS() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if (excelJsP) return excelJsP;
+    const urls = ['https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'];
+    const one = src => new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = src; sc.onload = () => (window.ExcelJS ? ok(window.ExcelJS) : ko(new Error('sin ExcelJS'))); sc.onerror = () => { sc.remove(); ko(new Error('no cargó')); }; document.head.appendChild(sc); });
+    excelJsP = one(urls[0]).catch(() => one(urls[1])).catch(e => { excelJsP = null; throw e; });
+    return excelJsP;
+  }
+  async function downloadModelo(kind, fields) {
+    if (!downloads) { toast('Esta vista no permite descargar archivos.'); return; }
+    let lib;
+    try { toast('Armando la planilla…'); lib = await loadExcelJS(); }
+    catch (e) { toast('No se pudo armar la planilla. Revisá la conexión y probá de nuevo.'); return; }
+    try {
+      const r = await MD.build(lib, kind, fields);
+      await downloads.save({ filename: r.file, data: new Blob([r.buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) });
+      toast('Planilla modelo descargada');
+    } catch (e) {
+      if (e && e.code === 'declined') return;
+      toast('No se pudo descargar la planilla.');
+    }
+  }
+  function modeloCard(kind, fields) {
+    return h('section', { class: 'card', id: 'modelo-card' },
+      h('h3', null, 'Planilla modelo'),
+      h('p', { class: 'muted small' }, 'Si preferís ordenar los datos antes: bajá la planilla modelo de Cadelo, pegá tus datos en las columnas y subila acá con «Elegir archivo». Lo que dejes vacío no molesta: se carga lo que esté completo.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', id: 'modelo-bajar', onclick: () => downloadModelo(kind, fields) }, 'Descargar planilla modelo')));
+  }
+  // Reconoce la planilla modelo; si no lo es, busca las columnas como siempre.
+  function detectImport(rows, kind, fields, detect) {
+    const m = MD && MD.recognize(rows, kind, fields);
+    return m || detect(rows);
+  }
+  // Tarjeta de columnas: con la planilla modelo no hace falta revisarlas (se pueden ver igual).
+  function columnsCard(u, setU, fields, fieldRow) {
+    if (u.modelo && !u.verCols) return h('section', { class: 'card', id: 'modelo-ok' },
+      h('h3', null, 'Planilla modelo de Cadelo'),
+      h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Es la planilla modelo: las columnas ya están ubicadas, no hace falta revisarlas.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost small', id: 'modelo-ver-cols', onclick: () => { setU({ ...u, verCols: true }); render(); } }, 'Ver columnas')));
+    return h('section', { class: 'card' },
+      h('div', { class: 'row between' }, h('h3', null, '¿Qué hay en cada columna?'),
+        u.modelo ? h('button', { type: 'button', class: 'ghost small', id: 'modelo-ocultar-cols', onclick: () => { setU({ ...u, verCols: false }); render(); } }, 'Ocultar') : null),
+      h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
+      Object.entries(fields).map(([f, spec]) => fieldRow(f, spec)));
+  }
+
   /* ---------- Importar desde Excel (genérico) ---------- */
   // cfg: { ui, setUi(u), title, noun, fields, detect, plan, applyPlan, cols: [[label, key]], onBack, onDone }
   function importWizard(cfg) {
@@ -756,12 +807,13 @@
               const f = e.target.files && e.target.files[0]; if (!f) return;
               try {
                 const rows = await readSheet(f);
-                const det = cfg.detect(rows);
+                const det = detectImport(rows, cfg.kind, cfg.fields, cfg.detect);
                 if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
-                flash = null; cfg.setUi({ step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }); render();
+                flash = null; cfg.setUi({ step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers, modelo: !!det.modelo }); render();
               } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
             } }))),
-          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')));
+          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')),
+        cfg.kind ? modeloCard(cfg.kind, cfg.fields) : null);
     }
     if (u.step === 'columnas') {
       const plan = cfg.plan(u.rows, u.headerRow, u.columns);
@@ -776,9 +828,7 @@
           spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; cfg.setUi({ ...u, columns: cols }); render(); } }, 'No tiene')));
       const n = plan.ok ? (plan.summary.added + (plan.summary.updated || 0)) : 0;
       return h('div', { class: 'page' }, back, head, err,
-        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
-          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
-          Object.entries(cfg.fields).map(([f, spec]) => fieldRow(f, spec))),
+        columnsCard(u, cfg.setUi, cfg.fields, fieldRow),
         cfg.extra ? cfg.extra(u) : null,
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
@@ -814,7 +864,7 @@
 
   function viewProveedores() {
     if (provUI.mode === 'ficha') return viewSupplierCard();
-    if (provUI.mode === 'importar') return importWizard({ ui: provUI, setUi: u => { provUI = { mode: 'importar', ...u }; }, title: 'Importar proveedores', noun: 'proveedores', fields: PV.IMPORT_FIELDS,
+    if (provUI.mode === 'importar') return importWizard({ ui: provUI, setUi: u => { provUI = { mode: 'importar', ...u }; }, title: 'Importar proveedores', noun: 'proveedores', kind: 'proveedores', fields: PV.IMPORT_FIELDS,
       detect: rows => PV.detectColumns(rows), plan: (rows, hr, cols) => PV.planImport(state, rows, hr, cols), applyPlan: plan => PV.applyImport(state, plan),
       cols: [['Nombre', 'name'], ['Código', 'extCode'], ['CUIT', 'cuit'], ['Teléfono', 'phone']], onBack: () => { provUI = { mode: 'list' }; flash = null; render(); }, onDone: () => { provUI = { mode: 'list' }; render(); } });
     const td = today();
@@ -981,7 +1031,7 @@
 
   function viewStock() {
     if (stockUI.mode === 'ficha' || stockUI.mode === 'nuevo') return viewArticleCard();
-    if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', fields: S.IMPORT_FIELDS,
+    if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', kind: 'articulos', fields: S.IMPORT_FIELDS,
       detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => { const p = S.planImport(state, rows, hr, cols); const rn = stockUI.rubroAll && rubroName(stockUI.rubroAll); return p.ok && rn ? { ...p, items: p.items.map(it => ({ ...it, rubro: rn })) } : p; },
       extra: u => importRubroAll(u), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
       cols: [['Código', 'code'], ['Descripción', 'name'], ['Rubro', 'rubro'], ['Proveedor', 'supplier'], ['Stock', 'qty'], ['Costo', 'cost'], ['Venta', 'price']],
@@ -2366,12 +2416,13 @@
               const f = e.target.files && e.target.files[0]; if (!f) return;
               try {
                 const rows = await readSheet(f);
-                const det = K.detectClientColumns(rows);
+                const det = detectImport(rows, 'clientes', K.IMPORT_FIELDS, K.detectClientColumns);
                 if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
-                flash = null; clientUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }; render();
+                flash = null; clientUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers, modelo: !!det.modelo }; render();
               } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
             } }))),
-          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')));
+          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')),
+        modeloCard('clientes', K.IMPORT_FIELDS));
     }
     if (u.step === 'columnas') {
       const plan = K.planClientImport(state, u.rows, u.headerRow, u.columns);
@@ -2385,9 +2436,7 @@
           } }, hd.label)),
           spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; clientUI = { ...u, columns: cols }; render(); } }, 'No tiene')));
       return h('div', { class: 'page' }, back, head, err,
-        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
-          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
-          Object.entries(K.IMPORT_FIELDS).map(([f, spec]) => fieldRow(f, spec))),
+        columnsCard(u, x => { clientUI = x; }, K.IMPORT_FIELDS, fieldRow),
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Email'))),
@@ -3172,11 +3221,12 @@
               const f = e.target.files && e.target.files[0]; if (!f) return;
               try {
                 const rows = await readSheet(f);
-                const det = R.detectRemitoColumns(rows);
+                const det = detectImport(rows, 'remitos', R.IMPORT_FIELDS, R.detectRemitoColumns);
                 if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
-                flash = null; remitoUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }; render();
+                flash = null; remitoUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers, modelo: !!det.modelo }; render();
               } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
-            } })))));
+            } })))),
+        modeloCard('remitos', R.IMPORT_FIELDS));
     }
     if (u.step === 'columnas') {
       const plan = R.planRemitoImport(state, u.rows, u.headerRow, u.columns);
@@ -3191,9 +3241,7 @@
       const nuevos = plan.ok ? plan.items.filter(i => i.status === 'nuevo') : [];
       const cambios = plan.ok ? plan.items.filter(i => i.status === 'cambio') : [];
       return h('div', { class: 'page' }, back, head, err,
-        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
-          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
-          Object.entries(R.IMPORT_FIELDS).map(([f, spec]) => fieldRow(f, spec))),
+        columnsCard(u, x => { remitoUI = x; }, R.IMPORT_FIELDS, fieldRow),
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Resumen'),
           h('div', { class: 'stats' },
             stat('Nuevos', plan.summary.added), stat('Ya estaban', plan.summary.existing), stat('Con cambios', plan.summary.changed), plan.summary.corrected ? stat('Corregidos en Cadelo', plan.summary.corrected) : null, stat('Clientes nuevos', plan.summary.newClients), stat('Filas ignoradas', plan.summary.ignored)),

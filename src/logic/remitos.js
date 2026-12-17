@@ -67,7 +67,7 @@
     date: { label: 'Fecha', required: true, exact: ['fecha', 'fecha remito', 'fecha comprobante', 'fecha de emision'], contains: ['fecha'] },
     number: { label: 'Número de remito', required: true, exact: ['remito', 'numero', 'nro', 'comprobante', 'numero remito', 'nro remito', 'numero de remito', 'n remito'], contains: ['remito', 'comprobante', 'numero'], exclude: ['cliente'] },
     clientName: { label: 'Nombre del cliente', required: true, exact: ['descripcion cliente', 'clienta', 'nombre', 'razon social', 'nombre cliente', 'denominacion'], contains: ['descripcion cliente', 'razon social', 'nombre cliente', 'clienta', 'nombre', 'denominacion'] },
-    clientCode: { label: 'Código de cliente', exact: ['cliente', 'cod cliente', 'codigo cliente', 'codigo', 'nro cliente'], contains: ['codigo cliente', 'cod cliente', 'nro cliente'] },
+    clientCode: { label: 'Código de cliente', exact: ['cliente', 'cod cliente', 'codigo cliente', 'codigo', 'nro cliente'], contains: ['codigo cliente', 'codigo de cliente', 'cod cliente', 'nro cliente'] },
     units: { label: 'Unidades', exact: ['cantidad', 'unidades', 'cant', 'articulos', 'prendas'], contains: ['cantidad', 'unidades', 'articulos'] },
     total: { label: 'Importe total', required: true, exact: ['total', 'importe', 'importe total', 'monto', 'total final'], contains: ['total', 'importe', 'monto'], exclude: ['sin imp', 'sin iva', 'neto', 'impuesto'] },
   };

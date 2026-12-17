@@ -1640,7 +1640,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     date: { label: 'Fecha', required: true, exact: ['fecha', 'fecha remito', 'fecha comprobante', 'fecha de emision'], contains: ['fecha'] },
     number: { label: 'Número de remito', required: true, exact: ['remito', 'numero', 'nro', 'comprobante', 'numero remito', 'nro remito', 'numero de remito', 'n remito'], contains: ['remito', 'comprobante', 'numero'], exclude: ['cliente'] },
     clientName: { label: 'Nombre del cliente', required: true, exact: ['descripcion cliente', 'clienta', 'nombre', 'razon social', 'nombre cliente', 'denominacion'], contains: ['descripcion cliente', 'razon social', 'nombre cliente', 'clienta', 'nombre', 'denominacion'] },
-    clientCode: { label: 'Código de cliente', exact: ['cliente', 'cod cliente', 'codigo cliente', 'codigo', 'nro cliente'], contains: ['codigo cliente', 'cod cliente', 'nro cliente'] },
+    clientCode: { label: 'Código de cliente', exact: ['cliente', 'cod cliente', 'codigo cliente', 'codigo', 'nro cliente'], contains: ['codigo cliente', 'codigo de cliente', 'cod cliente', 'nro cliente'] },
     units: { label: 'Unidades', exact: ['cantidad', 'unidades', 'cant', 'articulos', 'prendas'], contains: ['cantidad', 'unidades', 'articulos'] },
     total: { label: 'Importe total', required: true, exact: ['total', 'importe', 'importe total', 'monto', 'total final'], contains: ['total', 'importe', 'monto'], exclude: ['sin imp', 'sin iva', 'neto', 'impuesto'] },
   };
@@ -5088,6 +5088,216 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
 </script>
 <script>
+/*
+ * Cadelo — Planillas modelo para importar (artículos, clientes, proveedores, remitos).
+ * Arma un Excel con el logo y los colores de Cadelo, las columnas en el orden que Cadelo
+ * lee y una hoja «Cómo completarla». Al importar, reconoce la planilla modelo y toma las
+ * columnas directo, sin preguntar. Las celdas vacías no molestan: se carga lo que hay.
+ * El armado del Excel recibe la biblioteca ExcelJS desde afuera (en la página se baja al usarla).
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'), root.CadeloTabular || req('./tabular.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloModelos = api;
+})(typeof self !== 'undefined' ? self : this, function (C, T) {
+  'use strict';
+
+  const NEGRO = 'FF000000', NARANJA = 'FFFF6B1A', BLANCO = 'FFFFFFFF', GRIS = 'FFF4F1EC', TINTA = 'FF160A02';
+  const MARCA = 'Planilla modelo Cadelo';
+  const PRIMERA_FILA = 5; // donde se pegan los datos
+
+  // Cada columna: título (igual al que Cadelo busca), ancho, formato, qué poner y ejemplo.
+  const KINDS = {
+    articulos: {
+      title: 'Artículos', file: 'Cadelo - planilla modelo de artículos.xlsx',
+      cols: [
+        { f: 'code', label: 'Código', w: 14, fmt: '@', help: 'Tu código interno del artículo. Si se repite, se completa el que ya está.', ex: 'TZ-001' },
+        { f: 'name', label: 'Descripción', w: 34, help: 'Nombre del artículo, como lo querés ver en los remitos.', ex: 'Taza de cerámica blanca' },
+        { f: 'barcode', label: 'Código de barras', w: 18, fmt: '@', help: 'El número del código de barras (EAN). Sirve para la pistola.', ex: '7790000000017' },
+        { f: 'rubro', label: 'Rubro', w: 16, help: 'Categoría o familia. Si no existe, se crea.', ex: 'Bazar' },
+        { f: 'supplier', label: 'Proveedor', w: 20, help: 'A quién se lo comprás. Si no existe, se crea.', ex: 'Cerámicas Ejemplo' },
+        { f: 'size', label: 'Talle', w: 9, fmt: '@', help: 'Si corresponde (ropa, calzado).', ex: '' },
+        { f: 'color', label: 'Color', w: 11, help: 'Si corresponde.', ex: 'Blanco' },
+        { f: 'minStock', label: 'Stock mínimo', w: 13, fmt: '#,##0', help: 'Por debajo de esto, Cadelo te avisa.', ex: 5 },
+        { f: 'maxStock', label: 'Stock máximo', w: 13, fmt: '#,##0', help: 'Lo máximo que querés tener.', ex: 40 },
+        { f: 'qty', label: 'Cantidad en stock', w: 15, fmt: '#,##0', help: 'Cuántas unidades tenés hoy.', ex: 12 },
+        { f: 'cost', label: 'Precio de costo', w: 15, fmt: '#,##0.00', help: 'Lo que te cuesta cada unidad. Solo el número, sin $.', ex: 1800 },
+        { f: 'price', label: 'Precio de venta', w: 15, fmt: '#,##0.00', help: 'A cuánto la vendés. Solo el número, sin $.', ex: 3500 },
+      ],
+    },
+    clientes: {
+      title: 'Clientes', file: 'Cadelo - planilla modelo de clientes.xlsx',
+      cols: [
+        { f: 'code', label: 'Código', w: 12, fmt: '@', help: 'Tu número o código de cliente. Sirve para unir los remitos.', ex: 'C-104' },
+        { f: 'name', label: 'Nombre', w: 30, help: 'Nombre y apellido o razón social.', ex: 'Lucía Inventada' },
+        { f: 'phone', label: 'Teléfono', w: 16, fmt: '@', help: 'Con característica, sin 0 ni 15. Sirve para mandar por WhatsApp.', ex: '1100000000' },
+        { f: 'email', label: 'Email', w: 26, help: 'Correo electrónico.', ex: 'lucia@ejemplo.com' },
+        { f: 'address', label: 'Dirección', w: 30, help: 'Calle y número, para los envíos.', ex: 'Calle Falsa 123' },
+        { f: 'locality', label: 'Localidad o zona', w: 20, help: 'Barrio, localidad o zona de reparto.', ex: 'Ciudad Ejemplo' },
+      ],
+    },
+    proveedores: {
+      title: 'Proveedores', file: 'Cadelo - planilla modelo de proveedores.xlsx',
+      cols: [
+        { f: 'extCode', label: 'Código', w: 12, fmt: '@', help: 'Tu código del proveedor, si usás uno.', ex: 'P-07' },
+        { f: 'name', label: 'Nombre', w: 28, help: 'Nombre o razón social.', ex: 'Cerámicas Ejemplo' },
+        { f: 'cuit', label: 'CUIT', w: 15, fmt: '@', help: 'Con o sin guiones.', ex: '30-00000000-0' },
+        { f: 'phone', label: 'Teléfono', w: 16, fmt: '@', help: 'Con característica.', ex: '1100000000' },
+        { f: 'email', label: 'Email', w: 26, help: 'Correo electrónico.', ex: 'ventas@ejemplo.com' },
+        { f: 'alias', label: 'Alias', w: 18, help: 'Alias para transferirle.', ex: 'ceramicas.ejemplo' },
+        { f: 'cbu', label: 'CBU o CVU', w: 24, fmt: '@', help: 'Los 22 números. Como texto, para que no se pierdan ceros.', ex: '0000000000000000000000' },
+        { f: 'contact', label: 'Contacto', w: 18, help: 'Con quién hablás.', ex: 'Pedro Ficticio' },
+        { f: 'address', label: 'Dirección', w: 28, help: 'Dónde queda.', ex: 'Av. Siempreviva 742' },
+      ],
+    },
+    remitos: {
+      title: 'Remitos', file: 'Cadelo - planilla modelo de remitos.xlsx',
+      cols: [
+        { f: 'date', label: 'Fecha', w: 12, fmt: 'dd/mm/yyyy', help: 'Día del remito (dd/mm/aaaa).', ex: '15/12/2026' },
+        { f: 'number', label: 'Número de remito', w: 18, fmt: '@', help: 'El número del remito. Si ya está cargado, no se duplica.', ex: '0001-00000001' },
+        { f: 'clientName', label: 'Nombre del cliente', w: 28, help: 'A quién se le hizo. Si no existe, se crea.', ex: 'Lucía Inventada' },
+        { f: 'clientCode', label: 'Código de cliente', w: 16, fmt: '@', help: 'Si lo tenés, se une por código (más seguro que por nombre).', ex: 'C-104' },
+        { f: 'units', label: 'Unidades', w: 11, fmt: '#,##0', help: 'Cantidad total de artículos del remito.', ex: 3 },
+        { f: 'total', label: 'Importe total', w: 15, fmt: '#,##0.00', help: 'Importe final del remito. Solo el número, sin $.', ex: 10500 },
+      ],
+    },
+  };
+
+  // Columnas de cada planilla, con "obligatoria" según lo que pide cada importación.
+  function columns(kind, fields) {
+    const k = KINDS[kind]; if (!k) return [];
+    return k.cols.map(c => ({ ...c, required: !!(fields && fields[c.f] && fields[c.f].required) }));
+  }
+
+  /* ---------- Reconocer la planilla modelo al importar ---------- */
+  // Si la planilla es la modelo (lleva la marca arriba y los títulos tal cual), devuelve
+  // las columnas directo. Si no, devuelve null y se usa la detección de siempre.
+  function recognize(rows, kind, fields) {
+    const N = s => C.normalizeText(s == null ? '' : String(s));
+    const k = KINDS[kind]; if (!k || !rows) return null;
+    const top = rows.slice(0, 4);
+    if (!top.some(r => (r || []).some(v => N(v).includes(N(MARCA))))) return null;
+    for (let i = 0; i < Math.min(rows.length, 10); i++) {
+      const r = rows[i] || [];
+      const cols = {};
+      for (const c of k.cols) {
+        const ci = r.findIndex(v => N(v) === N(c.label));
+        if (ci >= 0) cols[c.f] = ci;
+      }
+      const need = Object.entries(fields || {}).filter(([, s]) => s.required).map(([f]) => f);
+      if (Object.keys(cols).length >= 2 && need.every(f => cols[f] != null)) {
+        const headers = r.map((v, idx) => ({ index: idx, label: v == null ? '' : String(v).trim() })).filter(h => h.label);
+        return { ok: true, headerRow: i, columns: cols, headers, modelo: true };
+      }
+    }
+    return null;
+  }
+
+  /* ---------- Armar el Excel (con ExcelJS) ---------- */
+  const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const FONT = 'Calibri';
+
+  function logoRow(ws, last, subtitle) {
+    const r1 = ws.getRow(1); r1.height = 46;
+    for (let c = 1; c <= last; c++) ws.getCell(1, c).fill = fill(NEGRO);
+    const logo = ws.getCell(1, 1);
+    logo.value = { richText: [
+      { text: 'Ca', font: { name: FONT, size: 26, bold: true, color: { argb: BLANCO } } },
+      { text: 'de', font: { name: FONT, size: 26, bold: true, color: { argb: NARANJA } } },
+      { text: 'lo', font: { name: FONT, size: 26, bold: true, color: { argb: BLANCO } } },
+    ] };
+    logo.alignment = { vertical: 'middle', indent: 1 };
+    if (last >= 3) ws.mergeCells(1, 1, 1, 2);
+    const from = last >= 3 ? 3 : 2;
+    const sub = ws.getCell(1, from);
+    sub.value = MARCA + ' · ' + subtitle;
+    sub.font = { name: FONT, size: 13, bold: true, color: { argb: NARANJA } };
+    sub.alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
+    if (last > from) ws.mergeCells(1, from, 1, last);
+    const r2 = ws.getRow(2); r2.height = 6;
+    for (let c = 1; c <= last; c++) ws.getCell(2, c).fill = fill(NARANJA);
+  }
+
+  async function build(ExcelJS, kind, fields) {
+    const k = KINDS[kind]; if (!k) throw new Error('No hay planilla modelo para «' + kind + '».');
+    const cols = columns(kind, fields);
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Cadelo'; wb.title = MARCA + ' · ' + k.title;
+    const n = cols.length;
+
+    /* Hoja 1: para pegar los datos */
+    const ws = wb.addWorksheet(k.title, { views: [{ state: 'frozen', ySplit: PRIMERA_FILA - 1, showGridLines: true }], properties: { tabColor: { argb: NARANJA } }, pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    cols.forEach((c, i) => { const col = ws.getColumn(i + 1); col.width = c.w; if (c.fmt) col.numFmt = c.fmt; });
+    logoRow(ws, n, k.title);
+    const req = cols.filter(c => c.required).map(c => c.label);
+    const tip = ws.getCell(3, 1);
+    tip.value = 'Pegá tus datos desde la fila ' + PRIMERA_FILA + '. Obligatorio: ' + (req.join(', ') || '—') +
+      ' (títulos en naranja). Lo que no tengas, dejalo vacío: Cadelo carga lo que esté completo. No cambies los títulos.';
+    tip.font = { name: FONT, size: 10, italic: true, color: { argb: 'FF5A4A3A' } };
+    tip.alignment = { vertical: 'middle', wrapText: true };
+    ws.mergeCells(3, 1, 3, n);
+    ws.getRow(3).height = 32;
+    const head = ws.getRow(PRIMERA_FILA - 1); head.height = 24;
+    cols.forEach((c, i) => {
+      const cell = head.getCell(i + 1);
+      cell.value = c.label;
+      cell.fill = fill(c.required ? NARANJA : NEGRO);
+      cell.font = { name: FONT, size: 11, bold: true, color: { argb: c.required ? TINTA : BLANCO } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      cell.border = { bottom: { style: 'medium', color: { argb: NARANJA } } };
+      cell.note = (c.required ? 'Obligatoria. ' : 'Opcional. ') + c.help;
+    });
+    ws.autoFilter = { from: { row: PRIMERA_FILA - 1, column: 1 }, to: { row: PRIMERA_FILA - 1, column: n } };
+
+    /* Hoja 2: cómo completarla */
+    const hw = wb.addWorksheet('Cómo completarla', { views: [{ showGridLines: false }], properties: { tabColor: { argb: NEGRO } }, pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    [24, 14, 60, 26].forEach((w, i) => { hw.getColumn(i + 1).width = w; });
+    logoRow(hw, 4, k.title);
+    const pasos = [
+      'Cómo completarla',
+      '1. En la hoja «' + k.title + '», pegá tus datos desde la fila ' + PRIMERA_FILA + ' (una fila por ' + (kind === 'remitos' ? 'remito' : kind === 'articulos' ? 'artículo' : kind === 'clientes' ? 'cliente' : 'proveedor') + ').',
+      '2. Respetá el orden de las columnas y no cambies los títulos. Si te falta un dato, dejá la celda vacía.',
+      '3. Los importes van como número, sin $ ni puntos de miles escritos a mano (ej.: 3500 o 3500,50).',
+      '4. Guardá el archivo y en Cadelo tocá «Elegir archivo» en la misma pantalla de importar.',
+      '5. Cadelo reconoce esta planilla, te muestra cómo van a quedar y recién ahí importás.',
+    ];
+    pasos.forEach((t, i) => {
+      const cell = hw.getCell(4 + i, 1); cell.value = t;
+      cell.font = i === 0 ? { name: FONT, size: 15, bold: true, color: { argb: NEGRO } } : { name: FONT, size: 11 };
+      hw.mergeCells(4 + i, 1, 4 + i, 4);
+    });
+    const t0 = 4 + pasos.length + 1;
+    const th = hw.getRow(t0); th.height = 22;
+    ['Columna', '¿Obligatoria?', 'Qué poner', 'Ejemplo'].forEach((t, i) => {
+      const cell = th.getCell(i + 1); cell.value = t;
+      cell.fill = fill(NEGRO); cell.font = { name: FONT, bold: true, color: { argb: NARANJA } };
+      cell.alignment = { vertical: 'middle' };
+    });
+    cols.forEach((c, i) => {
+      const row = hw.getRow(t0 + 1 + i);
+      row.values = [c.label, c.required ? 'Sí' : 'No', c.help, c.ex === '' || c.ex == null ? '—' : c.ex];
+      row.getCell(1).font = { name: FONT, bold: true };
+      row.getCell(2).font = { name: FONT, bold: c.required, color: { argb: c.required ? 'FFC2410C' : 'FF6B6B6B' } };
+      row.getCell(3).alignment = { wrapText: true, vertical: 'top' };
+      if (typeof c.ex === 'number') row.getCell(4).numFmt = c.fmt || '#,##0';
+      row.getCell(4).alignment = { horizontal: 'left' };
+      if (i % 2 === 0) for (let j = 1; j <= 4; j++) row.getCell(j).fill = fill(GRIS);
+    });
+    const foot = hw.getCell(t0 + cols.length + 2, 1);
+    foot.value = 'Los ejemplos son inventados. Esta hoja no se importa.';
+    foot.font = { name: FONT, size: 10, italic: true, color: { argb: 'FF6B6B6B' } };
+    hw.mergeCells(t0 + cols.length + 2, 1, t0 + cols.length + 2, 4);
+
+    const buf = await wb.xlsx.writeBuffer();
+    return { buffer: buf, file: k.file };
+  }
+
+  return { KINDS, MARCA, PRIMERA_FILA, columns, recognize, build };
+});
+
+</script>
+<script>
 /* Cadelo — pantallas. Toda la lógica de cálculo vive en CadeloCore (src/logic). */
 (function () {
   'use strict';
@@ -5830,6 +6040,57 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     return wrap;
   }
 
+  /* ---------- Planillas modelo para importar ---------- */
+  // Excel con logo y colores de Cadelo, las columnas en orden y una hoja «Cómo completarla».
+  // La biblioteca para armarlo (ExcelJS) se baja recién cuando alguien toca el botón.
+  const MD = window.CadeloModelos;
+  let excelJsP = null;
+  function loadExcelJS() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if (excelJsP) return excelJsP;
+    const urls = ['https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'];
+    const one = src => new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = src; sc.onload = () => (window.ExcelJS ? ok(window.ExcelJS) : ko(new Error('sin ExcelJS'))); sc.onerror = () => { sc.remove(); ko(new Error('no cargó')); }; document.head.appendChild(sc); });
+    excelJsP = one(urls[0]).catch(() => one(urls[1])).catch(e => { excelJsP = null; throw e; });
+    return excelJsP;
+  }
+  async function downloadModelo(kind, fields) {
+    if (!downloads) { toast('Esta vista no permite descargar archivos.'); return; }
+    let lib;
+    try { toast('Armando la planilla…'); lib = await loadExcelJS(); }
+    catch (e) { toast('No se pudo armar la planilla. Revisá la conexión y probá de nuevo.'); return; }
+    try {
+      const r = await MD.build(lib, kind, fields);
+      await downloads.save({ filename: r.file, data: new Blob([r.buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) });
+      toast('Planilla modelo descargada');
+    } catch (e) {
+      if (e && e.code === 'declined') return;
+      toast('No se pudo descargar la planilla.');
+    }
+  }
+  function modeloCard(kind, fields) {
+    return h('section', { class: 'card', id: 'modelo-card' },
+      h('h3', null, 'Planilla modelo'),
+      h('p', { class: 'muted small' }, 'Si preferís ordenar los datos antes: bajá la planilla modelo de Cadelo, pegá tus datos en las columnas y subila acá con «Elegir archivo». Lo que dejes vacío no molesta: se carga lo que esté completo.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', id: 'modelo-bajar', onclick: () => downloadModelo(kind, fields) }, 'Descargar planilla modelo')));
+  }
+  // Reconoce la planilla modelo; si no lo es, busca las columnas como siempre.
+  function detectImport(rows, kind, fields, detect) {
+    const m = MD && MD.recognize(rows, kind, fields);
+    return m || detect(rows);
+  }
+  // Tarjeta de columnas: con la planilla modelo no hace falta revisarlas (se pueden ver igual).
+  function columnsCard(u, setU, fields, fieldRow) {
+    if (u.modelo && !u.verCols) return h('section', { class: 'card', id: 'modelo-ok' },
+      h('h3', null, 'Planilla modelo de Cadelo'),
+      h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Es la planilla modelo: las columnas ya están ubicadas, no hace falta revisarlas.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost small', id: 'modelo-ver-cols', onclick: () => { setU({ ...u, verCols: true }); render(); } }, 'Ver columnas')));
+    return h('section', { class: 'card' },
+      h('div', { class: 'row between' }, h('h3', null, '¿Qué hay en cada columna?'),
+        u.modelo ? h('button', { type: 'button', class: 'ghost small', id: 'modelo-ocultar-cols', onclick: () => { setU({ ...u, verCols: false }); render(); } }, 'Ocultar') : null),
+      h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
+      Object.entries(fields).map(([f, spec]) => fieldRow(f, spec)));
+  }
+
   /* ---------- Importar desde Excel (genérico) ---------- */
   // cfg: { ui, setUi(u), title, noun, fields, detect, plan, applyPlan, cols: [[label, key]], onBack, onDone }
   function importWizard(cfg) {
@@ -5846,12 +6107,13 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
               const f = e.target.files && e.target.files[0]; if (!f) return;
               try {
                 const rows = await readSheet(f);
-                const det = cfg.detect(rows);
+                const det = detectImport(rows, cfg.kind, cfg.fields, cfg.detect);
                 if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
-                flash = null; cfg.setUi({ step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }); render();
+                flash = null; cfg.setUi({ step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers, modelo: !!det.modelo }); render();
               } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
             } }))),
-          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')));
+          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')),
+        cfg.kind ? modeloCard(cfg.kind, cfg.fields) : null);
     }
     if (u.step === 'columnas') {
       const plan = cfg.plan(u.rows, u.headerRow, u.columns);
@@ -5866,9 +6128,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; cfg.setUi({ ...u, columns: cols }); render(); } }, 'No tiene')));
       const n = plan.ok ? (plan.summary.added + (plan.summary.updated || 0)) : 0;
       return h('div', { class: 'page' }, back, head, err,
-        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
-          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
-          Object.entries(cfg.fields).map(([f, spec]) => fieldRow(f, spec))),
+        columnsCard(u, cfg.setUi, cfg.fields, fieldRow),
         cfg.extra ? cfg.extra(u) : null,
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
@@ -5904,7 +6164,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
   function viewProveedores() {
     if (provUI.mode === 'ficha') return viewSupplierCard();
-    if (provUI.mode === 'importar') return importWizard({ ui: provUI, setUi: u => { provUI = { mode: 'importar', ...u }; }, title: 'Importar proveedores', noun: 'proveedores', fields: PV.IMPORT_FIELDS,
+    if (provUI.mode === 'importar') return importWizard({ ui: provUI, setUi: u => { provUI = { mode: 'importar', ...u }; }, title: 'Importar proveedores', noun: 'proveedores', kind: 'proveedores', fields: PV.IMPORT_FIELDS,
       detect: rows => PV.detectColumns(rows), plan: (rows, hr, cols) => PV.planImport(state, rows, hr, cols), applyPlan: plan => PV.applyImport(state, plan),
       cols: [['Nombre', 'name'], ['Código', 'extCode'], ['CUIT', 'cuit'], ['Teléfono', 'phone']], onBack: () => { provUI = { mode: 'list' }; flash = null; render(); }, onDone: () => { provUI = { mode: 'list' }; render(); } });
     const td = today();
@@ -6071,7 +6331,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
   function viewStock() {
     if (stockUI.mode === 'ficha' || stockUI.mode === 'nuevo') return viewArticleCard();
-    if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', fields: S.IMPORT_FIELDS,
+    if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', kind: 'articulos', fields: S.IMPORT_FIELDS,
       detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => { const p = S.planImport(state, rows, hr, cols); const rn = stockUI.rubroAll && rubroName(stockUI.rubroAll); return p.ok && rn ? { ...p, items: p.items.map(it => ({ ...it, rubro: rn })) } : p; },
       extra: u => importRubroAll(u), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
       cols: [['Código', 'code'], ['Descripción', 'name'], ['Rubro', 'rubro'], ['Proveedor', 'supplier'], ['Stock', 'qty'], ['Costo', 'cost'], ['Venta', 'price']],
@@ -7456,12 +7716,13 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
               const f = e.target.files && e.target.files[0]; if (!f) return;
               try {
                 const rows = await readSheet(f);
-                const det = K.detectClientColumns(rows);
+                const det = detectImport(rows, 'clientes', K.IMPORT_FIELDS, K.detectClientColumns);
                 if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
-                flash = null; clientUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }; render();
+                flash = null; clientUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers, modelo: !!det.modelo }; render();
               } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
             } }))),
-          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')));
+          h('p', { class: 'muted small' }, 'El archivo se lee en tu navegador y no se sube a ningún lado.')),
+        modeloCard('clientes', K.IMPORT_FIELDS));
     }
     if (u.step === 'columnas') {
       const plan = K.planClientImport(state, u.rows, u.headerRow, u.columns);
@@ -7475,9 +7736,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           } }, hd.label)),
           spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; clientUI = { ...u, columns: cols }; render(); } }, 'No tiene')));
       return h('div', { class: 'page' }, back, head, err,
-        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
-          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
-          Object.entries(K.IMPORT_FIELDS).map(([f, spec]) => fieldRow(f, spec))),
+        columnsCard(u, x => { clientUI = x; }, K.IMPORT_FIELDS, fieldRow),
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Código'), h('th', null, 'Teléfono'), h('th', null, 'Email'))),
@@ -8262,11 +8521,12 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
               const f = e.target.files && e.target.files[0]; if (!f) return;
               try {
                 const rows = await readSheet(f);
-                const det = R.detectRemitoColumns(rows);
+                const det = detectImport(rows, 'remitos', R.IMPORT_FIELDS, R.detectRemitoColumns);
                 if (!det.ok) { flash = { kind: 'error', text: det.error }; render(); return; }
-                flash = null; remitoUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers }; render();
+                flash = null; remitoUI = { mode: 'importar', step: 'columnas', file: f.name, rows, headerRow: det.headerRow, columns: { ...det.columns }, headers: det.headers, modelo: !!det.modelo }; render();
               } catch (ex) { flash = { kind: 'error', text: ex.message || 'No pude leer el archivo.' }; render(); }
-            } })))));
+            } })))),
+        modeloCard('remitos', R.IMPORT_FIELDS));
     }
     if (u.step === 'columnas') {
       const plan = R.planRemitoImport(state, u.rows, u.headerRow, u.columns);
@@ -8281,9 +8541,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       const nuevos = plan.ok ? plan.items.filter(i => i.status === 'nuevo') : [];
       const cambios = plan.ok ? plan.items.filter(i => i.status === 'cambio') : [];
       return h('div', { class: 'page' }, back, head, err,
-        h('section', { class: 'card' }, h('h3', null, '¿Qué hay en cada columna?'),
-          h('p', { class: 'muted small' }, 'Archivo: ' + u.file + '. Ya marqué lo que reconocí; corregilo si algo no está bien.'),
-          Object.entries(R.IMPORT_FIELDS).map(([f, spec]) => fieldRow(f, spec))),
+        columnsCard(u, x => { remitoUI = x; }, R.IMPORT_FIELDS, fieldRow),
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Resumen'),
           h('div', { class: 'stats' },
             stat('Nuevos', plan.summary.added), stat('Ya estaban', plan.summary.existing), stat('Con cambios', plan.summary.changed), plan.summary.corrected ? stat('Corregidos en Cadelo', plan.summary.corrected) : null, stat('Clientes nuevos', plan.summary.newClients), stat('Filas ignoradas', plan.summary.ignored)),
