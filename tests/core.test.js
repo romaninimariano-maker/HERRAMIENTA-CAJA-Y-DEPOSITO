@@ -156,3 +156,14 @@ test('gastos fijos: lista sin repetidos e importe estimado', () => {
   assert.equal(s.fixedCosts[1].amount, 30000);
   assert.equal(C.removeFixedCost(s, s.fixedCosts[0].id).state.fixedCosts.length, 1);
 });
+
+test('respaldo automático: un archivo por negocio que se pisa, una vez por día', () => {
+  const C2 = require('../src/logic/core.js');
+  assert.equal(C2.autoBackupName({ business: { name: '  EL  BAUL ' } }), 'Respaldo Cadelo EL BAUL.json');
+  assert.equal(C2.autoBackupName({ business: { name: 'A/B: tienda?' } }), 'Respaldo Cadelo A B tienda.json');
+  assert.equal(C2.autoBackupName({ business: {} }), 'Respaldo Cadelo negocio.json');
+  const d = new Date(2026, 11, 17, 10);
+  assert.equal(C2.autoBackupDue(null, d), true);
+  assert.equal(C2.autoBackupDue('2026-12-16', d), true);
+  assert.equal(C2.autoBackupDue('2026-12-17', d), false);
+});

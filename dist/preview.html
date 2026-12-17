@@ -813,6 +813,12 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const slug = normalizeText(state.business.name || 'negocio').replace(/ /g, '-').slice(0, 30) || 'negocio';
     return 'cadelo-respaldo-' + slug + '-' + isoDate(now) + '.json';
   }
+  // Respaldo automático en una carpeta de la compu: un archivo por negocio que se pisa cada día.
+  function autoBackupName(state) {
+    const n = cleanName(String((state.business && state.business.name) || 'negocio').replace(/[\\/:*?"<>|]+/g, ' ')).slice(0, 40) || 'negocio';
+    return 'Respaldo Cadelo ' + n + '.json';
+  }
+  const autoBackupDue = (lastDay, now = new Date()) => !lastDay || lastDay < isoDate(now);
 
   /* ---------- Colores de la app (Configuración → Colores) ---------- */
   // Cada paleta: color principal para fondo claro y para fondo oscuro. «noche» deja la app siempre oscura.
@@ -856,7 +862,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     addToList, removeFromList, toggleInList,
     setNumbering, formatRemitoNumber, setAlert,
     stepsFor, stepComplete, canFinishSetup, finishSetup,
-    serialize, parseBackup, backupFileName,
+    serialize, parseBackup, backupFileName, autoBackupName, autoBackupDue,
   };
 });
 
@@ -6096,6 +6102,71 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       toast('No se pudo descargar el respaldo.');
     }
   }
+  /* ---------- Respaldo automático en una carpeta de la compu (Chrome o Edge) ---------- */
+  // Se elige la carpeta una vez; cada día, al abrir Cadelo, se guarda ahí un archivo que pisa al anterior.
+  const bkCan = typeof window.showDirectoryPicker === 'function' && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  let bkDir = null, bkAsk = false, bkBusy = false;
+  const bkKey = () => 'cadelo.respaldo.dia.' + ((window.Nube && window.Nube.email && window.Nube.email()) || 'local');
+  const bkLast = () => { try { return localStorage.getItem(bkKey()); } catch (e) { return null; } };
+  function bkDb() {
+    return new Promise((ok, no) => { const r = indexedDB.open('cadelo-respaldo', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  }
+  async function bkGet() { try { const db = await bkDb(); return await new Promise(ok => { const q = db.transaction('kv').objectStore('kv').get('carpeta'); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); }); } catch (e) { return null; } }
+  async function bkPut(v) { try { const db = await bkDb(); await new Promise(ok => { const t = db.transaction('kv', 'readwrite'); v ? t.objectStore('kv').put(v, 'carpeta') : t.objectStore('kv').delete('carpeta'); t.oncomplete = ok; t.onerror = ok; }); } catch (e) { /* nada */ } }
+  async function bkWrite(quiet) {
+    if (!bkDir || bkBusy) return false;
+    bkBusy = true;
+    try {
+      const f = await bkDir.getFileHandle(C.autoBackupName(state), { create: true });
+      const w = await f.createWritable(); await w.write(C.serialize(state)); await w.close();
+      try { localStorage.setItem(bkKey(), C.isoDate(new Date())); } catch (e) { /* nada */ }
+      bkAsk = false; render();
+      toast(quiet ? 'Respaldo del día guardado en «' + bkDir.name + '»' : 'Respaldo guardado en «' + bkDir.name + '»');
+      return true;
+    } catch (e) { toast('No se pudo guardar el respaldo en la carpeta. Elegila de nuevo en Configuración → Respaldo.'); return false; }
+    finally { bkBusy = false; }
+  }
+  async function bkPerm(ask) {
+    if (!bkDir || !bkDir.queryPermission) return !!bkDir;
+    let p = await bkDir.queryPermission({ mode: 'readwrite' });
+    if (p !== 'granted' && ask) p = await bkDir.requestPermission({ mode: 'readwrite' });
+    return p === 'granted';
+  }
+  async function bkChoose() {
+    try {
+      const d = await window.showDirectoryPicker({ id: 'cadelo-respaldos', mode: 'readwrite', startIn: 'documents' });
+      bkDir = d; await bkPut(d); await bkWrite(false);
+    } catch (e) { if (!e || e.name !== 'AbortError') toast('No se pudo usar esa carpeta.'); }
+  }
+  async function bkForget() { bkDir = null; bkAsk = false; await bkPut(null); render(); toast('Listo: ya no se guarda el respaldo en la carpeta.'); }
+  // Al abrir (y si queda abierto de un día para otro): si toca, lo guarda; si el navegador pide permiso, avisa arriba.
+  async function bkCheck() {
+    if (!bkCan || !state.setupDone || !bkDir || !C.autoBackupDue(bkLast())) return;
+    if (await bkPerm(false)) bkWrite(true); else if (!bkAsk) { bkAsk = true; render(); }
+  }
+  if (bkCan) {
+    bkGet().then(d => { bkDir = d; if (d) render(); setTimeout(bkCheck, window.Nube ? 8000 : 1500); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') bkCheck(); });
+  }
+  function bkBanner() {
+    if (!bkAsk || !bkDir || !C.autoBackupDue(bkLast())) return null;
+    return h('div', { class: 'savebar', id: 'bk-ask', style: 'margin-bottom:16px;max-width:980px;margin-inline:auto' },
+      h('span', null, h('strong', null, 'Respaldo del día: '), 'el navegador pide permiso para guardarlo en la carpeta «' + bkDir.name + '».'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'bk-allow', onclick: async () => { if (await bkPerm(true)) bkWrite(true); else toast('Sin permiso no se puede guardar. Probá de nuevo o elegí otra carpeta.'); } }, 'Permitir'),
+        h('button', { type: 'button', id: 'bk-later', onclick: () => { bkAsk = false; render(); } }, 'Hoy no')));
+  }
+  function bkSection() {
+    if (!bkCan) return h('p', { class: 'small muted', id: 'bk-no' }, 'El respaldo automático en una carpeta funciona en la compu con Chrome o Edge. Acá el respaldo va a Descargas.');
+    const last = bkLast();
+    return h('div', { class: 'stack', style: 'gap:8px', id: 'bk-box' },
+      h('strong', null, 'Respaldo automático en una carpeta de esta compu'),
+      bkDir ? h('p', { class: 'small', style: 'margin:0' }, 'Carpeta: ', h('strong', { id: 'bk-folder' }, bkDir.name), '. Cada día, al abrir Cadelo, se guarda ahí «' + C.autoBackupName(state) + '» y pisa al anterior: siempre queda el último.', last ? h('span', { class: 'muted', id: 'bk-last' }, ' Último: ' + fmtDate(last) + '.') : null)
+        : h('p', { class: 'small muted', style: 'margin:0' }, 'Elegí (o creá) una carpeta una sola vez. Cadelo guarda ahí el respaldo una vez por día, solo, y pisa al anterior.'),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: bkDir ? null : 'primary', id: 'bk-choose', onclick: bkChoose }, bkDir ? 'Cambiar carpeta' : 'Elegir carpeta para los respaldos'),
+        bkDir ? h('button', { type: 'button', id: 'bk-now', onclick: async () => { if (await bkPerm(true)) bkWrite(false); } }, 'Guardar ahora') : null,
+        bkDir ? h('button', { type: 'button', class: 'ghost', id: 'bk-forget', onclick: bkForget }, 'Dejar de usar la carpeta') : null));
+  }
   function restoreInput(onDone) {
     return h('input', {
       type: 'file', accept: '.json,application/json', 'aria-label': 'Elegir archivo de respaldo',
@@ -6554,7 +6625,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : storagePct() >= 70 ? h('a', { class: 'msg warn', href: '#configuracion', id: 'side-space' }, 'Espacio usado: ' + storagePct() + ' %. Mirá Configuración → Espacio.') : null,
           h('span', null, window.Nube ? 'Datos guardados en tu cuenta, en la nube.' : 'Datos guardados en este navegador.'),
           downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
-      h('main', { class: 'main' }, practiceMark(), state.business && state.business.practice ? h('div', { class: 'edition-band practica', id: 'edition-band' }, 'CUENTA DE PRÁCTICA · lo que cargues acá no es de verdad') : h('div', { class: 'edition-band ' + (EDITION.real || EDITION.cloud ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? ('Cadelo ' + C.cleanName((state.business && state.business.name) || '')).trim().toUpperCase() : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
+      h('main', { class: 'main' }, practiceMark(), state.business && state.business.practice ? h('div', { class: 'edition-band practica', id: 'edition-band' }, 'CUENTA DE PRÁCTICA · lo que cargues acá no es de verdad') : h('div', { class: 'edition-band ' + (EDITION.real || EDITION.cloud ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? ('Cadelo ' + C.cleanName((state.business && state.business.name) || '')).trim().toUpperCase() : 'Cadelo de prueba · no cargues datos reales'), bkBanner(), pendingFlowBanner(), body));
   }
 
   // Al entrar a una sección desde el menú, vuelve a su pantalla principal.
@@ -8178,7 +8249,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       planillasSection(),
       spaceSection(),
       h('section', { class: 'card', id: 'cfg-respaldo' }, h('h2', null, 'Respaldo'),
-        h('p', { class: 'muted small' }, 'Tus datos están guardados solo en este navegador. Si se borra el historial o cambiás de compu, se pierden: descargá un respaldo cada tanto.'),
+        h('p', { class: 'muted small' }, window.Nube ? 'Tus datos están guardados en la nube. El respaldo es una copia extra, por las dudas.' : 'Tus datos están guardados solo en este navegador. Si se borra el historial o cambiás de compu, se pierden: descargá un respaldo cada tanto.'),
+        bkSection(),
         h('div', { class: 'row' },
           downloads ? h('button', { type: 'button', class: 'primary', onclick: downloadBackup }, 'Descargar respaldo') : h('span', { class: 'muted small' }, 'La descarga no está disponible en esta vista.'),
           h('span', { class: 'btn file-btn' }, 'Restaurar respaldo', restoreInput()))),

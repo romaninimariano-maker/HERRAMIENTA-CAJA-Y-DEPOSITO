@@ -390,6 +390,12 @@
     const slug = normalizeText(state.business.name || 'negocio').replace(/ /g, '-').slice(0, 30) || 'negocio';
     return 'cadelo-respaldo-' + slug + '-' + isoDate(now) + '.json';
   }
+  // Respaldo automático en una carpeta de la compu: un archivo por negocio que se pisa cada día.
+  function autoBackupName(state) {
+    const n = cleanName(String((state.business && state.business.name) || 'negocio').replace(/[\\/:*?"<>|]+/g, ' ')).slice(0, 40) || 'negocio';
+    return 'Respaldo Cadelo ' + n + '.json';
+  }
+  const autoBackupDue = (lastDay, now = new Date()) => !lastDay || lastDay < isoDate(now);
 
   /* ---------- Colores de la app (Configuración → Colores) ---------- */
   // Cada paleta: color principal para fondo claro y para fondo oscuro. «noche» deja la app siempre oscura.
@@ -433,6 +439,6 @@
     addToList, removeFromList, toggleInList,
     setNumbering, formatRemitoNumber, setAlert,
     stepsFor, stepComplete, canFinishSetup, finishSetup,
-    serialize, parseBackup, backupFileName,
+    serialize, parseBackup, backupFileName, autoBackupName, autoBackupDue,
   };
 });
