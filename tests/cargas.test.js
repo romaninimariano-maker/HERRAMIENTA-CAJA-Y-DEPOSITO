@@ -63,9 +63,24 @@ test('borrar la carga devuelve el stock; aviso por días general y del cliente',
   s = G.setClientDays(s, bea, '7').state;
   s = C.setAlert(s, 'cargaDays', 30).state;
   l = G.listOpen(s, '2026-12-20');
-  assert.deepStrictEqual(l.map(x => [x.limit, x.overdue]), [[30, false], [7, true]]);
+  // las que pasaron los días van primero
+  assert.deepStrictEqual(l.map(x => [x.name, x.limit, x.overdue]), [['Bea Inventada', 7, true], ['Ana Inventada', 30, false]]);
   assert.strictEqual(G.setClientDays(s, bea, '0').ok, false);
   s = G.deleteCarga(s, G.openFor(s, ana).id).state;
   assert.strictEqual(S.stockOf(s, art(s, 'Remera').id), 10);
   assert.strictEqual(s.cargas.length, 1);
+});
+
+test('monto cargado por día, sumando todos los clientes', () => {
+  let s = base(); const [ana, bea] = s.clients.map(c => c.id);
+  s = G.saveCarga(s, { clientId: ana, lines: [ln(s, 'Remera', 2)], today: '2026-12-15' }).state;
+  s = G.saveCarga(s, { clientId: bea, lines: [ln(s, 'Buzo', 1)], today: '2026-12-15' }).state;
+  const cg = G.openFor(s, ana);
+  s = G.saveCarga(s, { clientId: ana, lines: [...cg.lines, { ...ln(s, 'Remera', 1), disc: '20' }], today: '2026-12-16' }).state;
+  const d = G.byDay(s);
+  const rem = art(s, 'Remera').price, buzo = art(s, 'Buzo').price;
+  assert.deepStrictEqual(d.map(x => x.date), ['2026-12-16', '2026-12-15']);
+  assert.strictEqual(d[0].total, rem * 0.8);
+  assert.strictEqual(d[1].total, rem * 2 + buzo);
+  assert.strictEqual(d[1].units, 3);
 });

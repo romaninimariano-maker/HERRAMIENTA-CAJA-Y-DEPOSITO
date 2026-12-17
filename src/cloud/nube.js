@@ -250,8 +250,11 @@
 #nube-login input{font:inherit;font-size:16px;padding:12px;border:1px solid var(--nb-line);border-radius:10px;background:var(--nb-bg);color:var(--nb-ink)}
 #nube-login button,#nube-panel button{font:inherit;font-weight:700;font-size:15px;padding:12px 16px;border-radius:10px;border:1px solid var(--nb-line);background:var(--nb-card);color:var(--nb-ink);cursor:pointer}
 #nube-login button.p,#nube-panel button.p{background:var(--nb-acc);border-color:var(--nb-acc);color:#fff}
+#nube-login .nb-pass{position:relative;display:flex}#nube-login .nb-pass input{flex:1;min-width:0;padding-right:52px}
+#nube-login button.nb-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:8px;border:0;background:transparent;color:var(--nb-mut);line-height:0;border-radius:8px}
 #nube-login .err{color:var(--nb-bad);font-weight:600}
 body.nube-con-pill{padding-bottom:58px}
+body.nube-con-pill .side-foot{padding-bottom:46px}
 #nube-pill{position:fixed;left:10px;bottom:10px;z-index:9997;font:600 13px Figtree,"Segoe UI",system-ui,sans-serif;padding:7px 12px;border-radius:999px;border:1px solid var(--nb-line);background:var(--nb-card);color:var(--nb-ink);box-shadow:0 2px 10px rgba(0,0,0,.12);cursor:pointer;max-width:calc(100vw - 20px)}
 #nube-pill.ok{color:var(--nb-ok)}#nube-pill.offline,#nube-pill.saving{color:var(--nb-warn)}#nube-pill.conflict,#nube-pill.error{color:#fff;background:var(--nb-bad);border-color:var(--nb-bad)}
 #nube-panel{position:fixed;left:10px;bottom:52px;z-index:9997;width:min(340px,calc(100vw - 20px));background:var(--nb-card);color:var(--nb-ink);border:1px solid var(--nb-line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;font:15px Figtree,"Segoe UI",system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.18)}
@@ -271,6 +274,7 @@ html.nb-inst{--nb-acc:#c2410c}
 #nube-login.look-cadelo .err{color:#ff8a70}
 #nube-login.look-cadelo button.p{background:#ff6b1a;border-color:#ff6b1a;color:#160a02;font-weight:800}
 #nube-login.look-cadelo button:not(.p){background:#121212;color:#fff;border-color:#3a3a3a}
+#nube-login.look-cadelo button.nb-eye{background:transparent;border:0;color:#bdbdbd}
 #nube-splash{position:fixed;inset:0;z-index:9999;transition:opacity .5s}
 #nube-splash.out{opacity:0}
 #nube-splash .nb-band-l{transform-origin:top;animation:nbBajar .9s .1s cubic-bezier(.6,0,.2,1) both}
@@ -368,6 +372,12 @@ html.nb-inst{--nb-acc:#c2410c}
     const email = el('input', { id: 'nube-email', type: 'email', autocomplete: 'username', inputmode: 'email', required: true });
     if (U && read(K('mail'), null)) email.value = read(K('mail'), '');
     const pass = el('input', { id: 'nube-pass', type: 'password', autocomplete: 'current-password', required: true });
+    // Ojito: muestra u oculta lo que se escribe en la clave, así no se equivocan.
+    const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7c2 0 3.7.7 5.1 1.6M22 12s-3.6 7-10 7c-2 0-3.7-.7-5.1-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
+    const eye = el('button', { type: 'button', id: 'nube-ver-clave', class: 'nb-eye', 'aria-label': 'Ver la clave', 'aria-pressed': 'false' });
+    eye.innerHTML = EYE;
+    eye.addEventListener('click', () => { const show = pass.type === 'password'; pass.type = show ? 'text' : 'password'; eye.innerHTML = show ? EYE_OFF : EYE; eye.setAttribute('aria-label', show ? 'Ocultar la clave' : 'Ver la clave'); eye.setAttribute('aria-pressed', String(show)); pass.focus(); });
     const user = U ? el('input', { id: 'nube-usuario', type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true }) : null;
     const btn = el('button', { type: 'submit', class: 'p', id: 'nube-entrar' }, 'Entrar');
     const box = INST() ? el('div', { id: 'nube-login', class: 'look-cadelo' }, el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' })) : el('div', { id: 'nube-login' });
@@ -405,7 +415,7 @@ html.nb-inst{--nb-acc:#c2410c}
       INST() ? mark() : el('h1', null, cfg.title),
       switching ? el('p', null, 'Cambiar de usuario: poné el mail y la clave del negocio y tu usuario.') : unlock ? el('p', null, 'Para entrar, poné la clave del negocio y tu usuario.') : INST() ? null : el('p', null, 'Entrá con el mail y la clave que te dieron.'),
       el('label', { for: 'nube-email' }, U ? 'Mail del negocio' : INST() ? 'Usuario' : 'Mail', email),
-      el('label', { for: 'nube-pass' }, U ? 'Clave del negocio' : INST() ? 'Contraseña' : 'Clave', pass),
+      el('label', { for: 'nube-pass' }, U ? 'Clave del negocio' : INST() ? 'Contraseña' : 'Clave', el('div', { class: 'nb-pass' }, pass, eye)),
       U ? el('label', { for: 'nube-usuario' }, 'Tu usuario', user) : null,
       err, btn,
       switching ? el('button', { type: 'button', id: 'nube-cancelar', onclick: () => { box.remove(); } }, 'Cancelar') : null,

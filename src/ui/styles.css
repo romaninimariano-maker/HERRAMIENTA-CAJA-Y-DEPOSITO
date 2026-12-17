@@ -349,3 +349,13 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   table.rem-lines input { width: 100%; min-width: 0; }
   table.rem-lines td:last-child { align-self: end; }
 }
+
+/* Cargas abiertas: cuadro destacado arriba de Remitos */
+.card.cargas-box { border-left: 5px solid var(--accent); }
+.card.cargas-box.warn { border-left-color: var(--warn); }
+.cargas-big { font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; line-height: 1.2; }
+.warn-text { color: var(--warn); font-weight: 600; }
+@media (max-width: 640px) {
+  /* En el celu la lista de cargas no entra: el «Desde» ya se ve en los días de la pastilla. */
+  #cargas-open table.clickable th:nth-child(2), #cargas-open table.clickable td:nth-child(2) { display: none; }
+}

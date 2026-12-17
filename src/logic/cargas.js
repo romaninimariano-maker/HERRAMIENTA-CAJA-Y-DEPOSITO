@@ -86,14 +86,26 @@
 
   const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 
-  // Cargas abiertas con sus totales, días abierta y si pasó el límite. Las más viejas primero.
+  // Cargas abiertas con sus totales, días abierta y si pasó el límite.
+  // Primero las que pasaron los días; después, de la más vieja a la más nueva.
   function listOpen(state, today = C.isoDate(new Date())) {
     return cargas(state).map(c => {
       const t = totals(c); const days = daysBetween(c.startDate, today); const limit = daysFor(state, c.clientId);
       const cli = state.clients.find(x => x.id === c.clientId);
       return { carga: c, name: cli ? cli.name : c.clientName, units: t.units, total: t.total, days, limit, overdue: days > limit };
-    }).sort((a, b) => a.carga.startDate.localeCompare(b.carga.startDate));
+    }).sort((a, b) => (b.overdue - a.overdue) || a.carga.startDate.localeCompare(b.carga.startDate));
   }
 
-  return { openFor, byId, totals, saveCarga, deleteCarga, closeCarga, reservedIn, daysFor, setClientDays, listOpen, DEFAULT_DAYS };
+  // Cuánto se cargó cada día, sumando las cargas abiertas de todos los clientes. El día más nuevo primero.
+  function byDay(state) {
+    const m = new Map();
+    for (const c of cargas(state)) for (const l of c.lines || []) {
+      const d = l.addedOn || c.startDate; const q = Number(l.qty) || 0;
+      const x = m.get(d) || { date: d, units: 0, total: 0 };
+      x.units = r2(x.units + q); x.total = r2(x.total + q * (Number(l.price) || 0)); m.set(d, x);
+    }
+    return [...m.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  return { openFor, byId, totals, saveCarga, deleteCarga, closeCarga, reservedIn, daysFor, setClientDays, listOpen, byDay, DEFAULT_DAYS };
 });

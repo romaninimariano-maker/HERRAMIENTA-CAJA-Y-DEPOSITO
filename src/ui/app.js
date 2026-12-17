@@ -628,7 +628,7 @@
         h('nav', { class: 'nav', 'aria-label': 'Secciones' }, nav),
         h('div', { class: 'side-foot' },
           !storageOk ? h('div', { class: 'msg warn' }, 'Este navegador no deja guardar. Descargá un respaldo.') : storagePct() >= 70 ? h('a', { class: 'msg warn', href: '#configuracion', id: 'side-space' }, 'Espacio usado: ' + storagePct() + ' %. Mirá Configuración → Espacio.') : null,
-          h('span', null, 'Datos guardados en este navegador.'),
+          h('span', null, window.Nube ? 'Datos guardados en tu cuenta, en la nube.' : 'Datos guardados en este navegador.'),
           downloads ? h('button', { type: 'button', class: 'icon', onclick: downloadBackup }, 'Descargar respaldo') : null)),
       h('main', { class: 'main' }, h('div', { class: 'edition-band ' + (EDITION.real ? 'real' : 'test'), id: 'edition-band' }, EDITION.real ? EDITION.name + ' · datos reales' : EDITION.cloud ? 'Cadelo · versión de prueba en la nube' : 'Cadelo de prueba · no cargues datos reales'), pendingFlowBanner(), body));
   }
@@ -1843,6 +1843,13 @@
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'muted', style: 'text-transform:capitalize' }, longDate()), h('h1', null, greeting() + ', ' + (b.name || 'bienvenido') + '.'))),
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
       !canArea('reportes') ? null : h('div', { class: 'row' }, h('a', { class: 'btn', href: '#reportes', onclick: () => { repUI = { view: null }; }, style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver reportes →')),
+      (() => { // Cargas abiertas: a la vista apenas se entra. Sin importes, como todo Inicio (están en el Tablero y en Remitos).
+        if (!dep || !canArea('remitos')) return null; const l = G.listOpen(state, today()); if (!l.length) return null; const ov = l.filter(x => x.overdue).length;
+        return h('section', { class: 'card cargas-box' + (ov ? ' warn' : ''), id: 'home-cargas' }, h('div', { class: 'row between', style: 'gap:10px;align-items:center' },
+          h('div', { class: 'stack', style: 'gap:2px' }, h('h3', { style: 'margin:0' }, 'Cargas abiertas'),
+            h('div', { class: 'cargas-big' }, plural(l.length, 'carga para cerrar', 'cargas para cerrar')),
+            h('span', { class: 'small ' + (ov ? 'warn-text' : 'muted') }, ov ? plural(ov, 'pasó los días de aviso', 'pasaron los días de aviso') + '. Generá los remitos.' : 'Cuando terminen, generá los remitos.')),
+          h('button', { type: 'button', class: 'primary', id: 'home-cargas-ver', onclick: () => { remitoUI = { mode: 'list', cargasOpen: true }; location.hash = '#remitos'; render(); } }, 'Ver cargas'))); })(),
       !state.clients.length && !state.remitos.length && canArea('clientes', 'mod') ? h('section', { class: 'card' }, h('h2', null, 'Traé tus datos'),
         h('p', { class: 'muted' }, 'Si ya venías trabajando con otro sistema o con planillas, empezá por acá. Si no, saltealo: ' + (dep ? 'los clientes y remitos se van creando' : 'los clientes se van creando') + ' a medida que cargás.'),
         h('div', { class: 'row' },
@@ -1850,7 +1857,7 @@
           !dep || !canArea('remitos', 'mod') ? null : h('button', { type: 'button', id: 'home-imp-rem', onclick: () => { remitoUI = { mode: 'importar', step: 'archivo' }; location.hash = '#remitos'; render(); } }, '2. Importar remitos'))) : null,
       !actions.filter(Boolean).length ? null : h('section', { class: 'stack' }, h('h2', null, 'Accesos rápidos'),
         h('div', { class: 'quick' }, actions.filter(Boolean).map(([a, s, fn]) => h('button', { type: 'button', disabled: !fn, onclick: fn || null }, a, h('span', null, s))))),
-      h('div', { class: 'msg info' }, 'Versión demo: los datos se guardan en este navegador. Descargá un respaldo cada tanto desde Configuración.'),
+      window.Nube ? null : h('div', { class: 'msg info' }, 'Versión demo: los datos se guardan en este navegador. Descargá un respaldo cada tanto desde Configuración.'),
       h('p', { class: 'small muted' }, 'Tenés ' + C.PLANS[C.planOf(state)].label + '. ', h('a', { href: '#habilitacion', id: 'go-habilitacion', style: 'color:inherit' }, 'Habilitación (solo Cadelo)')));
   }
 
@@ -1876,7 +1883,8 @@
       b.pending ? ['info', 'Hay ' + C.formatMoney(b.pending) + ' cobrados que todavía no se acreditaron.', '#caja', () => { cajaUI = { tab: 'movimientos' }; }] : null,
       gaps.length ? ['warn', 'Faltan números de remito en la secuencia.', '#remitos', () => { remitoUI = { mode: 'list' }; }] : null,
       R.notSent(state).length ? ['warn', plural(R.notSent(state).length, 'remito hecho en Cadelo no se descargó', 'remitos hechos en Cadelo no se descargaron') + ' (se entiende que no se mandaron).', '#remitos', () => { remitoUI = { mode: 'mandar' }; }] : null,
-      ...(() => { const ov = G.listOpen(state, td).filter(x => x.overdue); return ov.length ? [['warn', (ov.length === 1 ? 'La carga de ' + ov[0].name + ' lleva ' + ov[0].days + ' días abierta' : ov.length + ' cargas pasaron los días: ' + ov.map(x => x.name).join(', ')) + '. Generá el remito.', '#remitos', () => { remitoUI = { mode: 'list' }; }]] : []; })(),
+      ...(() => { const l = G.listOpen(state, td); if (!l.length) return []; const ov = l.filter(x => x.overdue), tot = C.round2(l.reduce((t2, x) => t2 + x.total, 0));
+        return [[ov.length ? 'warn' : 'info', 'Cargas abiertas: ' + plural(l.length, 'carga', 'cargas') + ' por ' + C.formatMoney(tot) + (ov.length ? ' · ' + (ov.length === 1 ? 'la de ' + ov[0].name + ' lleva ' + ov[0].days + ' días' : plural(ov.length, 'pasó', 'pasaron') + ' los días de aviso') : '') + '. Generá los remitos.', '#remitos', () => { remitoUI = { mode: 'list', cargasOpen: true }; }]]; })(),
       state.remitos.length && (!state.closedUntil || state.closedUntil < C.isoDate(lastSun)) ? ['info', 'La semana pasada todavía no está cerrada.', '#caja', () => { cajaUI = { tab: 'arqueo' }; }] : null,
       D.pendingDeliveries(state, td).some(p => p.days > ((state.alerts && state.alerts.storedOrderDays) || 30)) ? ['warn', 'Hay pedidos guardados hace más de ' + ((state.alerts && state.alerts.storedOrderDays) || 30) + ' días.', '#deposito', () => { depUI = { open: 'pend' }; }] : null,
       (state.routes || []).some(r => r.status === 'en_calle') ? ['info', 'Hay hojas de ruta sin rendir.', '#logistica', () => { logUI = { open: 'en_calle' }; }] : null,
@@ -2473,10 +2481,9 @@
           h('button', { type: 'button', id: 'rem-carga', onclick: () => { startCarga(null); } }, 'Cargar'),
           h('button', { type: 'button', class: 'primary', id: 'rem-new', onclick: () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; flash = null; render(); focusLater('rem-client'); } }, 'Generar remito'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      state.remitos.length || cargas.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
+      cargas.length ? cargasBox(cargas) : null,
+      state.remitos.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
         h('div', { class: 'alert-list' },
-          alertRow('al-cargas', cOver ? 'warn' : cargas.length ? 'info' : 'ok', cargas.length ? plural(cargas.length, 'carga abierta', 'cargas abiertas') + (cOver ? ' · ' + plural(cOver, 'pasada de días', 'pasadas de días') : '') : 'No hay cargas abiertas', cargas.length ? 'Todavía no son remitos ni deuda.' : '', cargas.length ? () => { remitoUI = { ...remitoUI, cargasOpen: !remitoUI.cargasOpen }; render(); } : null, !!remitoUI.cargasOpen),
-          cargas.length && remitoUI.cargasOpen ? openCargasDetail(cargas) : null,
           alertRow('al-sindesc', ns.length ? 'warn' : 'ok', ns.length ? plural(ns.length, 'remito sin descargar', 'remitos sin descargar') : 'Todos los remitos hechos en Cadelo se descargaron o se mandaron', ns.length ? 'Si no se descargó, se entiende que no se mandó.' : '', ns.length ? () => goView('sindesc') : null, view === 'sindesc'),
           ns.length ? h('div', { class: 'row', style: 'padding:2px 0 6px 22px' }, h('button', { type: 'button', class: 'primary', id: 'rem-mandar', onclick: () => { remitoUI = { mode: 'mandar' }; flash = null; render(); } }, 'Mandarlos uno por uno')) : null,
           alertRow('al-gaps', gaps.length ? 'warn' : 'ok', gaps.length ? 'Faltan ' + plural(gaps.reduce((t2, g) => t2 + g.count, 0), 'número de remito', 'números de remito') + ' en la serie' : 'No faltan números de remito', gaps.length ? 'Puede ser un remito anulado en tu sistema o uno que no se exportó.' : '', gaps.length ? () => { remitoUI = { ...remitoUI, gapsOpen: !remitoUI.gapsOpen }; render(); } : null, !!remitoUI.gapsOpen),
@@ -2585,9 +2592,25 @@
     d.cargaId = cg ? cg.id : null;
     d.lines = cg ? cg.lines.map(l => { const a = l.articleId ? articleById(l.articleId) : null; return { ...l, qty: String(l.qty).replace('.', ','), price: C.formatMoney(l.gross != null ? l.gross : l.price).replace('$ ', ''), disc: l.disc ? String(l.disc).replace('.', ',') : '', decimal: !!(a && a.unit && a.unit !== 'unidad') }; }) : [];
   }
-  // Detalle de las cargas abiertas: se abre desde la alerta «Cargas abiertas».
+  // Cuadro de cargas abiertas, arriba de todo en Remitos: de acá salen los remitos y después la cobranza.
+  function cargasBox(l) {
+    const total = C.round2(l.reduce((t, x) => t + x.total, 0)), over = l.filter(x => x.overdue).length, open = !!remitoUI.cargasOpen;
+    const toggle = () => { remitoUI = { ...remitoUI, cargasOpen: !open }; render(); };
+    return h('section', { class: 'card cargas-box' + (over ? ' warn' : ''), id: 'rem-cargas' },
+      h('div', { class: 'row between', style: 'gap:10px;align-items:center' },
+        h('div', { class: 'stack', style: 'gap:2px' },
+          h('h3', { style: 'margin:0' }, 'Cargas abiertas'),
+          h('div', { class: 'cargas-big', id: 'rem-cargas-sum' }, plural(l.length, 'carga', 'cargas') + ' · ' + C.formatMoney(total)),
+          h('span', { class: 'small ' + (over ? 'warn-text' : 'muted') }, over ? plural(over, 'pasó los días de aviso', 'pasaron los días de aviso') + '. Todavía no son remitos ni deuda.' : 'Todavía no son remitos ni deuda.')),
+        h('button', { type: 'button', class: open ? '' : 'primary', id: 'rem-cargas-ver', 'aria-expanded': String(open), onclick: toggle }, open ? 'Ocultar' : 'Ver cargas')),
+      open ? openCargasDetail(l) : null);
+  }
+  const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const dayName = d => DOW[new Date(d + 'T12:00:00').getDay()] + ' ' + fmtDate(d);
+  // Detalle de las cargas abiertas: se abre desde el cuadro «Cargas abiertas».
   function openCargasDetail(l) {
-    return h('div', { class: 'stack', id: 'cargas-open', style: 'gap:8px;padding:4px 0 8px 22px' },
+    const days = G.byDay(state);
+    return h('div', { class: 'stack', id: 'cargas-open', style: 'gap:8px;padding:10px 0 2px' },
       h('p', { class: 'small muted' }, 'Tocá una para seguir cargando o generar el remito.'),
       exportBar('cargas', () => ({ file: 'cargas-abiertas', title: 'Cargas abiertas', subtitle: 'al ' + fmtDate(today()),
         cols: [['Cliente', 'text'], ['Desde', 'text'], ['Días', 'num'], ['Unidades', 'num'], ['Total', 'money'], ['Estado', 'text']],
@@ -2598,7 +2621,14 @@
         h('tbody', null, l.map(x => h('tr', { tabindex: '0', onclick: () => startCarga(x.carga.clientId), onkeydown: e => { if (e.key === 'Enter') startCarga(x.carga.clientId); } },
           h('td', null, h('strong', null, x.name), h('div', null, h('span', { class: 'pill ' + (x.overdue ? 'pill-warn' : 'pill-plain'), style: 'white-space:nowrap' }, x.overdue ? 'Pasó ' + x.days + ' días' : x.days ? plural(x.days, 'día', 'días') : 'Hoy'))),
           h('td', { class: 'num small', style: 'white-space:nowrap' }, fmtDate(x.carga.startDate)),
-          h('td', { class: 'r num' }, qtyTxt(x.units)), h('td', { class: 'r', style: 'white-space:nowrap' }, money(x.total))))))));
+          h('td', { class: 'r num' }, qtyTxt(x.units)), h('td', { class: 'r', style: 'white-space:nowrap' }, money(x.total))))))),
+      days.length ? h('div', { class: 'stack', id: 'cargas-dias', style: 'gap:6px;margin-top:6px' },
+        h('h4', { style: 'margin:0' }, 'Cargado por día'),
+        h('p', { class: 'small muted', style: 'margin:0' }, 'Suma de todos los clientes, según el día en que se cargó cada artículo.'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Día'), h('th', { class: 'r' }, 'Unid.'), h('th', { class: 'r' }, 'Total'))),
+          h('tbody', null, days.map(x => h('tr', null, h('td', { style: 'white-space:nowrap' }, dayName(x.date)), h('td', { class: 'r num' }, qtyTxt(x.units)), h('td', { class: 'r', style: 'white-space:nowrap' }, money(x.total)))))))) : null,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'cargas-ocultar', onclick: () => { remitoUI = { ...remitoUI, cargasOpen: false }; render(); } }, 'Ocultar')));
   }
 
   /* ----- Descuentos del remito ----- */
@@ -2651,6 +2681,7 @@
     const noStock = () => { if (!C.has(state, 'stock') || d.mode !== 'detalle') return false; const sh = S.shortages(state, d.lines, { cargaId: d.cargaId }); if (!sh.length) return false; flash = { kind: 'error', text: S.shortageText(sh) }; render(); return true; };
     const submit = () => {
       if (noStock()) return;
+      const fromCarga = !!(d.cargaId && G.byId(state, d.cargaId));
       const base = d.cargaId && G.byId(state, d.cargaId) ? G.closeCarga(state, d.cargaId) : state;
       const r = R.createRemito(base, { date: d.date, clientId: d.clientId, units: d.mode === 'rapido' ? (d.units === '' ? null : Number(d.units)) : null, total: d.total, lines: d.mode === 'detalle' ? d.lines : [], notes: d.notes, aliasAccountId: d.aliasAcc || null, discount: dscArg(d.dsc) });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
@@ -2659,7 +2690,7 @@
       let usedCredit = 0;
       if (credit > 0) { const ap = X.applyCredit(state, { date: d.date, clientId: d.clientId, remitoId: r.remito.id }); if (ap.ok) { state = ap.state; usedCredit = (ap.movement.allocations.find(a => a.remitoId === r.remito.id) || {}).amount || 0; } }
       save();
-      remitoUI = { mode: 'detalle', id: r.remito.id, justCreated: true }; render(); scrollTop(); toast((numPending(r.remito) ? 'Remito generado' : 'Remito ' + r.remito.number + ' generado') + (usedCredit ? ' con ' + C.formatMoney(usedCredit) + ' de saldo a favor aplicado' : ''));
+      remitoUI = { mode: 'detalle', id: r.remito.id, justCreated: true, fromCarga }; render(); scrollTop(); toast((numPending(r.remito) ? 'Remito generado' : 'Remito ' + r.remito.number + ' generado') + (usedCredit ? ' con ' + C.formatMoney(usedCredit) + ' de saldo a favor aplicado' : ''));
     };
     const addArt = a => { const ex = d.lines.find(x => x.articleId === a.id && !lineDisc(x)); /* un renglón con descuento no suma unidades nuevas: van aparte */ if (ex) ex.qty = String((Number(String(ex.qty).replace(',', '.')) || 0) + 1); else { d.lines = d.lines.filter(x => x.articleId || C.cleanName(x.desc) || x.qty || x.price); const ln = S.lineFromArticle(a, 1); d.lines.push({ ...ln, qty: '1', price: ln.price === '' ? '' : C.formatMoney(ln.price).replace('$ ', ''), addedOn: today() }); } render(); focusLater('rem-scan'); };
     const saveC = () => { if (noStock()) return;
@@ -2798,16 +2829,19 @@
           h('label', { class: 'field', for: 'an-date' }, 'Fecha', h('input', { id: 'an-date', type: 'date', value: st.date, onchange: e => { st.date = e.target.value; remitoUI.annul = st; } }))),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', id: 'an-go', onclick: go }, 'Anular remito'), h('button', { type: 'button', onclick: () => { remitoUI = { mode: 'detalle', id: r.id }; render(); } }, 'Cancelar')));
     };
+    // Si el remito salió de una carga y quedan otras, al salir vuelve a la lista de cargas para seguir con la próxima.
+    const toCargas = !!remitoUI.fromCarga && G.listOpen(state, today()).length > 0;
+    const exitList = () => toCargas ? { mode: 'list', cargasOpen: true } : { mode: 'list' };
     return h('div', { class: 'page' },
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { remitoUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a remitos')),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'rem-back', onclick: () => { remitoUI = exitList(); flash = null; render(); scrollTop(); } }, toCargas ? '← Volver a las cargas' : '← Volver a remitos')),
       h('div', { class: 'page-head' },
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, r.source === 'propio' ? 'Remito hecho en Cadelo' : 'Remito importado' + (r.sourceName ? ' · ' + r.sourceName : ' de otro sistema')), h('h1', { class: 'num' }, r.number, numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:8px;font-size:14px;vertical-align:middle', id: 'rem-provisorio' }, 'provisorio') : null)),
         statusPill(r)),
       numPending(r) ? h('div', { class: 'msg warn', id: 'rem-numpend' }, h('strong', null, 'Número a confirmar. '), pendingMsg(), ' Hasta entonces no se puede descargar ni mandar.') : null,
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      remitoUI.justCreated ? h('div', { class: 'msg info row between' }, h('span', null, h('strong', null, 'Remito guardado. '), numPending(r) ? 'Cuando tenga el número confirmado lo podés descargar o mandar; el pago lo podés asentar ya.' : 'Lo podés descargar, mandar o asentar el pago ahora o cuando quieras desde Remitos.'), h('button', { type: 'button', class: 'primary', id: 'rem-done', onclick: () => { if (!r.sent && !numPending(r) && confirming !== 'rem-done-' + r.id) { confirming = 'rem-done-' + r.id; render(); return; } confirming = null; remitoUI = { mode: 'list' }; render(); toast('Remito guardado'); } }, 'Guardar y salir')) : null,
+      remitoUI.justCreated ? h('div', { class: 'msg info row between' }, h('span', null, h('strong', null, 'Remito guardado. '), numPending(r) ? 'Cuando tenga el número confirmado lo podés descargar o mandar; el pago lo podés asentar ya.' : 'Lo podés descargar, mandar o asentar el pago ahora o cuando quieras desde Remitos.'), h('button', { type: 'button', class: 'primary', id: 'rem-done', onclick: () => { if (!r.sent && !numPending(r) && confirming !== 'rem-done-' + r.id) { confirming = 'rem-done-' + r.id; render(); return; } confirming = null; remitoUI = exitList(); render(); scrollTop(); toast('Remito guardado'); } }, toCargas ? 'Guardar y seguir con las cargas' : 'Guardar y salir')) : null,
       remitoUI.justCreated && !r.sent && confirming === 'rem-done-' + r.id ? h('div', { class: 'msg warn row between', id: 'rem-done-warn' }, h('span', null, h('strong', null, 'Ojo: '), 'este remito no se descargó. ¿Lo descargás ahora?'),
-        h('div', { class: 'row' }, downloads ? h('button', { type: 'button', class: 'primary', onclick: () => { confirming = null; downloadRemito(r); } }, 'Descargar') : null, h('button', { type: 'button', id: 'rem-done-anyway', onclick: () => { confirming = null; remitoUI = { mode: 'list' }; render(); toast('Remito guardado sin descargar'); } }, 'Salir igual'))) : null,
+        h('div', { class: 'row' }, downloads ? h('button', { type: 'button', class: 'primary', onclick: () => { confirming = null; downloadRemito(r); } }, 'Descargar') : null, h('button', { type: 'button', id: 'rem-done-anyway', onclick: () => { confirming = null; remitoUI = exitList(); render(); scrollTop(); toast('Remito guardado sin descargar'); } }, 'Salir igual'))) : null,
       h('div', { class: 'remito-layout' },
         h('section', { class: 'card' },
           h('dl', { class: 'kv' },
