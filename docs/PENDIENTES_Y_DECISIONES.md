@@ -32,6 +32,8 @@ _Última actualización: 14/12/2026_
 ## ⏳ Pendientes
 
 ### ⭐ Importantes
+0000q. **El primer número de cada cosa en una cuenta nueva salta uno** (17/12/2026, encontrado al probar etiquetas). En una cuenta recién estrenada, la primera compra sale CP-0002 en vez de CP-0001 (lo mismo puede pasar con la primera hoja de ruta, envío, orden de trabajo, cliente o proveedor). Pasa una sola vez por cuenta y no rompe nada, pero queda un número salteado. Arreglo propuesto: que el aparato no suba su contador y deje que la nube numere siempre. Falta el «arrancá».
+
 0000p. **Revisar en profundidad el contenido de los reportes** (17/12/2026, pedido de Mariano: pendiente importante). Ya están ordenados por áreas y sin repetidos (0000k); falta revisar reporte por reporte qué muestra cada uno, si los números son los que sirven, qué falta y qué sobra. Idea para hacerlo: un Word con cada reporte (qué muestra, de dónde sale cada número, ejemplo) para revisarlo con Carolina y decidir los cambios.
 0000n. **Elegir la cuenta con un botón al entrar** (17/12/2026, pedido de Mariano: pendiente importante). Hoy Cadelo recuerda en cada aparato el mail de la última cuenta con la que se entró, y solo hay que poner clave y usuario. Propuesta: que recuerde las dos cuentas usadas en ese aparato y muestre arriba dos botones («EL BAUL» y «Práctica»); al tocar uno se completa su mail. Falta el «arrancá».
 0000o. **Páginas viejas fijadas en el chat** (17/12/2026, pendiente importante). Las fijadas «Cadelo» y «Cadelo Baúl» son versiones de antes de la nube, y la de Baúl tiene datos reales adentro. Se propuso desfijarlas: ahora se entra por https://cadelo.vercel.app y los links están en la fijada «Links de Cadelo». Falta que Mariano diga si se desfijan.
@@ -102,6 +104,7 @@ _Última actualización: 14/12/2026_
 ## ✅ Decisiones tomadas
 
 ### Producto
+- **Etiquetas con código de barras** (17/12/2026, Mariano): para la mercadería que entra sin código. Rollo Brother DK-11204 (17 × 54 mm) en la QL-800, desde la compu. La etiqueta lleva nombre (con color y talle), código de barras, precio y el número. Cadelo arma el código (8 números que empiezan con 2: 20000001, 20000002…). Botones: «Guardar y generar etiqueta» en Nuevo artículo, «Imprimir etiqueta» en la ficha, «Etiqueta» en cada renglón de la compra y «Generar etiquetas de todo»; al guardar una compra con artículos sin código pregunta «¿Querés generar las etiquetas?»; en la lista de compras, «Etiquetas».
 - **Tiempo para pedir de nuevo la clave, elegible en Configuración → Usuarios** (17/12/2026, Mariano): celular (5, 15, 30 min o 1 hora) y computadora (15, 30 min, 1 o 2 horas) por separado; 15 minutos si no se elige. Vale para toda la cuenta y lo cambia solo quien maneja usuarios. Se aplica la próxima vez que se abre Cadelo en cada aparato.
 - **Remitos pasa a llamarse «Facturación»** (17/12/2026, Mariano): el menú, el título de la pantalla y el área de permisos dicen «Facturación», porque ahí se cargan los remitos y en el futuro irá la factura de ARCA. El documento sigue siendo «remito» (Nuevo remito, Remito R 0001-…, mensajes y reportes).
 1. La herramienta es de **Caja, Depósito y Logística**, apoyada sobre una **base común**: clientas, remitos, cuentas, configuración y alertas.

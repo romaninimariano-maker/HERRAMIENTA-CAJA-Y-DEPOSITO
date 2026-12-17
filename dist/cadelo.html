@@ -377,6 +377,27 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 /* Reclamos de pago: vista previa del mensaje */
 .rc-preview { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 0.92rem; line-height: 1.45; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0; max-height: 340px; overflow: auto; }
 
+/* Etiquetas con código de barras: Brother QL-800, rollo DK-11204 (17 × 54 mm). */
+.lbl { width: 54mm; height: 17mm; background: #fff; color: #000; padding: 1.4mm 1.8mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; font-family: Arial, Helvetica, sans-serif; box-sizing: border-box; }
+.lbl .n { padding-left: 1mm; font-weight: 800; font-size: 2.6mm; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lbl .r { display: flex; align-items: center; gap: 2.4mm; }
+.lbl svg { width: 27mm; height: 7.6mm; margin-left: 1mm; flex: none; display: block; }
+.lbl.noprice svg { width: 44mm; }
+.lbl .p { font-weight: 800; font-size: 3.9mm; line-height: 1; white-space: nowrap; margin-left: auto; letter-spacing: -.02em; }
+.lbl .c { padding-left: 1mm; font-size: 1.9mm; letter-spacing: .08em; line-height: 1; }
+.lbl-prev { padding: 8px 0 4px; }
+.lbl-prev .lbl { border-radius: 1mm; box-shadow: 0 1px 0 rgba(0,0,0,.08), 0 4px 14px rgba(0,0,0,.18); }
+.lbl-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 60; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 24px 12px; }
+.lbl-overlay > .card { max-width: 640px; width: 100%; }
+#print-labels { display: none; }
+@media print {
+  body.printing-labels > *:not(#print-labels) { display: none !important; }
+  body.printing-labels #print-labels { display: block; }
+  body.printing-labels { margin: 0; padding: 0; background: #fff; }
+  #print-labels .lbl { break-after: page; page-break-after: always; }
+  #print-labels .lbl:last-child { break-after: auto; page-break-after: auto; }
+}
+
 </style>
 <div id="app"></div>
 <script>
@@ -5531,6 +5552,113 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
 </script>
 <script>
+/*
+ * Cadelo — Etiquetas con código de barras (rollo Brother DK-11204, 17 × 54 mm).
+ * Para la mercadería que entra sin código: Cadelo le arma uno (8 números que empiezan con 2,
+ * el rango que se usa para códigos propios de cada negocio) y dibuja las barras en Code 128,
+ * que leen todas las pistolas.
+ */
+(function (root, factory) {
+  const req = n => (typeof require === 'function' ? require(n) : null);
+  const api = factory(root.CadeloCore || req('./core.js'));
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.CadeloEtiquetas = api;
+})(typeof self !== 'undefined' ? self : this, function (C) {
+  'use strict';
+
+  const SIZE = { w: 54, h: 17 }; // milímetros
+  const MAX_LABELS = 500;
+  const PREFIX = '2';
+  const LEN = 8;
+
+  // Anchos de barra y espacio de cada símbolo Code 128 (0 a 106; el 106 es el final).
+  const P = ('212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 '
+    + '221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 '
+    + '231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 '
+    + '314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 '
+    + '111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 '
+    + '114131 311141 411131 211412 211214 211232 2331112').split(' ');
+
+  // Devuelve los símbolos (números) del código; null si tiene caracteres que no se pueden poner.
+  function symbols(text) {
+    const t = String(text == null ? '' : text);
+    if (!t || t.length > 40) return null;
+    if (/^\d+$/.test(t) && t.length % 2 === 0) {
+      const s = [105];
+      for (let i = 0; i < t.length; i += 2) s.push(Number(t.slice(i, i + 2)));
+      return s;
+    }
+    const s = [104];
+    for (const ch of t) { const c = ch.charCodeAt(0); if (c < 32 || c > 126) return null; s.push(c - 32); }
+    return s;
+  }
+  // Anchos (en módulos) alternando barra, espacio, barra…, con el control y el final.
+  function code128(text) {
+    const s = symbols(text);
+    if (!s) return null;
+    let check = s[0];
+    for (let i = 1; i < s.length; i++) check += s[i] * i;
+    const all = [...s, check % 103, 106];
+    return all.map(v => P[v]).join('').split('').map(Number);
+  }
+  // Rectángulos de las barras: [{x, w}] y el ancho total, en módulos.
+  function bars(text) {
+    const m = code128(text);
+    if (!m) return null;
+    const out = []; let x = 0;
+    m.forEach((w, i) => { if (i % 2 === 0) out.push({ x, w }); x += w; });
+    return { bars: out, width: x };
+  }
+
+  const key = s => String(s || '').toUpperCase().replace(/[\s.\-]/g, '');
+  const arts = state => state.articles || [];
+
+  // Próximo código libre: 2 + 7 números (20000001, 20000002…), sin repetir ninguno que ya exista.
+  function nextBarcode(state) {
+    const used = new Set();
+    let max = 0;
+    for (const a of arts(state)) for (const v of [a.barcode, a.code]) {
+      const k = key(v); if (!k) continue; used.add(k);
+      if (k.length === LEN && k[0] === PREFIX && /^\d+$/.test(k)) max = Math.max(max, Number(k.slice(1)));
+    }
+    let n = max + 1, c;
+    do { c = PREFIX + String(n).padStart(LEN - 1, '0'); n++; } while (used.has(c));
+    return c;
+  }
+
+  // Si el artículo no tiene código de barras, se lo arma. Devuelve el estado nuevo y qué artículos recibieron código.
+  function ensureBarcodes(state, ids) {
+    let s = state; const made = [];
+    for (const id of ids) {
+      const a = arts(s).find(x => x.id === id);
+      if (!a || a.barcode) continue;
+      const code = nextBarcode(s);
+      s = { ...s, articles: arts(s).map(x => x.id === id ? { ...x, barcode: code } : x) };
+      made.push({ id, name: a.name, code });
+    }
+    return { ok: true, state: s, made };
+  }
+
+  // Qué lleva la etiqueta.
+  function labelOf(a) {
+    const name = [a.name, a.color, a.size].map(x => String(x || '').trim()).filter(Boolean).join(' · ');
+    return { name, price: a.price == null ? '' : C.formatMoney(a.price), code: a.barcode || '' };
+  }
+
+  // Cantidad sugerida: lo que entró (redondeado para arriba); 1 si no se sabe o es por peso o metro.
+  function suggestQty(qty, unit) {
+    const n = Number(String(qty == null ? '' : qty).replace(',', '.'));
+    if (unit && unit !== 'unidad') return 1;
+    return Number.isFinite(n) && n > 0 ? Math.min(MAX_LABELS, Math.ceil(n)) : 1;
+  }
+  // Limpia la lista para imprimir: cantidades enteras de 0 a 500 en total.
+  function cleanQty(v) { const n = Math.floor(Number(String(v == null ? '' : v).replace(',', '.'))); return Number.isFinite(n) && n > 0 ? Math.min(MAX_LABELS, n) : 0; }
+
+  return { SIZE, MAX_LABELS, code128, bars, nextBarcode, ensureBarcodes, labelOf, suggestQty, cleanQty };
+});
+
+</script>
+<script>
 /* Cadelo — pantallas. Toda la lógica de cálculo vive en CadeloCore (src/logic). */
 (function () {
   'use strict';
@@ -6292,6 +6420,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   // La biblioteca para armarlo (ExcelJS) se baja recién cuando alguien toca el botón.
   const MD = window.CadeloModelos;
   const RC = window.CadeloReclamos;
+  const LB = window.CadeloEtiquetas;
   let excelJsP = null;
   function loadExcelJS() {
     if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
@@ -6693,6 +6822,75 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         : h('button', { type: 'button', class: 'danger', id: 'stock-reset-go', onclick: () => { confirming = 'stock-reset'; render(); } }, 'Borrar todo el stock'));
   }
 
+  /* ---------- Etiquetas con código de barras (Brother QL-800, rollo 17 × 54 mm) ---------- */
+  let lblUI = null; // { items: [{ id, qty }], from }
+  // Abre la ventana de etiquetas. Si un artículo no tiene código de barras, se lo arma (con permiso de Stock).
+  function openLabels(items, from) {
+    const mod = canArea('stock', 'mod');
+    const ok = items.filter(it => { const a = articleById(it.id); return a && (a.barcode || mod); });
+    const seen = new Set(); const list = [];
+    for (const it of ok) { if (seen.has(it.id)) { list.find(x => x.id === it.id).qty += it.qty; continue; } seen.add(it.id); list.push({ id: it.id, qty: Math.max(1, it.qty) }); }
+    if (!list.length) { toast('No hay artículos con código para imprimir.'); return; }
+    const r = LB.ensureBarcodes(state, list.map(x => x.id));
+    lblUI = { items: list.map(x => ({ ...x, qty: String(Math.min(LB.MAX_LABELS, x.qty)) })), from: from || '', made: r.made };
+    if (r.made.length) set(r.state); else render();
+  }
+  function svgBars(code) {
+    const b = LB.bars(code);
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    if (!b) return svg;
+    svg.setAttribute('viewBox', '0 0 ' + b.width + ' 10'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('shape-rendering', 'crispEdges'); svg.setAttribute('aria-hidden', 'true');
+    for (const x of b.bars) { const r = document.createElementNS(NS, 'rect'); r.setAttribute('x', x.x); r.setAttribute('y', 0); r.setAttribute('width', x.w); r.setAttribute('height', 10); r.setAttribute('fill', '#000'); svg.append(r); }
+    return svg;
+  }
+  function labelEl(a) {
+    const l = LB.labelOf(a);
+    return h('div', { class: 'lbl' + (l.price ? '' : ' noprice') }, h('div', { class: 'n' }, l.name), h('div', { class: 'r' }, svgBars(l.code), l.price ? h('div', { class: 'p' }, l.price) : null), h('div', { class: 'c' }, l.code));
+  }
+  function printLabels(list) {
+    document.getElementById('print-labels')?.remove(); document.getElementById('lbl-page')?.remove();
+    const box = h('div', { id: 'print-labels' });
+    for (const it of list) for (let i = 0; i < it.qty; i++) box.append(labelEl(it.a));
+    const st = h('style', { id: 'lbl-page' }, '@page{size:' + LB.SIZE.w + 'mm ' + LB.SIZE.h + 'mm;margin:0}');
+    document.head.append(st); document.body.append(box); document.body.classList.add('printing-labels');
+    const done = () => { document.body.classList.remove('printing-labels'); box.remove(); st.remove(); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => { try { window.print(); } catch (e) { toast('No se pudo abrir la impresión.'); } setTimeout(done, 1500); }, 50);
+  }
+  function labelDialog() {
+    const L = lblUI;
+    const close = () => { lblUI = null; render(); };
+    const rows = L.items.map(it => ({ it, a: articleById(it.id) })).filter(x => x.a);
+    const total = rows.reduce((t, x) => t + LB.cleanQty(x.it.qty), 0);
+    const phone = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    const go = () => {
+      const list = rows.map(x => ({ a: articleById(x.it.id), qty: LB.cleanQty(x.it.qty) })).filter(x => x.a && x.a.barcode && x.qty);
+      if (!list.length) { toast('Poné cuántas etiquetas querés.'); return; }
+      if (total > LB.MAX_LABELS) { toast('Son muchas: hasta ' + LB.MAX_LABELS + ' por vez.'); return; }
+      printLabels(list);
+    };
+    return h('div', { class: 'lbl-overlay', id: 'lbl-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Etiquetas para imprimir', onclick: e => { if (e.target.id === 'lbl-dialog') close(); } },
+      h('section', { class: 'card' },
+        h('div', { class: 'row between' }, h('h3', { style: 'margin:0' }, 'Etiquetas para imprimir', L.from ? h('span', { class: 'muted small', style: 'font-weight:450' }, ' · ' + L.from) : null), h('button', { type: 'button', id: 'lbl-close', onclick: close }, 'Ocultar')),
+        h('p', { class: 'small muted' }, 'Rollo Brother DK-11204 (17 × 54 mm) en la QL-800.'),
+        L.made && L.made.length ? h('div', { class: 'msg ok', id: 'lbl-made' }, (L.made.length === 1 ? 'Se le armó código de barras a ' + L.made[0].name + ': ' + L.made[0].code : 'Se les armó código de barras a ' + L.made.length + ' artículos que no tenían') + '. Ya queda guardado en su ficha.') : null,
+        phone ? h('div', { class: 'msg warn', id: 'lbl-phone' }, 'La Brother QL-800 va por cable a la compu: imprimí desde ahí. Desde el celu podés ver cómo quedan.') : null,
+        h('div', { class: 'lbl-prev', id: 'lbl-preview' }, rows.length ? labelEl(rows[0].a) : null),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
+          h('thead', null, h('tr', null, h('th', null, 'Artículo'), h('th', null, 'Código'), h('th', { class: 'r' }, 'Etiquetas'), h('th', null, ''))),
+          h('tbody', null, rows.map((x, i) => h('tr', null, h('td', null, LB.labelOf(x.a).name, x.a.price == null ? h('div', { class: 'small muted' }, 'Sin precio de venta: sale sin precio') : null), h('td', { class: 'num small' }, x.a.barcode),
+            h('td', { class: 'r' }, h('input', { id: 'lbl-q-' + i, type: 'text', inputmode: 'numeric', value: x.it.qty, style: 'max-width:80px;text-align:right', 'aria-label': 'Cuántas etiquetas de ' + x.a.name, oninput: e => { x.it.qty = e.target.value; }, onchange: () => render() })),
+            h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar', id: 'lbl-rm-' + i, onclick: () => { L.items = L.items.filter(y => y !== x.it); if (!L.items.length) lblUI = null; render(); } }, '×'))))))),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'lbl-print', onclick: go }, 'Imprimir ' + plural(total, 'etiqueta', 'etiquetas')), h('button', { type: 'button', id: 'lbl-cancel', onclick: close }, 'Cancelar')),
+        h('details', { class: 'small', id: 'lbl-help' }, h('summary', null, 'Cómo imprimir en la Brother (la primera vez)'),
+          h('ol', null,
+            h('li', null, 'Imprimí desde la compu que tiene la Brother QL-800 conectada, con su programa (driver) instalado.'),
+            h('li', null, 'En la ventana de imprimir, en «Destino», elegí la Brother QL-800.'),
+            h('li', null, 'En «Más opciones»: tamaño de papel 17 mm × 54 mm, márgenes «Ninguno» y escala 100 %.'),
+            h('li', null, 'Mirá la vista previa: una etiqueta por hoja. Imprimí primero una de prueba y pasale la pistola.')))));
+  }
+
   function viewArticleCard() {
     const isNew = stockUI.mode === 'nuevo';
     const a = isNew ? null : articleById(stockUI.id);
@@ -6718,7 +6916,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       if (isNew && again) { stockUI = { tab: 'articulos', mode: 'nuevo', draft: blankArticleDraft({ rubroId: d.rubroId, supplierId: d.supplierId, type: d.type, priceMode: d.priceMode, markup: d.markup }) }; render(); focusLater('art-name'); toast('Artículo guardado: ' + r.article.code); }
       else if (isNew) { openArticle(r.article); toast('Artículo guardado: ' + r.article.code); }
       else { stockUI = { ...stockUI, edit: false, dirty: false, draft: null, leaving: false }; render(); toast('Cambios guardados'); }
-      return true;
+      return r.article || true;
     };
     const discard = () => { stockUI = { ...stockUI, edit: false, dirty: false, draft: null, leaving: false }; flash = null; render(); };
     const saveBar = !isNew ? h('div', { class: 'savebar', id: 'art-editbar' }, h('span', null, stockUI.leaving ? 'Tenés cambios sin guardar. ¿Qué hacemos?' : stockUI.dirty ? 'Tenés cambios sin guardar.' : 'Estás modificando el artículo.'),
@@ -6771,7 +6969,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
               h('tbody', null, mv.slice(0, 40).map(m => h('tr', null, h('td', { class: 'num small' }, fmtDate(m.date)), h('td', { class: 'small' }, S.MOVE_KINDS[m.kind]), h('td', { class: 'small muted' }, m.note || '—'),
                 h('td', { class: 'r num' }, h('span', { class: m.qty < 0 ? 'neg' : 'pos' }, (m.qty > 0 ? '+' : '') + qtyTxt(m.qty)))))))) : h('p', { class: 'muted small' }, 'Sin movimientos.'),
             h('p', { class: 'small muted' }, 'El stock se mueve solo con las compras, las ventas y las devoluciones. Para corregirlo, usá «Conteo de stock».')]),
-      isNew ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-create', onclick: () => save(false) }, 'Guardar artículo'), h('button', { type: 'button', id: 'art-create-more', onclick: () => save(true) }, 'Guardar y cargar otro'))
+      isNew ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-create', onclick: () => save(false) }, 'Guardar artículo'), h('button', { type: 'button', id: 'art-create-more', onclick: () => save(true) }, 'Guardar y cargar otro'),
+          canArea('stock', 'mod') ? h('button', { type: 'button', id: 'art-create-label', onclick: () => { const q = d.initialQty, u = d.unit; const art = save(false); if (art && art.id) openLabels([{ id: art.id, qty: LB.suggestQty(q, u) }], 'Artículo nuevo'); } }, 'Guardar y generar etiqueta') : null)
         : h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-save-b', onclick: () => save() }, 'Guardar cambios'), h('button', { type: 'button', id: 'art-cancel-b', onclick: discard }, 'Cancelar')));
   }
 
@@ -6786,7 +6985,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     return h('div', { class: 'page' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { stockUI = { tab: 'articulos', mode: 'list', rubro: stockUI.rubro }; flash = null; confirming = null; render(); } }, '← Volver al stock')),
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, 'Ficha del artículo · ' + a.code), h('h1', null, a.name, !a.active ? h('span', { class: 'tag', style: 'margin-left:8px' }, 'De baja') : null)),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'art-edit', onclick: edit }, 'Modificar datos'))),
+        h('div', { class: 'row' }, a.barcode || canArea('stock', 'mod') ? h('button', { type: 'button', id: 'art-label', onclick: () => openLabels([{ id: a.id, qty: 1 }], a.code) }, a.barcode ? 'Imprimir etiqueta' : 'Generar etiqueta') : null,
+          h('button', { type: 'button', class: 'primary', id: 'art-edit', onclick: edit }, 'Modificar datos'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       h('section', { class: 'card', id: 'art-read-stock' }, h('h3', null, 'Stock'),
         h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, estPill(S.stockStatus(a, q))), h('span', { class: 'stat-l' }, 'Estado')), stat('Mínimo / máximo', qtyOr(a.minStock) + ' / ' + qtyOr(a.maxStock)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null)),
@@ -6895,6 +7095,11 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const pend = CP.pending(state);
     return h('div', { class: 'stack', style: 'gap:16px' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cp-new', onclick: () => { stockUI = { tab: 'compras', mode: 'list', sub: 'nueva', cp: newPurchaseDraft() }; flash = null; render(); focusLater('cp-scan'); } }, 'Nueva compra')),
+      stockUI.askLbl && purchaseById(stockUI.askLbl.id) ? h('section', { class: 'card', id: 'cp-ask-lbl' }, h('h3', null, '¿Querés generar las etiquetas?'),
+        h('p', { class: 'small' }, (stockUI.askLbl.n === 1 ? 'Entró 1 artículo sin código de barras.' : 'Entraron ' + stockUI.askLbl.n + ' artículos sin código de barras.') + ' Cadelo les arma el código y te deja las etiquetas listas para imprimir.'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'cp-ask-yes', onclick: () => { const p = purchaseById(stockUI.askLbl.id); stockUI = { ...stockUI, askLbl: null }; purchaseLabels(p); } }, 'Sí, generar etiquetas'),
+          h('button', { type: 'button', id: 'cp-ask-no', onclick: () => { stockUI = { ...stockUI, askLbl: null }; render(); } }, 'Ahora no')),
+        h('p', { class: 'small muted' }, 'Después también las podés generar desde la compra («Etiquetas») o desde la ficha de cada artículo.')) : null,
       pend.length ? h('div', { class: 'msg warn' }, h('strong', null, plural(pend.length, 'compra por recibir', 'compras por recibir') + '. '), 'El stock suma cuando se recibe en el depósito.') : null,
       h('section', { class: 'card' }, list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
         h('thead', null, h('tr', null, h('th', null, 'Compra'), h('th', null, 'Fecha'), h('th', null, 'Proveedor'), h('th', { class: 'r' }, 'Unidades'), h('th', { class: 'r' }, 'Total'), h('th', null, 'Pago'), h('th', null, 'Estado'), h('th', null, ''))),
@@ -6903,12 +7108,14 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
           h('td', { class: 'r num' }, qtyTxt(p.lines.reduce((t, l) => t + l.qty, 0))), h('td', { class: 'r' }, money(p.total)),
           h('td', { class: 'small' }, p.pay === 'cuenta' ? 'A cuenta' : 'Pagada'),
           h('td', null, h('span', { class: 'pill ' + ({ por_recibir: 'pill-warn', recibida: 'pill-ok', con_diferencia: 'pill-info', anulada: 'pill-bad' })[p.status] }, CP.STATUS[p.status])),
-          h('td', { class: 'r' }, p.status === 'por_recibir' ? h('span', { class: 'row', style: 'justify-content:flex-end' },
+          h('td', { class: 'r' }, p.status !== 'anulada' && canArea('stock', 'mod') ? h('button', { type: 'button', class: 'icon', id: 'cp-lbl-' + p.id, onclick: () => purchaseLabels(p) }, 'Etiquetas') : null, p.status === 'por_recibir' ? h('span', { class: 'row', style: 'justify-content:flex-end' },
             h('button', { type: 'button', class: 'icon', id: 'cp-rec-' + p.id, onclick: () => { stockUI = { tab: 'compras', mode: 'list', sub: 'recibir', id: p.id, rec: {} }; flash = null; render(); } }, 'Recibir'),
             confirming === 'cpa-' + p.id ? [h('button', { type: 'button', class: 'danger solid icon', onclick: () => { confirming = null; if (apply(CP.annulPurchase(state, p.id))) toast('Compra anulada'); } }, 'Sí, anular'), h('button', { type: 'button', class: 'icon', onclick: () => { confirming = null; render(); } }, 'No')]
               : h('button', { type: 'button', class: 'icon', onclick: () => { confirming = 'cpa-' + p.id; render(); } }, 'Anular')) : null))))))
         : h('div', { class: 'empty' }, h('h3', null, 'Todavía no cargaste compras'), h('p', null, 'Cargá lo que le compraste a un proveedor, artículo por artículo (con la pistola o buscando). Cuando la mercadería llega, se recibe y suma al stock.'))));
   }
+
+  function purchaseLabels(p) { if (p) openLabels(p.lines.map(l => { const a = articleById(l.articleId); return { id: l.articleId, qty: LB.suggestQty(l.qty, a && a.unit) }; }), 'Compra ' + p.number); }
 
   function purchaseNew() {
     const f = stockUI.cp || (stockUI.cp = newPurchaseDraft());
@@ -6919,7 +7126,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     const submit = () => {
       const r = CP.createPurchase(state, { ...f, lines: f.lines });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-      flash = null; stockUI = { tab: 'compras', mode: 'list' }; set(r.state); scrollTop();
+      const sinCodigo = r.purchase.lines.filter(l => { const a = (r.state.articles || []).find(x => x.id === l.articleId); return a && !a.barcode; }).length;
+      flash = null; stockUI = { tab: 'compras', mode: 'list', askLbl: sinCodigo && canArea('stock', 'mod') ? { id: r.purchase.id, n: sinCodigo } : null }; set(r.state); scrollTop();
       toast('Compra ' + r.purchase.number + ' cargada: ' + (r.purchase.pay === 'cuenta' ? 'queda a pagar al proveedor' : 'pagada') + '. Falta recibirla.');
     };
     const na = f.newArt;
@@ -6946,7 +7154,8 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
             return h('tr', null, h('td', null, a ? a.name : '—', a && a.cost != null && C.parseMoney(l.cost) !== a.cost ? h('div', { class: 'small', style: 'color:var(--warn, inherit)' }, 'Antes costaba ' + C.formatMoney(a.cost)) : null),
               h('td', { class: 'r' }, h('input', { id: 'cp-q-' + i, type: 'text', inputmode: 'decimal', value: l.qty, style: 'max-width:80px;text-align:right', 'aria-label': 'Cantidad', oninput: e => { l.qty = e.target.value; }, onchange: () => render() })),
               h('td', { class: 'r' }, h('input', { id: 'cp-c-' + i, type: 'text', inputmode: 'decimal', class: 'money', value: l.cost, style: 'max-width:120px', 'aria-label': 'Costo', oninput: e => { l.cost = e.target.value; }, onchange: () => render() })),
-              h('td', { class: 'r' }, money(sub)), h('td', { class: 'r' }, h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar', onclick: () => { f.lines.splice(i, 1); render(); } }, '×'))); })))) : h('p', { class: 'muted small' }, 'Escaneá o buscá los artículos que compraste.'),
+              h('td', { class: 'r' }, money(sub)), h('td', { class: 'r' }, h('span', { class: 'row', style: 'justify-content:flex-end;gap:6px;flex-wrap:nowrap' }, canArea('stock', 'mod') ? h('button', { type: 'button', class: 'icon', id: 'cp-lbl-' + i, onclick: () => openLabels([{ id: l.articleId, qty: LB.suggestQty(l.qty, a && a.unit) }], 'Compra nueva') }, 'Etiqueta') : null, h('button', { type: 'button', class: 'icon', 'aria-label': 'Quitar', onclick: () => { f.lines.splice(i, 1); render(); } }, '×')))); })))) : h('p', { class: 'muted small' }, 'Escaneá o buscá los artículos que compraste.'),
+        f.lines.length > 1 && canArea('stock', 'mod') ? h('div', { class: 'row' }, h('button', { type: 'button', id: 'cp-lbl-all', onclick: () => openLabels(f.lines.map(l => { const a = articleById(l.articleId); return { id: l.articleId, qty: LB.suggestQty(l.qty, a && a.unit) }; }), 'Compra nueva') }, 'Generar etiquetas de todo')) : null,
         C.usesIva(state.business.fiscal) ? h('label', { class: 'field', for: 'cp-iva', style: 'max-width:260px' }, 'IVA de la factura', h('span', { class: 'hint' }, 'Opcional'), h('input', { id: 'cp-iva', type: 'text', inputmode: 'decimal', class: 'money', value: f.iva, oninput: e => { f.iva = e.target.value; }, onchange: () => render() })) : null,
         h('div', { class: 'big-total' }, money(total))),
       h('section', { class: 'card' }, h('h3', null, '¿La pagaste?'),
@@ -10314,7 +10523,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     let view;
     if (!state.setupDone) view = state.setupStep > 0 ? viewSetup() : viewWelcome();
     else view = viewShell();
-    root.replaceChildren(view);
+    root.replaceChildren(...[view, lblUI && state.setupDone ? labelDialog() : null].filter(Boolean));
     cardLabels(root);
     if (focusId) {
       const el = document.getElementById(focusId);

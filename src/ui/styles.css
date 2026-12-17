@@ -368,3 +368,24 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 .upd-badge { display: inline-block; color: #fff; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.02em; padding: 4px 10px; border-radius: 6px; font-family: var(--font-body); }
 /* Reclamos de pago: vista previa del mensaje */
 .rc-preview { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 0.92rem; line-height: 1.45; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0; max-height: 340px; overflow: auto; }
+
+/* Etiquetas con código de barras: Brother QL-800, rollo DK-11204 (17 × 54 mm). */
+.lbl { width: 54mm; height: 17mm; background: #fff; color: #000; padding: 1.4mm 1.8mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; font-family: Arial, Helvetica, sans-serif; box-sizing: border-box; }
+.lbl .n { padding-left: 1mm; font-weight: 800; font-size: 2.6mm; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lbl .r { display: flex; align-items: center; gap: 2.4mm; }
+.lbl svg { width: 27mm; height: 7.6mm; margin-left: 1mm; flex: none; display: block; }
+.lbl.noprice svg { width: 44mm; }
+.lbl .p { font-weight: 800; font-size: 3.9mm; line-height: 1; white-space: nowrap; margin-left: auto; letter-spacing: -.02em; }
+.lbl .c { padding-left: 1mm; font-size: 1.9mm; letter-spacing: .08em; line-height: 1; }
+.lbl-prev { padding: 8px 0 4px; }
+.lbl-prev .lbl { border-radius: 1mm; box-shadow: 0 1px 0 rgba(0,0,0,.08), 0 4px 14px rgba(0,0,0,.18); }
+.lbl-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 60; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 24px 12px; }
+.lbl-overlay > .card { max-width: 640px; width: 100%; }
+#print-labels { display: none; }
+@media print {
+  body.printing-labels > *:not(#print-labels) { display: none !important; }
+  body.printing-labels #print-labels { display: block; }
+  body.printing-labels { margin: 0; padding: 0; background: #fff; }
+  #print-labels .lbl { break-after: page; page-break-after: always; }
+  #print-labels .lbl:last-child { break-after: auto; page-break-after: auto; }
+}
