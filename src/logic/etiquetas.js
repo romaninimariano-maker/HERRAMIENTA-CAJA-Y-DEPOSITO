@@ -91,6 +91,12 @@
     return { name, price: a.price == null ? '' : C.formatMoney(a.price), code: a.barcode || '' };
   }
 
+  // Etiqueta para la bolsa de una carga: el número de remito grande, sus barras y el nombre de la clienta.
+  function bagLabelOf(number, clientName) {
+    const n = String(number || '').trim();
+    return { number: n, code: symbols(n) ? n : '', name: String(clientName || '').trim() };
+  }
+
   // Cantidad sugerida: lo que entró (redondeado para arriba); 1 si no se sabe o es por peso o metro.
   function suggestQty(qty, unit) {
     const n = Number(String(qty == null ? '' : qty).replace(',', '.'));
@@ -100,5 +106,5 @@
   // Limpia la lista para imprimir: cantidades enteras de 0 a 500 en total.
   function cleanQty(v) { const n = Math.floor(Number(String(v == null ? '' : v).replace(',', '.'))); return Number.isFinite(n) && n > 0 ? Math.min(MAX_LABELS, n) : 0; }
 
-  return { SIZE, MAX_LABELS, code128, bars, nextBarcode, ensureBarcodes, labelOf, suggestQty, cleanQty };
+  return { SIZE, MAX_LABELS, code128, bars, nextBarcode, ensureBarcodes, labelOf, bagLabelOf, suggestQty, cleanQty };
 });

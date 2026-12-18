@@ -1266,6 +1266,32 @@
     window.addEventListener('afterprint', done);
     setTimeout(() => { try { window.print(); } catch (e) { toast('No se pudo abrir la impresión.'); } setTimeout(done, 1500); }, 50);
   }
+  // Copia un texto (el número de remito de la carga) para pegarlo en el despacho, la bolsa o un WhatsApp.
+  async function copyText(text, ok) {
+    try { await navigator.clipboard.writeText(text); toast(ok || 'Copiado'); }
+    catch (e) { try { const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = text; document.body.append(ta); ta.select(); const done = document.execCommand('copy'); ta.remove(); toast(done ? (ok || 'Copiado') : 'No se pudo copiar: anotalo a mano'); } catch (e2) { toast('No se pudo copiar: anotalo a mano'); } }
+  }
+  // Etiqueta para la bolsa de una carga (misma Brother y mismo rollo que las de los artículos).
+  function bagLabelEl(number, name) {
+    const l = LB.bagLabelOf(number, name);
+    return h('div', { class: 'lbl bolsa noprice' }, h('div', { class: 'n' }, l.number), h('div', { class: 'r' }, l.code ? svgBars(l.code) : null), h('div', { class: 'c' }, l.name));
+  }
+  function printBagLabel(number, name) {
+    if (!number) { toast('La carga todavía no tiene número.'); return; }
+    if (window.matchMedia && matchMedia('(pointer: coarse)').matches) toast('La Brother va por cable a la compu: imprimila desde ahí.');
+    document.getElementById('print-labels')?.remove(); document.getElementById('lbl-page')?.remove();
+    const box = h('div', { id: 'print-labels' }, h('div', { class: 'lbl-hoja' }, bagLabelEl(number, name)));
+    const st = h('style', { id: 'lbl-page' }, '@page{size:' + LB.SIZE.h + 'mm ' + LB.SIZE.w + 'mm;margin:0}');
+    document.head.append(st); document.body.append(box); document.body.classList.add('printing-labels');
+    const done = () => { document.body.classList.remove('printing-labels'); box.remove(); st.remove(); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => { try { window.print(); } catch (e) { toast('No se pudo abrir la impresión.'); } setTimeout(done, 1500); }, 50);
+  }
+  // Botones del número de la carga: copiar y etiqueta para la bolsa.
+  const cargaNumButtons = (px, number, name) => [
+    h('button', { type: 'button', class: 'primary', id: px + '-copiar', onclick: () => copyText(number, 'Número copiado: ' + number) }, 'Copiar número'),
+    h('button', { type: 'button', id: px + '-etiqueta', onclick: () => printBagLabel(number, name) }, 'Etiqueta para la bolsa')];
+
   function labelDialog() {
     const L = lblUI;
     const close = () => { lblUI = null; render(); };
@@ -2822,6 +2848,14 @@
           h('button', { type: 'button', id: 'rem-carga', onclick: () => { startCarga(null); } }, 'Cargar'),
           h('button', { type: 'button', class: 'primary', id: 'rem-new', onclick: () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; flash = null; render(); focusLater('rem-client'); } }, 'Generar remito'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      // Recién guardada una carga: el número queda a la vista (para el despacho y la bolsa) hasta ocultarlo.
+      remitoUI.saved ? h('section', { class: 'card carga-saved', id: 'carga-guardada' },
+        h('div', { class: 'row between', style: 'align-items:flex-start;gap:10px' },
+          h('div', { class: 'stack', style: 'gap:2px' }, h('span', { class: 'small muted' }, 'Carga guardada · ' + remitoUI.saved.name),
+            h('span', { class: 'small muted' }, 'Remito N° (va en la bolsa y en el despacho)'),
+            h('strong', { class: 'num carga-big-num', id: 'carga-guardada-num' }, remitoUI.saved.label)),
+          h('button', { type: 'button', class: 'ghost', id: 'carga-guardada-ocultar', onclick: () => { remitoUI = { ...remitoUI, saved: null }; render(); } }, 'Ocultar')),
+        remitoUI.saved.number ? h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, cargaNumButtons('carga-guardada', remitoUI.saved.number, remitoUI.saved.name)) : null) : null,
       // El buscador va arriba de todo (pedido de Mariano, 18/12): así no hay que bajar.
       state.remitos.length === 0
         ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no hay remitos'),
@@ -3059,7 +3093,7 @@
     const saveC = () => { if (noStock()) return;
       if (dscArg(d.dsc)) { flash = { kind: 'error', text: 'El descuento al total se aplica solo al generar el remito: la carga no lo guarda. Sacalo con «Ocultar y sacar el descuento» o tocá «Generar remito».' }; render(); scrollTop(); return; } const r = G.saveCarga(state, { clientId: d.clientId, lines: d.lines, today: today(), withStock: C.has(state, 'stock') });
       if (!r.ok) { flash = { kind: 'error', text: r.error }; render(); return; }
-      const nm = (clientById(d.clientId) || {}).name || ''; flash = null; draft = null; remitoUI = { mode: 'list' }; set(K.touchRecent(r.state, d.clientId)); scrollTop(); toast('Carga de ' + nm + ' guardada · Remito ' + cargaNum(r.carga)); };
+      const nm = (clientById(d.clientId) || {}).name || ''; flash = null; draft = null; remitoUI = { mode: 'list', saved: { name: nm, number: r.carga.number || '', label: cargaNum(r.carga) } }; set(K.touchRecent(r.state, d.clientId)); scrollTop(); };
     const delC = () => { const delCg = G.byId(state, d.cargaId) || {}, delNum = cargaPending(delCg) ? null : delCg.number; const r = G.deleteCarga(state, d.cargaId, { today: today(), keepNumber: !!delNum }); if (!r.ok) return; confirming = null; draft = null; remitoUI = { mode: 'list' }; set(r.state); toast('Carga borrada: lo apartado volvió al stock' + (delNum ? '. El ' + delNum + ' queda como remito anulado' : '')); };
     const openC = cli && G.openFor(state, cli.id);
     const lineRow = (l, i) => h('tr', null,
@@ -3074,7 +3108,8 @@
     return h('div', { class: 'page' },
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', onclick: () => { remitoUI = { mode: 'list' }; flash = null; render(); } }, '← Volver a remitos')),
       h('div', { class: 'page-head' }, h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'eyebrow' }, d.carga ? 'Carga' : 'Generar remito'), d.carga ? h('h1', null, cli ? cli.name : 'Nueva carga') : h('h1', { class: 'num' }, C.formatRemitoNumber(n.prefix, n.next)),
-        d.carga && cli ? (() => { const cg = d.cargaId && G.byId(state, d.cargaId); return h('div', { class: 'carga-num', id: 'carga-num' }, h('span', { class: 'small muted' }, 'Remito N° (va en la bolsa)'), h('strong', { class: 'num' }, cg ? cargaNum(cg) : 'Se numera al guardar la carga')); })() : null)),
+        d.carga && cli ? (() => { const cg = d.cargaId && G.byId(state, d.cargaId); return h('div', { class: 'carga-num', id: 'carga-num' }, h('span', { class: 'small muted' }, 'Remito N° (va en la bolsa y en el despacho)'), h('strong', { class: 'num carga-big-num' }, cg ? cargaNum(cg) : 'Se numera al guardar la carga'),
+          cg && cg.number ? h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:6px' }, cargaNumButtons('carga-num', cg.number, cli.name)) : null); })() : null)),
       d.carga ? h('div', { class: 'msg info' + (cli ? (d.cargaId && G.byId(state, d.cargaId) ? ' m-compact' : ' m-hide') : ''), id: 'carga-info' }, d.cargaId && G.byId(state, d.cargaId) ? (() => { const cg = G.byId(state, d.cargaId); const t = G.totals(cg); return ['Carga abierta desde el ', h('strong', null, fmtDate(cg.startDate)), ': ' + plural(t.units, 'unidad', 'unidades') + ', ' + C.formatMoney(t.total) + '. Seguís sumando.']; })()
         : 'Sumá artículos y guardá la carga. Podés volver otro día a seguir cargando; cuando termina el ciclo, generás el remito con todo junto.') : null,
       !d.carga && openC ? h('div', { class: 'msg warn row between', id: 'rem-has-carga' }, h('span', null, cli.name + ' tiene una carga abierta desde el ' + fmtDate(openC.startDate) + '.'), h('button', { type: 'button', id: 'rem-go-carga', onclick: () => startCarga(cli.id) }, 'Abrir la carga')) : null,

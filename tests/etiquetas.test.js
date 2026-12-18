@@ -48,3 +48,10 @@ test('cantidad sugerida de etiquetas', () => {
   assert.equal(L.cleanQty('x'), 0);
   assert.equal(L.cleanQty('7'), 7);
 });
+
+test('etiqueta para la bolsa: número, barras y clienta', () => {
+  const l = L.bagLabelOf(' R 0001-00000021 ', 'Lucía Inventada');
+  assert.deepStrictEqual(l, { number: 'R 0001-00000021', code: 'R 0001-00000021', name: 'Lucía Inventada' });
+  assert.ok(L.bars(l.code));
+  assert.strictEqual(L.bagLabelOf('', 'X').code, '');
+});
