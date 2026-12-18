@@ -1434,6 +1434,7 @@
       h('section', { class: 'card' }, h('h3', null, 'Stock'),
         isNew ? [h('div', { class: 'grid2' }, field('initialQty', 'Cantidad que tenés hoy', 'Stock inicial', { inputmode: 'decimal' })), h('div', { class: 'grid2' }, field('minStock', 'Stock mínimo', 'Te avisa cuando quedan esto o menos (opcional)', { inputmode: 'decimal' }), field('maxStock', 'Stock máximo', 'Hasta cuánto reponer (opcional)', { inputmode: 'decimal' }))]
           : [h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null),
+            sumarStock(a, q),
             h('div', { class: 'grid2' }, field('minStock', 'Stock mínimo', 'Te avisa cuando quedan esto o menos (opcional)', { inputmode: 'decimal' }), field('maxStock', 'Stock máximo', 'Hasta cuánto reponer (opcional)', { inputmode: 'decimal' })),
             mv.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
               h('thead', null, h('tr', null, h('th', null, 'Fecha'), h('th', null, 'Movimiento'), h('th', null, 'Detalle'), h('th', { class: 'r' }, 'Cantidad'))),
@@ -1460,7 +1461,7 @@
           h('button', { type: 'button', class: 'primary', id: 'art-edit', onclick: edit }, 'Modificar datos'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
       h('section', { class: 'card', id: 'art-read-stock' }, h('h3', null, 'Stock'),
-        h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, estPill(S.stockStatus(a, q))), h('span', { class: 'stat-l' }, 'Estado')), stat('Mínimo / máximo', qtyOr(a.minStock) + ' / ' + qtyOr(a.maxStock)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null)),
+        h('div', { class: 'stats' }, stat('Hay ahora', qtyTxt(q)), h('div', { class: 'stat' }, h('span', { class: 'stat-v' }, estPill(S.stockStatus(a, q))), h('span', { class: 'stat-l' }, 'Estado')), stat('Mínimo / máximo', qtyOr(a.minStock) + ' / ' + qtyOr(a.maxStock)), a.cost != null ? statMoney('Vale a costo', q > 0 ? q * a.cost : 0) : null), sumarStock(a, q)),
       writeOffCard(a, q),
       h('section', { class: 'card', id: 'art-read-precio' }, h('h3', null, 'Precio'),
         h('div', { class: 'stats' }, a.cost != null ? statMoney('Costo' + ivaNote(), a.cost) : stat('Costo', '—'), a.price != null ? statMoney('Precio de venta' + ivaNote(), a.price) : stat('Precio de venta', '—'),
@@ -1487,6 +1488,23 @@
           ? h('span', { class: 'row' }, h('button', { type: 'button', class: 'danger solid', onclick: () => { confirming = null; if (apply(S.removeArticle(state, a.id))) { stockUI = { tab: 'articulos', mode: 'list' }; render(); toast('Artículo borrado'); } } }, 'Sí, borrar'), h('button', { type: 'button', onclick: () => { confirming = null; render(); } }, 'Cancelar'))
           : h('button', { type: 'button', class: 'danger', id: 'art-del', onclick: () => { confirming = 'dela-' + a.id; render(); } }, 'Borrar artículo')),
         h('p', { class: 'small muted' }, 'Dado de baja no aparece para vender ni comprar, pero queda su historia.')));
+  }
+
+  // «Sumar stock» desde la ficha: pregunta de dónde viene y lleva a Compras o a Conteo con el artículo ya elegido.
+  function sumarStock(a, q) {
+    if (!canArea('stock', 'mod')) return null;
+    const open = stockUI.sumar === a.id;
+    const toggle = () => { if (stockUI.edit && stockUI.dirty) { toast('Primero guardá o cancelá los cambios del artículo.'); return; } stockUI = { ...stockUI, sumar: open ? null : a.id }; render(); };
+    const toCompra = () => { const cp = newPurchaseDraft(); cp.lines.push({ articleId: a.id, qty: '1', cost: a.cost == null ? '' : C.formatMoney(a.cost).replace('$ ', '') }); stockUI = { tab: 'compras', mode: 'list', sub: 'nueva', cp }; flash = null; render(); scrollTop(); toast('Compra nueva con «' + a.name + '»: poné cantidad, costo y proveedor'); };
+    const toConteo = () => { stockUI = { tab: 'conteo', mode: 'list', count: { counts: { [a.id]: '' }, order: [a.id], reason: '', date: today() } }; flash = null; render(); scrollTop(); focusLater('cnt-' + a.id); };
+    return h('div', { class: 'stack', id: 'art-sumar', style: 'gap:8px;margin-top:6px' },
+      h('div', { class: 'row' }, h('button', { type: 'button', class: open ? '' : 'primary', id: 'art-sumar-btn', onclick: toggle }, open ? 'Ocultar' : 'Sumar stock')),
+      open ? h('div', { class: 'stack', id: 'art-sumar-opc', style: 'gap:8px' },
+        h('span', { style: 'font-weight:600' }, '¿De dónde viene la mercadería?'),
+        h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+          h('button', { type: 'button', class: 'primary', id: 'art-sumar-compra', onclick: toCompra }, 'Entró de un proveedor (compra)'),
+          h('button', { type: 'button', id: 'art-sumar-conteo', onclick: toConteo }, 'Es una corrección (conteo)')),
+        h('p', { class: 'small muted', style: 'margin:0' }, 'Compra: queda el costo y el proveedor. Corrección: ponés lo que hay en el estante (hoy dice ' + qtyTxt(q) + ') y Cadelo ajusta la diferencia con su motivo.')) : null);
   }
 
   // Baja de mercadería (rotura, robo, regalo…): sale del stock en el momento, con motivo; queda en el reporte de Control.
