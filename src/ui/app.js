@@ -910,23 +910,25 @@
             cols[f] = hd.index; cfg.setUi({ ...u, columns: cols }); render();
           } }, hd.label)),
           spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; cfg.setUi({ ...u, columns: cols }); render(); } }, 'No tiene')));
-      const n = plan.ok ? (plan.summary.added + (plan.summary.updated || 0)) : 0;
+      const n = plan.ok ? (plan.summary.added + (plan.summary.updated || 0) - (cfg.review ? (u.skip || []).length : 0)) : 0;
       return h('div', { class: 'page' }, back, head, err,
         columnsCard(u, cfg.setUi, cfg.fields, fieldRow),
         cfg.extra ? cfg.extra(u) : null,
+        plan.ok && cfg.review ? cfg.review(plan, u) : null,
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, cfg.cols.map(([l]) => h('th', null, l)))),
             h('tbody', null, plan.items.slice(0, 6).map(it => h('tr', null, cfg.cols.map(([, k]) => h('td', { class: 'small' }, it[k] == null || it[k] === '' ? '—' : String(it[k])))))))),
           h('div', { class: 'msg info' }, h('strong', null, plan.summary.total + ' ' + cfg.noun + ' encontrados. '),
-            plan.summary.added + ' nuevos', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban y se completan' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas se ignoran (sin nombre o repetidas)' : '', '.'),
+            plan.summary.added + ' nuevos', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban: se actualizan, no se duplican' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas se ignoran (sin nombre o repetidas)' : '', '.'),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'do-import', disabled: !n, onclick: () => {
-            const r = cfg.applyPlan(plan); set(r.state); cfg.setUi({ step: 'listo', summary: plan.summary }); render(); scrollTop();
+            const r = cfg.applyPlan(plan, u); set(r.state); cfg.setUi({ step: 'listo', summary: { ...plan.summary, updated: (plan.summary.updated || 0) - (cfg.review ? (u.skip || []).length : 0), qtyMoves: r.qtyMoves || 0, qtyMode: u.qtyMode } }); render(); scrollTop();
           } }, 'Importar ' + n + ' ' + cfg.noun))) : h('div', { class: 'msg error' }, plan.error));
     }
     return h('div', { class: 'page' }, back, head,
       h('section', { class: 'card' }, h('h3', null, '¡Importación lista!'),
         h('p', null, u.summary.added + ' ' + cfg.noun + ' nuevos' + (u.summary.updated ? ', ' + u.summary.updated + ' completados' : '') + '.'),
+        u.summary.qtyMoves ? h('p', { class: 'small', id: 'import-qty' }, (u.summary.qtyMode === 'sumar' ? 'Se sumó la cantidad a ' : 'Se ajustó el stock por conteo en ') + plural(u.summary.qtyMoves, 'artículo que ya estaba', 'artículos que ya estaban') + '. Queda en el historial de cada artículo.') : null,
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'import-done', onclick: cfg.onDone }, 'Ver ' + cfg.noun))));
   }
 
@@ -1113,11 +1115,45 @@
         h('button', { type: 'button', id: 'imp-rub-add', onclick: addNew }, 'Agregar')));
   }
 
+  // Importar artículos: los que ya están cargados se muestran antes, con lo que cambia, para tildar cuáles actualizar.
+  function importReviewArticles(plan, u) {
+    const ex = plan.items.filter(it => it.match);
+    if (!ex.length) return null;
+    const upd = patch => { stockUI = { tab: 'articulos', mode: 'importar', ...u, ...patch }; render(); };
+    const skip = new Set(u.skip || []), mode = u.qtyMode || 'no', open = !!u.reviewOpen;
+    const byName = ex.filter(it => it.match.by === 'descripción').length;
+    const val = (lbl, v) => v == null ? '—' : /Costo|Precio/.test(lbl) ? C.formatMoney(v) : String(v);
+    const qtyTxt2 = it => { const now = it.match.qtyNow; if (it.qty == null || mode === 'no') return 'Stock: ' + qtyTxt(now) + ' (no se toca)'; const to = mode === 'sumar' ? C.round2(now + it.qty) : it.qty; return 'Stock: ' + qtyTxt(now) + ' → ' + qtyTxt(to) + (mode === 'sumar' ? ' (+' + qtyTxt(it.qty) + ')' : ' (conteo)'); };
+    return h('section', { class: 'card', id: 'imp-existentes' },
+      h('div', { class: 'row between', style: 'align-items:center;gap:10px' },
+        h('div', { class: 'stack', style: 'gap:2px' }, h('h3', { style: 'margin:0' }, 'Ya están cargados: ' + ex.length),
+          h('span', { class: 'small muted' }, 'No se duplican: se actualizan los que dejes tildados' + (skip.size ? ' (' + (ex.length - skip.size) + ' de ' + ex.length + ')' : '') + '.'),
+          byName ? h('span', { class: 'small warn-text', id: 'imp-por-nombre' }, plural(byName, 'coincide', 'coinciden') + ' solo por descripción: revisalos antes de importar.') : null),
+        h('button', { type: 'button', class: open ? '' : 'primary', id: 'imp-ex-ver', onclick: () => upd({ reviewOpen: !open }) }, open ? 'Ocultar' : 'Ver la lista')),
+      h('div', { class: 'stack', style: 'gap:6px' },
+        h('span', { style: 'font-weight:600' }, '¿Qué hacemos con la cantidad de la planilla en los que ya están?'),
+        h('div', { class: 'chips', id: 'imp-qty-mode' }, [['no', 'No tocar el stock'], ['sumar', 'Sumar (entró mercadería)'], ['reemplazar', 'Reemplazar (es un conteo)']].map(([k, l]) =>
+          h('button', { type: 'button', class: 'chip toggle', id: 'imp-qty-' + k, 'aria-pressed': String(mode === k), onclick: () => upd({ qtyMode: k }) }, l)))),
+      open ? h('div', { class: 'stack', id: 'imp-ex-lista', style: 'gap:6px' },
+        h('div', { class: 'row', style: 'gap:8px' },
+          h('button', { type: 'button', class: 'ghost', id: 'imp-ex-todos', onclick: () => upd({ skip: [] }) }, 'Tildar todos'),
+          h('button', { type: 'button', class: 'ghost', id: 'imp-ex-ninguno', onclick: () => upd({ skip: ex.map(it => it.row) }) }, 'Destildar todos')),
+        ex.map(it => { const on = !skip.has(it.row);
+          return h('label', { class: 'imp-ex-item' + (it.match.by === 'descripción' ? ' warn' : ''), 'data-row': it.row, style: 'display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)' },
+            h('input', { type: 'checkbox', id: 'imp-ex-' + it.row, checked: on, style: 'margin-top:4px', onchange: () => { const n2 = new Set(skip); if (on) n2.add(it.row); else n2.delete(it.row); upd({ skip: [...n2] }); } }),
+            h('span', { class: 'stack', style: 'gap:2px' },
+              h('strong', null, it.match.name, it.match.code ? h('span', { class: 'small muted num', style: 'font-weight:450' }, ' · ' + it.match.code) : null),
+              h('span', { class: 'small ' + (it.match.by === 'descripción' ? 'warn-text' : 'muted') }, 'Coincide por ' + it.match.by + (it.match.by === 'descripción' && it.name !== it.match.name ? ' («' + it.name + '» en la planilla)' : '')),
+              h('span', { class: 'small' }, it.match.changes.length ? it.match.changes.map(c => c.label + ': ' + val(c.label, c.from) + ' → ' + val(c.label, c.to)).join(' · ') : 'Sin cambios de precio ni datos'),
+              h('span', { class: 'small muted' }, qtyTxt2(it)))); }),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'imp-ex-ocultar', onclick: () => upd({ reviewOpen: false }) }, 'Ocultar'))) : null);
+  }
+
   function viewStock() {
     if (stockUI.mode === 'ficha' || stockUI.mode === 'nuevo') return viewArticleCard();
     if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', kind: 'articulos', fields: S.IMPORT_FIELDS,
       detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => { const p = S.planImport(state, rows, hr, cols); const rn = stockUI.rubroAll && rubroName(stockUI.rubroAll); return p.ok && rn ? { ...p, items: p.items.map(it => ({ ...it, rubro: rn })) } : p; },
-      extra: u => importRubroAll(u), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
+      extra: u => importRubroAll(u), review: (plan, u) => importReviewArticles(plan, u), applyPlan: (plan, u) => S.applyImport(state, plan, { date: today(), qtyMode: (u && u.qtyMode) || 'no', skip: (u && u.skip) || [] }),
       cols: [['Código', 'code'], ['Descripción', 'name'], ['Rubro', 'rubro'], ['Proveedor', 'supplier'], ['Stock', 'qty'], ['Costo', 'cost'], ['Venta', 'price']],
       onBack: () => { stockUI = { tab: 'articulos', mode: 'list' }; flash = null; render(); }, onDone: () => { stockUI = { tab: 'articulos', mode: 'list' }; render(); } });
     const tabs = [['articulos', 'Artículos'], ['compras', 'Compras'], ['rubros', 'Rubros'], ['conteo', 'Conteo de stock']];

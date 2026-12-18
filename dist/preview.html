@@ -3204,7 +3204,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   'use strict';
   const r2 = C.round2;
   const TYPES = { producto: 'Para vender', material: 'Material para servicios' };
-  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', baja: 'Baja de mercadería', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito', carga: 'Apartado en una carga' };
+  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', baja: 'Baja de mercadería', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito', carga: 'Apartado en una carga', ingreso: 'Ingreso por planilla' };
   const REASONS = ['Rotura', 'Pérdida o robo', 'Error de carga', 'Vencimiento', 'Uso interno', 'Sobrante'];
   const WRITE_OFF_REASONS = ['Rotura', 'Falla', 'Pérdida o robo', 'Regalo o muestra', 'Uso interno', 'Vencimiento'];
   const arts = s => s.articles || [];
@@ -3518,21 +3518,59 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
       const n = f => { const v = raw(f); if (v == null || v === '') return null; const x = T.cellNumber(v); return x == null ? null : x; };
       items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), size: C.cleanName(txt('size')), color: C.cleanName(txt('color')), qty: n('qty'), cost: n('cost'), price: n('price'), minStock: n('minStock'), maxStock: n('maxStock') });
     }
+    // Los que ya están cargados: por código, por código de barras o por descripción (con el mismo talle y color).
+    const st = stockMap(state);
     let added = 0, updated = 0;
-    for (const it of items) (it.code && arts(state).some(a => a.code === it.code)) || (it.barcode && arts(state).some(a => a.barcode === it.barcode)) ? updated++ : added++;
+    for (const it of items) {
+      const m = matchExisting(state, it);
+      if (!m) { added++; continue; }
+      updated++;
+      const a = m.article;
+      it.match = { id: a.id, by: m.by, name: a.name, code: a.code || '', qtyNow: st.get(a.id) || 0, changes: importChanges(a, it) };
+    }
     return { ok: true, items, ignored, summary: { total: items.length, added, updated, ignored: ignored.length } };
   }
-  function applyImport(state, plan, { date = C.isoDate(new Date()), type = 'producto' } = {}) {
+  const sameVariant = (a, it) => C.normalizeText(a.size || '') === C.normalizeText(it.size || '') && C.normalizeText(a.color || '') === C.normalizeText(it.color || '');
+  function matchExisting(state, it) {
+    const list = arts(state);
+    let a = it.code && list.find(x => x.code === it.code); if (a) return { article: a, by: 'código' };
+    a = it.barcode && list.find(x => x.barcode === it.barcode); if (a) return { article: a, by: 'código de barras' };
+    a = list.find(x => sameName(x.name, it.name) && sameVariant(x, it)); if (a) return { article: a, by: 'descripción' };
+    return null;
+  }
+  // Qué cambiaría en un artículo ya cargado (para mostrarlo antes de importar).
+  function importChanges(a, it) {
+    const out = [];
+    const ch = (label, from, to) => { if (to != null && to !== '' && from !== to) out.push({ label, from: from == null || from === '' ? null : from, to }); };
+    ch('Costo', a.cost, it.cost); ch('Precio de venta', a.price, it.price);
+    ch('Stock mínimo', a.minStock, it.minStock); ch('Stock máximo', a.maxStock, it.maxStock);
+    if (it.barcode && !a.barcode) ch('Código de barras', null, it.barcode);
+    if (it.size && !a.size) ch('Talle', null, it.size);
+    if (it.color && !a.color) ch('Color', null, it.color);
+    return out;
+  }
+  // qtyMode para los que ya estaban: 'no' (no se toca el stock), 'sumar' (entró mercadería) o 'reemplazar' (es un conteo).
+  // skip: filas (número de fila de la planilla) de artículos ya cargados que NO se actualizan.
+  function applyImport(state, plan, { date = C.isoDate(new Date()), type = 'producto', qtyMode = 'no', skip = [] } = {}) {
     let s = state;
+    const skipped = new Set(skip);
+    let qtyMoves = 0;
     for (const it of plan.items) {
+      if (it.match && skipped.has(it.row)) continue;
       let rubroId = null, supplierId = null;
       if (it.rubro) { const r = addRubro(s, it.rubro); s = r.state; rubroId = r.rubro.id; }
       if (it.supplier) {
         const found = (s.suppliers || []).find(p => sameName(p.name, it.supplier));
         if (found) supplierId = found.id; else { const r = PV.addSupplier(s, { name: it.supplier }); if (r.ok) { s = r.state; supplierId = r.supplier.id; } }
       }
-      const cur = (it.code && arts(s).find(a => a.code === it.code)) || (it.barcode && arts(s).find(a => a.barcode === it.barcode));
+      const mm = it.match ? { article: arts(s).find(a => a.id === it.match.id) } : matchExisting(s, it);
+      const cur = mm && mm.article;
       if (cur) {
+        if (it.qty != null && qtyMode !== 'no') {
+          const now = stockOf(s, cur.id);
+          const q = qtyMode === 'sumar' ? it.qty : r2(it.qty - now);
+          if (q) { const mv = addMove(s, { articleId: cur.id, date, qty: q, kind: qtyMode === 'sumar' ? 'ingreso' : 'ajuste', note: qtyMode === 'sumar' ? 'Entró mercadería (planilla)' : 'Conteo por planilla' }); if (mv.ok) { s = mv.state; qtyMoves++; } }
+        }
         const patch = {};
         if (it.cost != null) patch.cost = it.cost;
         if (it.price != null) { patch.price = it.price; patch.priceMode = 'precio'; }
@@ -3549,7 +3587,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         if (r.ok) s = r.state;
       }
     }
-    return { ok: true, state: s };
+    return { ok: true, state: s, qtyMoves };
   }
 
   return {
@@ -3557,7 +3595,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search, resetStock,
     applyRemito, revertRemito, returnArticles, lineFromArticle, writeOff, WRITE_OFF_REASONS,
     addMove, stockOf, stockMap, articleMoves, shortages, shortageText, countDiff, applyCount, summary,
-    IMPORT_FIELDS, detectColumns, planImport, applyImport, stockStatus, setLimitsBulk, reposicion,
+    IMPORT_FIELDS, detectColumns, planImport, applyImport, matchExisting, stockStatus, setLimitsBulk, reposicion,
   };
 });
 
@@ -6852,23 +6890,25 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
             cols[f] = hd.index; cfg.setUi({ ...u, columns: cols }); render();
           } }, hd.label)),
           spec.required ? null : h('button', { type: 'button', class: 'chip toggle', 'aria-pressed': String(u.columns[f] == null), onclick: () => { const cols = { ...u.columns }; delete cols[f]; cfg.setUi({ ...u, columns: cols }); render(); } }, 'No tiene')));
-      const n = plan.ok ? (plan.summary.added + (plan.summary.updated || 0)) : 0;
+      const n = plan.ok ? (plan.summary.added + (plan.summary.updated || 0) - (cfg.review ? (u.skip || []).length : 0)) : 0;
       return h('div', { class: 'page' }, back, head, err,
         columnsCard(u, cfg.setUi, cfg.fields, fieldRow),
         cfg.extra ? cfg.extra(u) : null,
+        plan.ok && cfg.review ? cfg.review(plan, u) : null,
         plan.ok ? h('section', { class: 'card' }, h('h3', null, 'Así van a quedar'),
           h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
             h('thead', null, h('tr', null, cfg.cols.map(([l]) => h('th', null, l)))),
             h('tbody', null, plan.items.slice(0, 6).map(it => h('tr', null, cfg.cols.map(([, k]) => h('td', { class: 'small' }, it[k] == null || it[k] === '' ? '—' : String(it[k])))))))),
           h('div', { class: 'msg info' }, h('strong', null, plan.summary.total + ' ' + cfg.noun + ' encontrados. '),
-            plan.summary.added + ' nuevos', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban y se completan' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas se ignoran (sin nombre o repetidas)' : '', '.'),
+            plan.summary.added + ' nuevos', plan.summary.updated ? ' · ' + plan.summary.updated + ' ya estaban: se actualizan, no se duplican' : '', plan.summary.ignored ? ' · ' + plan.summary.ignored + ' filas se ignoran (sin nombre o repetidas)' : '', '.'),
           h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'do-import', disabled: !n, onclick: () => {
-            const r = cfg.applyPlan(plan); set(r.state); cfg.setUi({ step: 'listo', summary: plan.summary }); render(); scrollTop();
+            const r = cfg.applyPlan(plan, u); set(r.state); cfg.setUi({ step: 'listo', summary: { ...plan.summary, updated: (plan.summary.updated || 0) - (cfg.review ? (u.skip || []).length : 0), qtyMoves: r.qtyMoves || 0, qtyMode: u.qtyMode } }); render(); scrollTop();
           } }, 'Importar ' + n + ' ' + cfg.noun))) : h('div', { class: 'msg error' }, plan.error));
     }
     return h('div', { class: 'page' }, back, head,
       h('section', { class: 'card' }, h('h3', null, '¡Importación lista!'),
         h('p', null, u.summary.added + ' ' + cfg.noun + ' nuevos' + (u.summary.updated ? ', ' + u.summary.updated + ' completados' : '') + '.'),
+        u.summary.qtyMoves ? h('p', { class: 'small', id: 'import-qty' }, (u.summary.qtyMode === 'sumar' ? 'Se sumó la cantidad a ' : 'Se ajustó el stock por conteo en ') + plural(u.summary.qtyMoves, 'artículo que ya estaba', 'artículos que ya estaban') + '. Queda en el historial de cada artículo.') : null,
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'import-done', onclick: cfg.onDone }, 'Ver ' + cfg.noun))));
   }
 
@@ -7055,11 +7095,45 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
         h('button', { type: 'button', id: 'imp-rub-add', onclick: addNew }, 'Agregar')));
   }
 
+  // Importar artículos: los que ya están cargados se muestran antes, con lo que cambia, para tildar cuáles actualizar.
+  function importReviewArticles(plan, u) {
+    const ex = plan.items.filter(it => it.match);
+    if (!ex.length) return null;
+    const upd = patch => { stockUI = { tab: 'articulos', mode: 'importar', ...u, ...patch }; render(); };
+    const skip = new Set(u.skip || []), mode = u.qtyMode || 'no', open = !!u.reviewOpen;
+    const byName = ex.filter(it => it.match.by === 'descripción').length;
+    const val = (lbl, v) => v == null ? '—' : /Costo|Precio/.test(lbl) ? C.formatMoney(v) : String(v);
+    const qtyTxt2 = it => { const now = it.match.qtyNow; if (it.qty == null || mode === 'no') return 'Stock: ' + qtyTxt(now) + ' (no se toca)'; const to = mode === 'sumar' ? C.round2(now + it.qty) : it.qty; return 'Stock: ' + qtyTxt(now) + ' → ' + qtyTxt(to) + (mode === 'sumar' ? ' (+' + qtyTxt(it.qty) + ')' : ' (conteo)'); };
+    return h('section', { class: 'card', id: 'imp-existentes' },
+      h('div', { class: 'row between', style: 'align-items:center;gap:10px' },
+        h('div', { class: 'stack', style: 'gap:2px' }, h('h3', { style: 'margin:0' }, 'Ya están cargados: ' + ex.length),
+          h('span', { class: 'small muted' }, 'No se duplican: se actualizan los que dejes tildados' + (skip.size ? ' (' + (ex.length - skip.size) + ' de ' + ex.length + ')' : '') + '.'),
+          byName ? h('span', { class: 'small warn-text', id: 'imp-por-nombre' }, plural(byName, 'coincide', 'coinciden') + ' solo por descripción: revisalos antes de importar.') : null),
+        h('button', { type: 'button', class: open ? '' : 'primary', id: 'imp-ex-ver', onclick: () => upd({ reviewOpen: !open }) }, open ? 'Ocultar' : 'Ver la lista')),
+      h('div', { class: 'stack', style: 'gap:6px' },
+        h('span', { style: 'font-weight:600' }, '¿Qué hacemos con la cantidad de la planilla en los que ya están?'),
+        h('div', { class: 'chips', id: 'imp-qty-mode' }, [['no', 'No tocar el stock'], ['sumar', 'Sumar (entró mercadería)'], ['reemplazar', 'Reemplazar (es un conteo)']].map(([k, l]) =>
+          h('button', { type: 'button', class: 'chip toggle', id: 'imp-qty-' + k, 'aria-pressed': String(mode === k), onclick: () => upd({ qtyMode: k }) }, l)))),
+      open ? h('div', { class: 'stack', id: 'imp-ex-lista', style: 'gap:6px' },
+        h('div', { class: 'row', style: 'gap:8px' },
+          h('button', { type: 'button', class: 'ghost', id: 'imp-ex-todos', onclick: () => upd({ skip: [] }) }, 'Tildar todos'),
+          h('button', { type: 'button', class: 'ghost', id: 'imp-ex-ninguno', onclick: () => upd({ skip: ex.map(it => it.row) }) }, 'Destildar todos')),
+        ex.map(it => { const on = !skip.has(it.row);
+          return h('label', { class: 'imp-ex-item' + (it.match.by === 'descripción' ? ' warn' : ''), 'data-row': it.row, style: 'display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)' },
+            h('input', { type: 'checkbox', id: 'imp-ex-' + it.row, checked: on, style: 'margin-top:4px', onchange: () => { const n2 = new Set(skip); if (on) n2.add(it.row); else n2.delete(it.row); upd({ skip: [...n2] }); } }),
+            h('span', { class: 'stack', style: 'gap:2px' },
+              h('strong', null, it.match.name, it.match.code ? h('span', { class: 'small muted num', style: 'font-weight:450' }, ' · ' + it.match.code) : null),
+              h('span', { class: 'small ' + (it.match.by === 'descripción' ? 'warn-text' : 'muted') }, 'Coincide por ' + it.match.by + (it.match.by === 'descripción' && it.name !== it.match.name ? ' («' + it.name + '» en la planilla)' : '')),
+              h('span', { class: 'small' }, it.match.changes.length ? it.match.changes.map(c => c.label + ': ' + val(c.label, c.from) + ' → ' + val(c.label, c.to)).join(' · ') : 'Sin cambios de precio ni datos'),
+              h('span', { class: 'small muted' }, qtyTxt2(it)))); }),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'ghost', id: 'imp-ex-ocultar', onclick: () => upd({ reviewOpen: false }) }, 'Ocultar'))) : null);
+  }
+
   function viewStock() {
     if (stockUI.mode === 'ficha' || stockUI.mode === 'nuevo') return viewArticleCard();
     if (stockUI.mode === 'importar') return importWizard({ ui: stockUI, setUi: u => { stockUI = { tab: 'articulos', mode: 'importar', ...u }; }, title: 'Importar artículos', noun: 'artículos', kind: 'articulos', fields: S.IMPORT_FIELDS,
       detect: rows => S.detectColumns(rows), plan: (rows, hr, cols) => { const p = S.planImport(state, rows, hr, cols); const rn = stockUI.rubroAll && rubroName(stockUI.rubroAll); return p.ok && rn ? { ...p, items: p.items.map(it => ({ ...it, rubro: rn })) } : p; },
-      extra: u => importRubroAll(u), applyPlan: plan => S.applyImport(state, plan, { date: today() }),
+      extra: u => importRubroAll(u), review: (plan, u) => importReviewArticles(plan, u), applyPlan: (plan, u) => S.applyImport(state, plan, { date: today(), qtyMode: (u && u.qtyMode) || 'no', skip: (u && u.skip) || [] }),
       cols: [['Código', 'code'], ['Descripción', 'name'], ['Rubro', 'rubro'], ['Proveedor', 'supplier'], ['Stock', 'qty'], ['Costo', 'cost'], ['Venta', 'price']],
       onBack: () => { stockUI = { tab: 'articulos', mode: 'list' }; flash = null; render(); }, onDone: () => { stockUI = { tab: 'articulos', mode: 'list' }; render(); } });
     const tabs = [['articulos', 'Artículos'], ['compras', 'Compras'], ['rubros', 'Rubros'], ['conteo', 'Conteo de stock']];

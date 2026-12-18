@@ -154,3 +154,38 @@ test('sin stock no se carga: avisa qué falta (cuenta lo apartado y lo que ya te
   // Renglones escritos a mano no cuentan.
   assert.deepStrictEqual(S.shortages(s, [{ desc: 'Envío', qty: 1, price: 500 }]), []);
 });
+
+test('importar: reconoce los ya cargados por descripción, muestra los cambios y la cantidad se elige', () => {
+  let s = S.addArticle(base(), { name: 'Cuff Nudo', cost: 1000, priceMode: 'precio', price: 3000, initialQty: 5 }).state;
+  s = S.addArticle(s, { name: 'Remera', size: 'M', cost: 5000, priceMode: 'precio', price: 9000, initialQty: 2 }).state;
+  const rows = [['Descripción', 'Talle', 'Stock', 'Costo', 'Precio venta'],
+    ['CUFF NUDO', '', 3, 1000, 3500],
+    ['Remera', 'L', 4, 5000, 9000],
+    ['Collar nuevo', '', 7, 800, 2000]];
+  const d = S.detectColumns(rows); assert.ok(d.ok);
+  let plan = S.planImport(s, rows, d.headerRow, d.columns);
+  assert.deepStrictEqual([plan.summary.added, plan.summary.updated], [2, 1]); // la Remera L es otro talle: nueva
+  const cuff = plan.items.find(it => it.match);
+  assert.strictEqual(cuff.match.by, 'descripción');
+  assert.strictEqual(cuff.match.qtyNow, 5);
+  assert.deepStrictEqual(cuff.match.changes, [{ label: 'Precio de venta', from: 3000, to: 3500 }]);
+  const id = cuff.match.id;
+  // No tocar el stock (como antes)
+  let r = S.applyImport(s, plan, { date: '2026-12-01' });
+  assert.strictEqual(r.state.articles.length, 4);
+  assert.strictEqual(S.stockOf(r.state, id), 5);
+  assert.strictEqual(r.state.articles.find(a => a.id === id).price, 3500);
+  // Sumar: entró mercadería
+  r = S.applyImport(s, plan, { date: '2026-12-01', qtyMode: 'sumar' });
+  assert.strictEqual(S.stockOf(r.state, id), 8);
+  assert.ok(r.state.stockMoves.some(m => m.articleId === id && m.kind === 'ingreso' && m.qty === 3));
+  // Reemplazar: es un conteo
+  r = S.applyImport(s, plan, { date: '2026-12-01', qtyMode: 'reemplazar' });
+  assert.strictEqual(S.stockOf(r.state, id), 3);
+  assert.ok(r.state.stockMoves.some(m => m.articleId === id && m.kind === 'ajuste' && m.qty === -2));
+  // Destildado: no se toca
+  r = S.applyImport(s, plan, { date: '2026-12-01', qtyMode: 'sumar', skip: [cuff.row] });
+  assert.strictEqual(S.stockOf(r.state, id), 5);
+  assert.strictEqual(r.state.articles.find(a => a.id === id).price, 3000);
+  assert.strictEqual(r.state.articles.length, 4);
+});

@@ -12,7 +12,7 @@
   'use strict';
   const r2 = C.round2;
   const TYPES = { producto: 'Para vender', material: 'Material para servicios' };
-  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', baja: 'Baja de mercadería', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito', carga: 'Apartado en una carga' };
+  const MOVE_KINDS = { inicial: 'Stock inicial', compra: 'Compra', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste por conteo', baja: 'Baja de mercadería', orden: 'Usado en un trabajo', anulacion: 'Anulación', correccion: 'Corrección de remito', carga: 'Apartado en una carga', ingreso: 'Ingreso por planilla' };
   const REASONS = ['Rotura', 'Pérdida o robo', 'Error de carga', 'Vencimiento', 'Uso interno', 'Sobrante'];
   const WRITE_OFF_REASONS = ['Rotura', 'Falla', 'Pérdida o robo', 'Regalo o muestra', 'Uso interno', 'Vencimiento'];
   const arts = s => s.articles || [];
@@ -326,21 +326,59 @@
       const n = f => { const v = raw(f); if (v == null || v === '') return null; const x = T.cellNumber(v); return x == null ? null : x; };
       items.push({ row: r.rowNumber, name, code, barcode, rubro: C.cleanName(txt('rubro')), supplier: C.cleanName(txt('supplier')), size: C.cleanName(txt('size')), color: C.cleanName(txt('color')), qty: n('qty'), cost: n('cost'), price: n('price'), minStock: n('minStock'), maxStock: n('maxStock') });
     }
+    // Los que ya están cargados: por código, por código de barras o por descripción (con el mismo talle y color).
+    const st = stockMap(state);
     let added = 0, updated = 0;
-    for (const it of items) (it.code && arts(state).some(a => a.code === it.code)) || (it.barcode && arts(state).some(a => a.barcode === it.barcode)) ? updated++ : added++;
+    for (const it of items) {
+      const m = matchExisting(state, it);
+      if (!m) { added++; continue; }
+      updated++;
+      const a = m.article;
+      it.match = { id: a.id, by: m.by, name: a.name, code: a.code || '', qtyNow: st.get(a.id) || 0, changes: importChanges(a, it) };
+    }
     return { ok: true, items, ignored, summary: { total: items.length, added, updated, ignored: ignored.length } };
   }
-  function applyImport(state, plan, { date = C.isoDate(new Date()), type = 'producto' } = {}) {
+  const sameVariant = (a, it) => C.normalizeText(a.size || '') === C.normalizeText(it.size || '') && C.normalizeText(a.color || '') === C.normalizeText(it.color || '');
+  function matchExisting(state, it) {
+    const list = arts(state);
+    let a = it.code && list.find(x => x.code === it.code); if (a) return { article: a, by: 'código' };
+    a = it.barcode && list.find(x => x.barcode === it.barcode); if (a) return { article: a, by: 'código de barras' };
+    a = list.find(x => sameName(x.name, it.name) && sameVariant(x, it)); if (a) return { article: a, by: 'descripción' };
+    return null;
+  }
+  // Qué cambiaría en un artículo ya cargado (para mostrarlo antes de importar).
+  function importChanges(a, it) {
+    const out = [];
+    const ch = (label, from, to) => { if (to != null && to !== '' && from !== to) out.push({ label, from: from == null || from === '' ? null : from, to }); };
+    ch('Costo', a.cost, it.cost); ch('Precio de venta', a.price, it.price);
+    ch('Stock mínimo', a.minStock, it.minStock); ch('Stock máximo', a.maxStock, it.maxStock);
+    if (it.barcode && !a.barcode) ch('Código de barras', null, it.barcode);
+    if (it.size && !a.size) ch('Talle', null, it.size);
+    if (it.color && !a.color) ch('Color', null, it.color);
+    return out;
+  }
+  // qtyMode para los que ya estaban: 'no' (no se toca el stock), 'sumar' (entró mercadería) o 'reemplazar' (es un conteo).
+  // skip: filas (número de fila de la planilla) de artículos ya cargados que NO se actualizan.
+  function applyImport(state, plan, { date = C.isoDate(new Date()), type = 'producto', qtyMode = 'no', skip = [] } = {}) {
     let s = state;
+    const skipped = new Set(skip);
+    let qtyMoves = 0;
     for (const it of plan.items) {
+      if (it.match && skipped.has(it.row)) continue;
       let rubroId = null, supplierId = null;
       if (it.rubro) { const r = addRubro(s, it.rubro); s = r.state; rubroId = r.rubro.id; }
       if (it.supplier) {
         const found = (s.suppliers || []).find(p => sameName(p.name, it.supplier));
         if (found) supplierId = found.id; else { const r = PV.addSupplier(s, { name: it.supplier }); if (r.ok) { s = r.state; supplierId = r.supplier.id; } }
       }
-      const cur = (it.code && arts(s).find(a => a.code === it.code)) || (it.barcode && arts(s).find(a => a.barcode === it.barcode));
+      const mm = it.match ? { article: arts(s).find(a => a.id === it.match.id) } : matchExisting(s, it);
+      const cur = mm && mm.article;
       if (cur) {
+        if (it.qty != null && qtyMode !== 'no') {
+          const now = stockOf(s, cur.id);
+          const q = qtyMode === 'sumar' ? it.qty : r2(it.qty - now);
+          if (q) { const mv = addMove(s, { articleId: cur.id, date, qty: q, kind: qtyMode === 'sumar' ? 'ingreso' : 'ajuste', note: qtyMode === 'sumar' ? 'Entró mercadería (planilla)' : 'Conteo por planilla' }); if (mv.ok) { s = mv.state; qtyMoves++; } }
+        }
         const patch = {};
         if (it.cost != null) patch.cost = it.cost;
         if (it.price != null) { patch.price = it.price; patch.priceMode = 'precio'; }
@@ -357,7 +395,7 @@
         if (r.ok) s = r.state;
       }
     }
-    return { ok: true, state: s };
+    return { ok: true, state: s, qtyMoves };
   }
 
   return {
@@ -365,6 +403,6 @@
     priceFromMarkup, margin, formatCode, addArticle, updateArticle, removeArticle, findByCode, search, resetStock,
     applyRemito, revertRemito, returnArticles, lineFromArticle, writeOff, WRITE_OFF_REASONS,
     addMove, stockOf, stockMap, articleMoves, shortages, shortageText, countDiff, applyCount, summary,
-    IMPORT_FIELDS, detectColumns, planImport, applyImport, stockStatus, setLimitsBulk, reposicion,
+    IMPORT_FIELDS, detectColumns, planImport, applyImport, matchExisting, stockStatus, setLimitsBulk, reposicion,
   };
 });
