@@ -35,6 +35,7 @@
   async function call(path, opts = {}, auth = true) {
     const headers = { apikey: cfg.key, 'Content-Type': 'application/json', ...(opts.headers || {}) };
     if (auth && sess) headers.Authorization = 'Bearer ' + sess.access_token;
+    if (cfg.devices) headers['x-cadelo-aparato'] = devToken();
     let res;
     try { res = await fetch(cfg.url + path, { ...opts, headers }); } catch (e) { throw new NetError('sin conexión'); }
     const txt = await res.text();
@@ -337,6 +338,7 @@ html.nb-inst{--nb-acc:#c2410c}
       el('div', { class: 'row' },
         n ? null : el('button', { type: 'button', id: 'nube-refrescar', onclick: () => syncNow() }, 'Actualizar ahora'),
         currentUser() ? el('button', { type: 'button', id: 'nube-cambiar', onclick: () => switchUser() }, 'Cambiar de usuario') : null,
+        dev && dev.owner ? el('button', { type: 'button', id: 'nube-aparatos-btn', onclick: openAparatos }, 'Aparatos' + (dev.pending ? ' (' + dev.pending + ')' : '')) : null,
         instalada() ? null : el('button', { type: 'button', id: 'nube-acceso', onclick: () => { panelOpen = false; paintPanel(); showInstall(true); } }, 'Acceso directo'),
         el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
         el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
@@ -395,6 +397,26 @@ html.nb-inst{--nb-acc:#c2410c}
         box.remove(); unlock(); return;
       }
       if (m) { back(); fail(m); return; }
+      if (cfg.devices) {
+        // ¿Este aparato está aprobado? Si no, queda esperando la aprobación de un dueño.
+        const typed = U ? user.value.replace(/\s+/g, ' ').trim() : null;
+        let d; try { d = await hello(typed, 'entrada'); } catch (x) { if (keepOpen) back(); else { sess = null; write(K('session'), null); } fail('No hay conexión. Revisá internet y probá de nuevo.'); return; }
+        if (devBlocked(d)) {
+          if (U) { write(K('mail'), mail); write(K('espera'), typed); }
+          box.remove();
+          const pw = pass.value;
+          showWait(d, typed, async () => {
+            if (U) {
+              let um; try { um = await pickUser(typed); } catch (x) { um = 'No hay conexión. Revisá internet y probá de nuevo.'; }
+              if (um) { showLogin(um); return; }
+              await saveLock(mail, pw); write(K('espera'), null);
+            }
+            try { sessionStorage.setItem('nube.recien', '1'); } catch (x) { /* nada */ }
+            location.reload();
+          });
+          return;
+        }
+      }
       if (U) {
         write(K('mail'), mail);
         let um; try { um = await pickUser(user.value); } catch (x) { um = 'No hay conexión. Revisá internet y probá de nuevo.'; }
@@ -424,6 +446,257 @@ html.nb-inst{--nb-acc:#c2410c}
     if (unlock) { const p = document.getElementById('nube-pill'); if (p) p.style.display = 'none'; }
     setTimeout(() => { try { (email.value ? (pass) : email).focus(); } catch (x) { /* nada */ } }, 50);
   }
+  /* ---------- Aparatos: solo entran los aprobados por los dueños ---------- */
+  // Cada navegador tiene su llave propia (no se borra al salir). Si borran los datos del navegador,
+  // el aparato cuenta como nuevo y vuelve a pedir aprobación.
+  let dev = null, ownerPin = null, ownerPinAt = 0, devTimer = null;
+  const TOKK = 'cadelo.aparato.llave';
+  function devToken() {
+    let t = null; try { t = localStorage.getItem(TOKK); } catch (e) { /* nada */ }
+    if (!t || t.length < 32) {
+      const b = new Uint8Array(24); crypto.getRandomValues(b);
+      t = Array.from(b).map(x => x.toString(16).padStart(2, '0')).join('');
+      try { localStorage.setItem(TOKK, t); } catch (e) { /* nada */ }
+    }
+    return t;
+  }
+  async function hello(user, event) {
+    const r = await call('/rest/v1/rpc/sec_hello', { method: 'POST', body: JSON.stringify({ p_user: user || null, p_kind: device(), p_ua: navigator.userAgent, p_event: event || 'control' }) });
+    if (!r.ok) throw new NetError('aparato');
+    dev = r.body; write(K('aparato'), { status: dev.status, control: dev.control });
+    if (typeof window.CadeloAparatos === 'function') { try { window.CadeloAparatos(); } catch (e) { /* nada */ } }
+    return dev;
+  }
+  const devBlocked = d => !!(d && d.control && d.status !== 'aprobado');
+  async function rpc(name, body) {
+    try { await fresh(); } catch (e) { /* sin señal */ }
+    let r; try { r = await call('/rest/v1/rpc/' + name, { method: 'POST', body: JSON.stringify(body) }); } catch (e) { return { error: 'No hay conexión. Probá de nuevo.' }; }
+    if (!r.ok) return { error: 'No se pudo. Probá de nuevo.' };
+    return r.body || {};
+  }
+  async function quietSignOut() {
+    try { await call('/auth/v1/logout', { method: 'POST' }); } catch (e) { /* nada */ }
+    sess = null; write(K('session'), null); location.reload();
+  }
+  // Cartel mientras el aparato espera la aprobación. onOk se llama cuando lo aprueban.
+  function showWait(d, user, onOk) {
+    const old = document.getElementById('nube-login'); if (old) old.remove();
+    const app = document.getElementById('app'); if (app) app.style.display = 'none';
+    const pl = document.getElementById('nube-pill'); if (pl) pl.style.display = 'none';
+    clearInterval(devTimer);
+    const box = el('div', { id: 'nube-login', class: INST() ? 'look-cadelo' : null, 'data-espera': '1' }, INST() ? [el('div', { class: 'nb-band-l' }), el('div', { class: 'nb-band-b' })] : null);
+    const err = el('p', { class: 'err', role: 'alert', style: 'display:none' });
+    const done = () => { clearInterval(devTimer); box.remove(); onOk(); };
+    let form;
+    if (d.owner && !d.any_pin) {
+      // Primera vez con el control prendido: el primer dueño crea su clave y su aparato queda aprobado.
+      const p1 = el('input', { id: 'ap-pin1', type: 'password', inputmode: 'numeric', autocomplete: 'new-password', maxlength: '6' });
+      const p2 = el('input', { id: 'ap-pin2', type: 'password', inputmode: 'numeric', autocomplete: 'new-password', maxlength: '6' });
+      const btn = el('button', { type: 'submit', class: 'p', id: 'ap-crear' }, 'Crear clave y entrar');
+      form = el('form', { onsubmit: async e => {
+        e.preventDefault(); err.style.display = 'none';
+        if (!/^\d{4,6}$/.test(p1.value)) { err.textContent = 'La clave de dueño tiene que tener de 4 a 6 números.'; err.style.display = ''; return; }
+        if (p1.value !== p2.value) { err.textContent = 'Las dos claves no coinciden.'; err.style.display = ''; return; }
+        btn.disabled = true;
+        const r = await rpc('sec_owner_setpin', { p_user: user, p_pin: p1.value });
+        btn.disabled = false;
+        if (r.error) { err.textContent = r.error; err.style.display = ''; return; }
+        ownerPin = p1.value; ownerPinAt = Date.now();
+        try { await hello(user, 'control'); } catch (x) { /* sigue */ }
+        done();
+      } },
+        mark(), el('h1', { style: 'font-size:22px' }, 'Creá tu clave de dueño'),
+        el('p', null, 'Desde hoy, cada aparato nuevo tiene que ser aprobado por un dueño. Con esta clave (de 4 a 6 números) vas a aprobarlos. No se la des a nadie.'),
+        el('label', { for: 'ap-pin1' }, 'Clave de dueño', p1), el('label', { for: 'ap-pin2' }, 'Repetila', p2), err, btn,
+        el('button', { type: 'button', id: 'ap-salir', onclick: quietSignOut }, 'Salir'));
+    } else {
+      const rej = d.status === 'rechazado';
+      const retry = el('button', { type: 'button', class: 'p', id: 'ap-reintentar', onclick: async () => {
+        retry.disabled = true;
+        try { const x = await hello(user, 'espera'); if (!devBlocked(x)) { done(); return; } if (x.status !== d.status) { showWait(x, user, onOk); return; } err.textContent = 'Todavía no está aprobado.'; } catch (e) { err.textContent = 'No hay conexión. Probá de nuevo.'; }
+        err.style.display = ''; retry.disabled = false;
+      } }, 'Probar de nuevo');
+      form = el('form', { onsubmit: e => e.preventDefault() },
+        mark(), el('h1', { style: 'font-size:22px' }, rej ? 'Este aparato no está aprobado' : 'Falta aprobar este aparato'),
+        el('p', null, rej ? 'Para usar la cuenta desde este aparato, hablá con el dueño de la cuenta.' : 'Por seguridad, este aparato tiene que ser aprobado por el dueño de la cuenta. Apenas lo aprueben, entrás solo.'),
+        err, retry, el('button', { type: 'button', id: 'ap-salir', onclick: quietSignOut }, 'Salir'));
+      devTimer = setInterval(async () => { try { const x = await hello(user, 'espera'); if (!devBlocked(x)) done(); else if (x.status !== d.status) showWait(x, user, onOk); } catch (e) { /* sin señal */ } }, 15000);
+    }
+    box.append(form); document.body.append(box);
+  }
+  // Mientras se usa la app: cada 2 minutos se fija si al aparato lo sacaron. Si lo sacaron, se cierra la sesión como siempre.
+  function watchDevice() {
+    const check = async () => {
+      if (!sess || document.getElementById('nube-login')) return;
+      let d; try { d = await hello((currentUser() || {}).name, 'control'); } catch (e) { return; }
+      if (devBlocked(d)) { clearInterval(devTimer); clearInterval(pollTimer); showLogin('Tu sesión se cerró. Volvé a entrar.'); }
+    };
+    devTimer = setInterval(() => { if (document.visibilityState === 'visible') check(); }, 120000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  }
+
+  /* ---------- Panel de aparatos (solo dueños, con su clave) ---------- */
+  const fmt = t => { if (!t) return '—'; const d = new Date(t); const p = n => String(n).padStart(2, '0'); return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  function describe(ua, kind) {
+    const s = String(ua || '');
+    const sys = /iPhone/.test(s) ? 'iPhone' : /iPad/.test(s) ? 'iPad' : /Android/.test(s) ? 'Android' : /Windows/.test(s) ? 'Windows' : /Mac OS X/.test(s) ? 'Mac' : /Linux/.test(s) ? 'Linux' : '';
+    const m = s.match(/Chrome\/(\d+)/);
+    const br = /SamsungBrowser/.test(s) ? 'navegador Samsung' : /Edg\//.test(s) ? 'Edge' : /OPR\//.test(s) ? 'Opera' : /Firefox\//.test(s) ? 'Firefox' : m ? 'Chrome ' + m[1] : /Safari\//.test(s) ? 'Safari' : '';
+    return (kind === 'celular' ? 'Celular' : 'Computadora') + (sys ? ' ' + sys : '') + (br ? ' · ' + br : '');
+  }
+  const COLL = { remitos: 'Remito', cargas: 'Carga', clients: 'Cliente', movements: 'Movimiento de caja', articles: 'Artículo', stockMoves: 'Stock', purchases: 'Compra', suppliers: 'Proveedor', shipments: 'Envío', routes: 'Hoja de ruta', users: 'Usuario', workOrders: 'Orden de trabajo', accounts: 'Cuenta', people: 'Persona', partners: 'Socio', shipping: 'Envío (tarifa)', pickupPoints: 'Punto de retiro', fixedCosts: 'Gasto fijo', cashCounts: 'Arqueo', couriers: 'Mensajero', debtNotices: 'Reclamo de pago', rubros: 'Rubro', stockCounts: 'Conteo de stock', supplierBills: 'Factura de proveedor', exchanges: 'Cambio', priceLog: 'Cambio de precio', log: 'Registro', _: 'Dato general' };
+  const ownerName = () => (currentUser() || {}).name || '';
+  const pinFresh = () => ownerPin && Date.now() - ownerPinAt < 10 * 60 * 1000;
+  function apCss() {
+    if (document.getElementById('nube-ap-css')) return;
+    document.head.append(el('style', { id: 'nube-ap-css' }, `
+#nube-aparatos{position:fixed;inset:0;z-index:9990;background:rgba(0,0,0,.45);display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:16px;font:15px Figtree,"Segoe UI",system-ui,sans-serif;color:var(--nb-ink)}
+#nube-aparatos .ap-card{background:var(--nb-card);border:1px solid var(--nb-line);border-radius:16px;width:100%;max-width:720px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+#nube-aparatos .ap-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#nube-aparatos h2{margin:0;font-size:22px}#nube-aparatos h3{margin:6px 0 0;font-size:16px}
+#nube-aparatos button{font:inherit;font-weight:700;font-size:14px;padding:9px 13px;border-radius:10px;border:1px solid var(--nb-line);background:var(--nb-card);color:var(--nb-ink);cursor:pointer}
+#nube-aparatos button.p{background:var(--nb-acc);border-color:var(--nb-acc);color:#fff}
+#nube-aparatos button.bad{color:var(--nb-bad)}
+#nube-aparatos input{font:inherit;font-size:16px;padding:10px;border:1px solid var(--nb-line);border-radius:10px;background:var(--nb-bg);color:var(--nb-ink);min-width:0}
+#nube-aparatos label{display:flex;flex-direction:column;gap:6px;font-weight:600}
+#nube-aparatos .m{color:var(--nb-mut);font-size:13px;line-height:1.4}
+#nube-aparatos .err{color:var(--nb-bad);font-weight:600}
+#nube-aparatos .ap-item{border:1px solid var(--nb-line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+#nube-aparatos .ap-item.pend{border-color:var(--nb-acc);border-width:2px}
+#nube-aparatos .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#nube-aparatos table{border-collapse:collapse;width:100%;font-size:13px}
+#nube-aparatos td,#nube-aparatos th{text-align:left;padding:6px;border-bottom:1px solid var(--nb-line);vertical-align:top}
+@media (max-width:640px){#nube-aparatos{padding:8px 8px 76px}#nube-aparatos .ap-card{padding:14px}#nube-aparatos .ap-log td:nth-child(5),#nube-aparatos .ap-log th:nth-child(5){display:none}}
+`));
+  }
+  async function openAparatos() {
+    if (!dev || !dev.owner) return;
+    apCss(); panelOpen = false; paintPanel();
+    const old = document.getElementById('nube-aparatos'); if (old) old.remove();
+    const card = el('div', { class: 'ap-card', role: 'dialog', 'aria-label': 'Aparatos' });
+    const box = el('div', { id: 'nube-aparatos' }, card);
+    const close = () => box.remove();
+    box.addEventListener('click', e => { if (e.target === box) close(); });
+    document.body.append(box);
+    const head = (title, back) => el('div', { class: 'ap-head' }, back ? el('button', { type: 'button', id: 'ap-volver', onclick: back }, '← Volver') : el('h2', null, title), back ? el('h2', null, title) : null, el('button', { type: 'button', id: 'ap-cerrar', onclick: close }, 'Ocultar'));
+    const paint = (...kids) => card.replaceChildren(...kids.flat(Infinity).filter(Boolean));
+    const errP = () => el('p', { class: 'err', role: 'alert', style: 'display:none' });
+    const showErr = (p, m) => { p.textContent = m; p.style.display = ''; };
+
+    function askPin() {
+      const create = !dev.has_pin;
+      const p1 = el('input', { id: 'ap-pin', type: 'password', inputmode: 'numeric', autocomplete: create ? 'new-password' : 'current-password', maxlength: '6' });
+      const p2 = create ? el('input', { id: 'ap-pin2', type: 'password', inputmode: 'numeric', autocomplete: 'new-password', maxlength: '6' }) : null;
+      const err = errP();
+      const btn = el('button', { type: 'submit', class: 'p', id: 'ap-pin-ok' }, create ? 'Crear clave' : 'Entrar');
+      paint(head('Aparatos'), el('form', { style: 'display:flex;flex-direction:column;gap:12px', onsubmit: async e => {
+        e.preventDefault(); err.style.display = 'none';
+        if (create) {
+          if (!/^\d{4,6}$/.test(p1.value)) return showErr(err, 'La clave de dueño tiene que tener de 4 a 6 números.');
+          if (p1.value !== p2.value) return showErr(err, 'Las dos claves no coinciden.');
+          btn.disabled = true; const r = await rpc('sec_owner_setpin', { p_user: ownerName(), p_pin: p1.value }); btn.disabled = false;
+          if (r.error) return showErr(err, r.error);
+          dev.has_pin = true;
+        }
+        ownerPin = p1.value; ownerPinAt = Date.now(); load();
+      } },
+        el('p', { class: 'm' }, create ? 'Creá tu clave de dueño (de 4 a 6 números). La vas a usar para aprobar aparatos y ver el registro. No se la des a nadie.' : 'Poné tu clave de dueño.'),
+        el('label', { for: 'ap-pin' }, 'Clave de dueño', p1), p2 ? el('label', { for: 'ap-pin2' }, 'Repetila', p2) : null, err, btn));
+      setTimeout(() => { try { p1.focus(); } catch (x) { /* nada */ } }, 50);
+    }
+    async function load() {
+      paint(head('Aparatos'), el('p', { class: 'm' }, 'Cargando…'));
+      const r = await rpc('sec_panel', { p_user: ownerName(), p_pin: ownerPin });
+      if (r.error) { ownerPin = null; if (r.error === 'sin clave') { dev.has_pin = false; } askPin(); const p = card.querySelector('.err'); if (p && r.error !== 'sin clave') showErr(p, r.error); return; }
+      ownerPinAt = Date.now(); main(r);
+      try { await hello(ownerName(), 'control'); } catch (e) { /* nada */ }
+    }
+    async function act(id, action, label) {
+      const r = await rpc('sec_decide', { p_user: ownerName(), p_pin: ownerPin, p_device: id, p_action: action, p_label: label || null });
+      if (r.error) { alertBox(r.error); return; }
+      load();
+    }
+    function alertBox(m) { const p = card.querySelector('#ap-msg'); if (p) { p.textContent = m; p.style.display = ''; } }
+    const open = {};
+    function toggle(key, label, n, body) {
+      const btn = el('button', { type: 'button', id: 'ap-ver-' + key, onclick: () => { open[key] = !open[key]; main(last); } }, open[key] ? 'Ocultar' : 'Ver (' + n + ')');
+      return [el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', null, label + ' (' + n + ')'), n ? btn : null), open[key] && n ? body() : null];
+    }
+    let last = null;
+    function main(r) {
+      last = r;
+      const ds = r.devices || [];
+      const name = d => d.label || describe(d.ua, d.kind);
+      const pend = ds.filter(d => d.status === 'pendiente').sort((a, b) => (b.last_seen || '').localeCompare(a.last_seen || ''));
+      const ok = ds.filter(d => d.status === 'aprobado');
+      const rej = ds.filter(d => d.status === 'rechazado');
+      const byId = Object.fromEntries(ds.map(d => [d.id, d]));
+      const msg = el('p', { class: 'err', id: 'ap-msg', role: 'alert', style: 'display:none' });
+      const pendItem = d => {
+        const inp = el('input', { id: 'ap-nombre-' + d.id, type: 'text', value: (d.kind === 'celular' ? 'Celu de ' : 'Compu de ') + (d.last_user || d.first_user || ''), 'aria-label': 'Nombre del aparato' });
+        return el('div', { class: 'ap-item pend', 'data-id': d.id },
+          el('strong', null, describe(d.ua, d.kind)),
+          el('div', { class: 'm' }, 'Usuario: ' + (d.last_user || '—') + ' · Pidió entrar: ' + fmt(d.last_seen) + ' · Internet: ' + (d.last_ip || '—')),
+          el('label', null, 'Nombre para reconocerlo', inp),
+          el('div', { class: 'row' }, el('button', { type: 'button', class: 'p', id: 'ap-aprobar-' + d.id, onclick: () => act(d.id, 'aprobar', inp.value) }, 'Aprobar'),
+            el('button', { type: 'button', class: 'bad', id: 'ap-rechazar-' + d.id, onclick: () => act(d.id, 'rechazar') }, 'Rechazar')));
+      };
+      const okItem = d => el('div', { class: 'ap-item', 'data-id': d.id },
+        el('div', { class: 'row', style: 'justify-content:space-between' }, el('strong', null, name(d) + (d.id === r.me ? ' (este aparato)' : '')), el('span', { class: 'm' }, describe(d.ua, d.kind))),
+        el('div', { class: 'm' }, 'Último uso: ' + fmt(d.last_seen) + ' · Último usuario: ' + (d.last_user || '—') + ' · Entradas: ' + d.entries + ' · Cambios cargados: ' + d.changes + (d.decided_by ? ' · Aprobó: ' + d.decided_by : '')),
+        el('div', { class: 'row' },
+          el('button', { type: 'button', id: 'ap-que-' + d.id, onclick: () => changes(d) }, 'Qué cargó'),
+          el('button', { type: 'button', id: 'ap-renombrar-' + d.id, onclick: () => rename(d) }, 'Cambiar nombre'),
+          d.id === r.me ? null : el('button', { type: 'button', class: 'bad', id: 'ap-sacar-' + d.id, onclick: async () => { if (await ask('¿Sacar «' + name(d) + '»?', 'Se le cierra la sesión y no puede volver a entrar hasta que lo aprueben de nuevo.', 'Sí, sacarlo', 'No')) act(d.id, 'sacar'); } }, 'Sacar')));
+      const rejItem = d => el('div', { class: 'ap-item', 'data-id': d.id },
+        el('strong', null, name(d)), el('div', { class: 'm' }, describe(d.ua, d.kind) + ' · Último intento: ' + fmt(d.last_seen) + ' · Usuario: ' + (d.last_user || '—') + ' · Internet: ' + (d.last_ip || '—')),
+        el('div', { class: 'row' }, el('button', { type: 'button', id: 'ap-reaprobar-' + d.id, onclick: () => act(d.id, 'aprobar') }, 'Aprobar')));
+      const log = () => el('table', { class: 'ap-log', id: 'ap-registro' }, el('thead', null, el('tr', null, ['Cuándo', 'Aparato', 'Usuario', 'Qué pasó', 'Internet'].map(t => el('th', null, t)))),
+        el('tbody', null, (r.log || []).map(l => el('tr', null, el('td', null, fmt(l.at)), el('td', null, l.device && byId[l.device] ? name(byId[l.device]) : '—'), el('td', null, l.user || '—'), el('td', null, l.event), el('td', null, l.ip || '—')))));
+      paint(head('Aparatos'), msg,
+        el('p', { class: 'm' }, 'Solo entran a la cuenta los aparatos aprobados. Esta pantalla la ven únicamente los dueños.'),
+        el('h3', null, pend.length ? 'Piden entrar (' + pend.length + ')' : 'Nadie está pidiendo entrar'),
+        pend.map(pendItem),
+        toggle('ok', 'Aprobados', ok.length, () => ok.map(okItem)),
+        toggle('rej', 'Rechazados', rej.length, () => rej.map(rejItem)),
+        toggle('log', 'Registro', (r.log || []).length, log),
+        el('div', { class: 'row' }, el('button', { type: 'button', id: 'ap-actualizar', onclick: load }, 'Actualizar'), el('button', { type: 'button', id: 'ap-cambiar-clave', onclick: changePin }, 'Cambiar mi clave de dueño')));
+    }
+    function rename(d) {
+      const inp = el('input', { id: 'ap-nuevo-nombre', type: 'text', value: d.label || '', maxlength: '40' });
+      paint(head('Cambiar nombre', () => main(last)), el('p', { class: 'm' }, describe(d.ua, d.kind)), el('label', { for: 'ap-nuevo-nombre' }, 'Nombre', inp),
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'p', id: 'ap-guardar-nombre', onclick: () => act(d.id, 'nombrar', inp.value) }, 'Guardar')));
+    }
+    async function changes(d) {
+      paint(head('Qué cargó', () => main(last)), el('p', { class: 'm' }, 'Cargando…'));
+      const r = await rpc('sec_device_changes', { p_user: ownerName(), p_pin: ownerPin, p_device: d.id });
+      if (r.error) { paint(head('Qué cargó', () => main(last)), el('p', { class: 'err' }, r.error)); return; }
+      const items = r.items || [];
+      const money = v => v == null || v === '' || isNaN(+v) ? '' : '$ ' + Math.round(+v).toLocaleString('es-AR');
+      paint(head('Qué cargó', () => main(last)),
+        el('p', { class: 'm' }, (d.label || describe(d.ua, d.kind)) + ': lo último que se guardó desde este aparato (hasta 100). Total de cambios cargados: ' + d.changes + '.'),
+        items.length ? el('table', { id: 'ap-cambios' }, el('thead', null, el('tr', null, ['Cuándo', 'Qué', 'Detalle', 'Usuario'].map(t => el('th', null, t)))),
+          el('tbody', null, items.map(x => el('tr', null, el('td', null, fmt(x.at)), el('td', null, (COLL[x.coll] || x.coll) + (x.deleted ? ' (borrado)' : '')),
+            el('td', null, [x.what, x.client, money(x.total || x.amount)].filter(Boolean).join(' · ') || '—'), el('td', null, x.by || '—'))))) : el('p', null, 'Todavía no cargó nada.'));
+    }
+    function changePin() {
+      const a = el('input', { id: 'ap-pin-viejo', type: 'password', inputmode: 'numeric', maxlength: '6' });
+      const b = el('input', { id: 'ap-pin-nuevo', type: 'password', inputmode: 'numeric', maxlength: '6' });
+      const c = el('input', { id: 'ap-pin-nuevo2', type: 'password', inputmode: 'numeric', maxlength: '6' });
+      const err = errP();
+      paint(head('Cambiar mi clave de dueño', () => main(last)),
+        el('label', { for: 'ap-pin-viejo' }, 'Clave actual', a), el('label', { for: 'ap-pin-nuevo' }, 'Clave nueva (4 a 6 números)', b), el('label', { for: 'ap-pin-nuevo2' }, 'Repetí la nueva', c), err,
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'p', id: 'ap-pin-guardar', onclick: async () => {
+          if (!/^\d{4,6}$/.test(b.value)) return showErr(err, 'La clave de dueño tiene que tener de 4 a 6 números.');
+          if (b.value !== c.value) return showErr(err, 'Las dos claves nuevas no coinciden.');
+          const r = await rpc('sec_owner_changepin', { p_user: ownerName(), p_pin: a.value, p_new: b.value });
+          if (r.error) return showErr(err, r.error);
+          ownerPin = b.value; ownerPinAt = Date.now(); load();
+        } }, 'Guardar')));
+    }
+    if (pinFresh()) load(); else askPin();
+  }
+
   /* ---------- Usuarios de la cuenta ---------- */
   const ukey = n => (root.CadeloUsuarios ? root.CadeloUsuarios.key(n) : String(n || '').toLowerCase().replace(/\s+/g, ''));
   const newId = () => 'usr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -594,6 +867,25 @@ html.nb-inst{--nb-acc:#c2410c}
     if (!sess) { await intro; showLogin(); return; }
     let online = true;
     try { if (!(await fresh())) { await intro; showLogin('Tu sesión venció: volvé a entrar.'); return; } } catch (e) { online = false; }
+    if (cfg.devices) {
+      let d = null;
+      if (online) { try { d = await hello((read(K('user'), null) || {}).name, 'control'); } catch (e) { /* sin señal: se usa lo último que se supo */ } }
+      const cached = read(K('aparato'), null);
+      if (d ? devBlocked(d) : devBlocked(cached)) {
+        await intro;
+        const wu = (read(K('user'), null) || {}).name || read(K('espera'), null);
+        showWait(d || { control: true, status: cached.status }, wu, async () => {
+          if (!read(K('user'), null) && wu) {
+            let um; try { um = await pickUser(wu); } catch (x) { um = 'No hay conexión. Revisá internet y probá de nuevo.'; }
+            if (um) { showLogin(um); return; }
+            write(K('espera'), null);
+            try { sessionStorage.setItem('nube.recien', '1'); } catch (x) { /* nada */ }
+          }
+          location.reload();
+        });
+        return;
+      }
+    }
     if (cfg.records) {
       if (!(await startRecords(intro))) return;
       if (online) { try { await syncNow(); } catch (e) { /* sigue sin conexión */ } } else status = 'offline';
@@ -620,6 +912,7 @@ html.nb-inst{--nb-acc:#c2410c}
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(100); });
       window.addEventListener('pagehide', () => { if (SY.pending(ctxNow(), conflictKeys()).length) syncNow(); });
       if (cfg.users) idleLock();
+      if (cfg.devices) watchDevice();
       return;
     }
     meta = read(K('meta'), null);
@@ -674,5 +967,6 @@ html.nb-inst{--nb-acc:#c2410c}
     },
   };
   async function rest(p, opts = {}) { try { await fresh(); } catch (e) { /* sin señal */ } return call('/rest/v1/' + p, opts); }
-  root.Nube = { start, rest, email: () => (sess && sess.email) || null, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline', user: currentUser, switchUser };
+  root.Nube = { start, rest, email: () => (sess && sess.email) || null, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline', user: currentUser, switchUser,
+    aparatos: { info: () => (dev && dev.owner ? { pending: dev.pending || 0, control: !!dev.control } : null), open: () => openAparatos() } };
 })(typeof self !== 'undefined' ? self : this);
