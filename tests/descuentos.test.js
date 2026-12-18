@@ -40,7 +40,7 @@ test('descuento al total: por importe o por %, con motivo obligatorio', () => {
   r = R.createRemito(s, { date: '2026-12-10', clientId: c, total: '50.000', discount: { kind: 'pct', value: '10', reason: 'Pago en efectivo' } });
   assert.ok(r.ok, r.error);
   assert.deepEqual([r.remito.subtotal, r.remito.total, r.remito.discount.amount], [50000, 45000, 5000]);
-  assert.equal(R.createRemito(s, { date: '2026-12-10', clientId: c, total: '5.000', discount: { kind: 'monto', value: '5.000', reason: 'x' } }).ok, false);
+  assert.equal(R.createRemito(s, { date: '2026-12-10', clientId: c, total: '5.000', discount: { kind: 'monto', value: '5.001', reason: 'x' } }).ok, false);
   // Sin valor no hay descuento
   r = R.createRemito(s, { date: '2026-12-10', clientId: c, total: '5.000', discount: { kind: 'monto', value: '' } });
   assert.ok(r.ok); assert.equal(r.remito.discount, undefined);
@@ -73,4 +73,31 @@ test('descuentos en rentabilidad y en Control; se pueden corregir', () => {
   // Corregir sin tocar el descuento lo mantiene
   const cr2 = V.correctRemito(s, rem.id, { lines: lines.map((l, i) => i === 1 ? { ...l, qty: 2 } : l), date: '2026-12-11' });
   assert.ok(cr2.ok, cr2.error); assert.equal(cr2.remito.discount.amount, 4600);
+});
+
+test('promo al 100 %: por renglón y al total; el remito en $ 0 no se marca como error', () => {
+  let s = base();
+  const c = s.clients[0].id;
+  // Renglón al 100 %: sale sin cargo, el resto se cobra.
+  let r = R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [line(s, 0, 1, { disc: '100' }), line(s, 1, 1)] });
+  assert.ok(r.ok, r.error);
+  assert.deepEqual([r.remito.items[0].price, r.remito.items[0].disc, r.remito.total], [0, 100, 30000]);
+  assert.equal(R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [line(s, 0, 1, { disc: '101' })] }).ok, false);
+  // Todos los renglones al 100 %: remito en $ 0 por promo.
+  r = R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [line(s, 0, 2, { disc: '100' })] });
+  assert.ok(r.ok, r.error); assert.equal(r.remito.total, 0);
+  assert.equal(R.isFullDiscount(r.remito), true);
+  assert.deepEqual(R.zeroAmount(r.state), []);
+  // Descuento al total del 100 % (con motivo) y por el importe completo.
+  r = R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [line(s, 1, 2)], discount: { kind: 'pct', value: '100', reason: 'Promoción' } });
+  assert.ok(r.ok, r.error);
+  assert.deepEqual([r.remito.subtotal, r.remito.discount.amount, r.remito.total], [60000, 60000, 0]);
+  assert.deepEqual(R.zeroAmount(r.state), []);
+  assert.equal(R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [line(s, 1, 1)], discount: { kind: 'pct', value: '100' } }).ok, false); // sin motivo
+  assert.equal(R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [line(s, 1, 1)], discount: { kind: 'pct', value: '101', reason: 'x' } }).ok, false);
+  r = R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [line(s, 1, 1)], discount: { kind: 'monto', value: '30.000', reason: 'Sorteo' } });
+  assert.ok(r.ok, r.error); assert.equal(r.remito.total, 0);
+  // Un remito importado en $ 0 sigue marcándose para completar.
+  r = R.createRemito(s, { date: '2026-12-10', clientId: c, lines: [{ desc: 'Algo', qty: '1', price: '0' }] });
+  if (r.ok) assert.equal(R.zeroAmount(r.state).length, 1);
 });

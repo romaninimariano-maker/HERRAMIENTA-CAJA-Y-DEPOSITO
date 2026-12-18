@@ -177,7 +177,7 @@
       if (price == null || price < 0) return { ok: false, error: 'Falta el precio de «' + desc + '».' };
       // Descuento en % del renglón: el precio queda rebajado y se guarda el de antes (para Control y rentabilidad).
       const dv = l.disc == null || l.disc === '' ? null : Number(String(l.disc).replace('%', '').replace(',', '.').trim());
-      if (dv != null && (!Number.isFinite(dv) || dv < 0 || dv >= 100)) return { ok: false, error: 'El descuento de «' + desc + '» tiene que ser un porcentaje entre 0 y 99.' };
+      if (dv != null && (!Number.isFinite(dv) || dv < 0 || dv > 100)) return { ok: false, error: 'El descuento de «' + desc + '» tiene que ser un porcentaje entre 0 y 100.' };
       const it = dv ? { desc, qty, price: C.round2(price * (1 - dv / 100)), gross: price, disc: dv } : { desc, qty, price };
       const code = C.cleanName(l.code || '');
       if (code) it.code = code;
@@ -201,7 +201,7 @@
     let value, amount;
     if (kind === 'pct') {
       value = Number(String(raw).replace('%', '').replace(',', '.').trim());
-      if (!Number.isFinite(value) || value <= 0 || value >= 100) return { ok: false, error: 'El descuento al total tiene que ser un porcentaje entre 1 y 99.' };
+      if (!Number.isFinite(value) || value <= 0 || value > 100) return { ok: false, error: 'El descuento al total tiene que ser un porcentaje entre 1 y 100.' };
       amount = C.round2(subtotal * value / 100);
     } else {
       value = C.parseMoney(raw);
@@ -209,7 +209,7 @@
       amount = C.round2(value);
     }
     if (!amount) return { ok: true, info: null };
-    if (amount >= subtotal) return { ok: false, error: 'El descuento no puede ser igual o mayor que el total del remito.' };
+    if (amount > subtotal) return { ok: false, error: 'El descuento no puede ser mayor que el total del remito.' };
     const reason = C.cleanName(discount.reason || '');
     if (!reason) return { ok: false, error: 'Elegí o escribí el motivo del descuento.' };
     return { ok: true, info: { kind, value, amount, reason } };
@@ -265,7 +265,13 @@
     return { ok: true, state: { ...state, remitos: state.remitos.map(x => x.id === id ? upd : x) } };
   }
   function notSent(state) { return state.remitos.filter(r => r.source === 'propio' && r.status === 'vigente' && !r.sent); }
-  function zeroAmount(state) { return state.remitos.filter(r => r.status === 'vigente' && !(r.total > 0)); }
+  // En $ 0 por una promo (100 % de descuento al total o en todos los renglones sin precio): no es un error.
+  function isFullDiscount(r) {
+    if (r.discount && r.subtotal > 0 && r.discount.amount >= r.subtotal) return true;
+    const items = r.items || [];
+    return items.length > 0 && items.some(i => Number(i.disc) >= 100) && items.every(i => (Number(i.price) || 0) > 0 || Number(i.disc) >= 100);
+  }
+  function zeroAmount(state) { return state.remitos.filter(r => r.status === 'vigente' && !(r.total > 0) && !isFullDiscount(r)); }
   function madeOn(state, date) { const l = state.remitos.filter(r => r.status === 'vigente' && (r.createdAt || r.date) === date && r.source === 'propio'); return { list: l, count: l.length, total: C.round2(l.reduce((t, r) => t + (r.total || 0), 0)) }; }
 
   /* ---------- Anular ---------- */
@@ -397,7 +403,7 @@
     ANNUL_REASONS, IMPORT_FIELDS,
     parseNumber, sameNumber, findByNumber, missingNumbers,
     detectRemitoColumns, planRemitoImport, applyRemitoImport,
-    cleanLines, lineTotals, createRemito, nextNumber, DISCOUNT_REASONS, discountOf, annulRemito, markSent, sentBy, updatedOn, notSent, zeroAmount, madeOn, SENT_HOW: HOW,
+    cleanLines, lineTotals, createRemito, nextNumber, DISCOUNT_REASONS, discountOf, annulRemito, markSent, sentBy, updatedOn, notSent, zeroAmount, isFullDiscount, madeOn, SENT_HOW: HOW,
     clientRemitos, filterRemitos, totals, reassignClient, mergePairs, repairMerged,
   };
 });

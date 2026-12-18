@@ -3027,7 +3027,7 @@
 
   /* ----- Descuentos del remito ----- */
   // Precio final de un renglón con su % de descuento.
-  const lineDisc = l => { const v = Number(String(l.disc == null ? '' : l.disc).replace('%', '').replace(',', '.').trim()); return Number.isFinite(v) && v > 0 && v < 100 ? v : 0; };
+  const lineDisc = l => { const v = Number(String(l.disc == null ? '' : l.disc).replace('%', '').replace(',', '.').trim()); return Number.isFinite(v) && v > 0 && v <= 100 ? v : 0; };
   const lineFinal = l => { const p = C.parseMoney(l.price) || 0, dv = lineDisc(l); return dv ? C.round2(p * (1 - dv / 100)) : p; };
   const draftTotals = lines => R.lineTotals(lines.map(l => ({ qty: Number(String(l.qty).replace(',', '.')) || 0, price: lineFinal(l) })));
   const newDsc = () => ({ kind: 'monto', value: '', reason: '', otherOn: false, other: '' });
@@ -3263,7 +3263,7 @@
             h('dt', null, 'Total'), h('dd', null, money(r.total)),
             r.prepaid ? [h('dt', null, 'Cobrado antes de Cadelo'), h('dd', null, money(r.prepaid))] : null,
             creditApplied(r) > 0 ? [h('dt', null, 'Saldo a favor aplicado'), h('dd', null, money(-creditApplied(r)))] : null,
-            r.status === 'vigente' ? (() => { const b = X.remitoBalance(state, r); return [h('dt', null, 'Pagado'), h('dd', null, money(b.paid)), h('dt', null, 'Falta'), h('dd', null, b.due ? h('strong', null, money(b.due)) : h('span', { class: 'pill pill-ok' }, 'Pago'))]; })() : null,
+            r.status === 'vigente' ? (() => { const b = X.remitoBalance(state, r); return [h('dt', null, 'Pagado'), h('dd', null, money(b.paid)), h('dt', null, 'Falta'), h('dd', null, b.due ? h('strong', null, money(b.due)) : h('span', { class: 'pill pill-ok' }, !(r.total > 0) && R.isFullDiscount(r) ? 'Sin cargo (promo)' : 'Pago'))]; })() : null,
             usesIvaNow() ? [h('dt', null, 'Neto'), h('dd', null, money(r.neto)), h('dt', null, 'IVA'), h('dd', null, money(r.iva))] : null,
             r.payTo ? [h('dt', null, 'Alias'), h('dd', null, r.payTo.alias + ' · ' + r.payTo.account)] : null,
             r.notes ? [h('dt', null, 'Nota'), h('dd', null, r.notes)] : null,
@@ -3344,13 +3344,13 @@
       g.textAlign = 'right'; g.font = M('500', 26); g.fillText(l.qty == null ? '—' : String(l.qty), W - pad - 300, y);
       g.fillText(l.price == null ? '' : C.formatMoney(l.qty * l.price), W - pad - 18, y); g.textAlign = 'left';
       // Descuento del renglón: precio de lista, % y precio final.
-      if (l.disc) { y += 32; g.fillStyle = '#566a67'; g.font = F('500', 21); g.fillText(C.formatMoney(l.gross) + ' − ' + String(l.disc).replace('.', ',') + ' % = ' + C.formatMoney(l.price) + ' c/u', dx, y); }
+      if (l.disc) { y += 32; g.fillStyle = '#566a67'; g.font = F('500', 21); g.fillText(Number(l.disc) >= 100 ? C.formatMoney(l.gross) + ' − 100 % de descuento: sin cargo' : C.formatMoney(l.gross) + ' − ' + String(l.disc).replace('.', ',') + ' % = ' + C.formatMoney(l.price) + ' c/u', dx, y); }
       y += 14; g.fillStyle = '#d5dfdc'; g.fillRect(pad, y, W - pad * 2, 1);
     }
     if (r.discount) {
       y += 56; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('SUBTOTAL', W - pad - 300, y);
       g.fillStyle = '#142624'; g.font = M('500', 30); g.fillText(C.formatMoney(r.subtotal), W - pad - 18, y);
-      y += 56; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('DESCUENTO' + (r.discount.kind === 'pct' ? ' ' + String(r.discount.value).replace('.', ',') + ' %' : ''), W - pad - 300, y);
+      y += 56; g.fillStyle = '#566a67'; g.font = F('600', 24); g.fillText('DESCUENTO' + (r.discount.amount >= r.subtotal ? ' 100 %' + (r.discount.reason ? ' · ' + r.discount.reason.toUpperCase() : '') : r.discount.kind === 'pct' ? ' ' + String(r.discount.value).replace('.', ',') + ' %' : ''), W - pad - 300, y);
       g.fillStyle = '#142624'; g.font = M('500', 30); g.fillText('−' + C.formatMoney(r.discount.amount), W - pad - 18, y); g.textAlign = 'left';
     }
     y += 70; g.textAlign = 'right'; g.fillStyle = '#566a67'; g.font = F('600', 26); g.fillText('TOTAL', W - pad - 300, y);
