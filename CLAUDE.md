@@ -8,6 +8,7 @@ que facturan entre $3M y $100M por mes. Nombre provisorio; falta definir el nomb
 - Primero la respuesta corta, después el detalle.
 - Las listas de opciones o preguntas, siempre numeradas (1, 2, 3…), así se responde con el número.
 - En las pantallas: todo lo que se abre tiene siempre cómo salir («Ocultar» en lo que se despliega, «← Volver» en las pantallas). Las listas largas no se muestran de entrada: arriba «Para atender» con alertas, y la lista se abre al buscar, filtrar o tocar «Ver».
+- **Desde el 18/12/2026:** los buscadores van siempre arriba de todo en cada pantalla (antes de «Para atender»), y lo que encuentran aparece justo debajo.
 - **Desde el 17/12/2026:** los cambios visuales pensados para el celu no cambian cómo se ve en la compu, salvo que Mariano diga lo contrario.
 - **Desde el 03/12/2026:** al terminar un trabajo, responder solo "OK, listo". Sin detalle, salvo que algo salga mal, haya algo para sugerir o algo para decidir: ahí frenar y conversar.
 - **Regla de oro: no empezar ningún trabajo hasta que Mariano diga "arrancá".** Antes de eso: escuchar, preguntar y dar devolución.

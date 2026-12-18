@@ -1150,14 +1150,14 @@
     const chip = (id, label, on, fn) => h('button', { type: 'button', id, class: 'chip toggle', 'aria-pressed': String(on), onclick: fn }, label);
     const showList = !!(stockUI.type || stockUI.rubro || stockUI.prov || stockUI.est || stockUI.showAll);
     return h('div', { class: 'stack', style: 'gap:16px' },
+      h('div', { class: 'card' },
+        h('label', { class: 'field', for: 'art-scan' }, 'Escaneá o buscá', h('span', { class: 'hint' }, 'Con la pistola: poné el cursor acá y pasá el código. También busca por descripción o código.')),
+        scanBox({ id: 'art-scan', onArticle: openArticle, onUnknown: txt => newArticle(looksLikeCode(txt) ? { barcode: txt } : { name: txt }) })),
       h('section', { class: 'card' },
         filt.length ? h('div', { class: 'row', id: 'stock-filtro' }, h('span', { class: 'pill' }, filt.join(' · ')), h('span', { class: 'small muted' }, 'Los números son solo de esto. Tocá «Todos» para ver el total.')) : null,
         h('div', { class: 'stats', id: 'stock-stats' }, stat('Unidades en stock', qtyTxt(sf.units)), statMoney('Valor a costo' + ivaNote(), sf.atCost), statMoney('Valor a precio de venta', sf.atPrice), statMoney('Ganancia bruta si se vende todo', sf.potentialGain)),
         sm.low.length ? h('div', { class: 'msg warn' }, h('strong', null, 'Stock bajo: '), sm.low.slice(0, 6).map(x => x.article.name + ' (' + qtyTxt(x.qty) + ')').join(', ') + (sm.low.length > 6 ? '…' : '') + '.') : null,
         sm.negative.length ? h('div', { class: 'msg error' }, h('strong', null, 'Stock en negativo: '), sm.negative.slice(0, 6).map(x => x.article.name + ' (' + qtyTxt(x.qty) + ')').join(', ') + '. Revisá con un conteo.') : null),
-      h('div', { class: 'card' },
-        h('label', { class: 'field', for: 'art-scan' }, 'Escaneá o buscá', h('span', { class: 'hint' }, 'Con la pistola: poné el cursor acá y pasá el código. También busca por descripción o código.')),
-        scanBox({ id: 'art-scan', onArticle: openArticle, onUnknown: txt => newArticle(looksLikeCode(txt) ? { barcode: txt } : { name: txt }) })),
       h('section', { class: 'card' },
         types.size > 1 ? h('div', { class: 'chips' }, chip('ty-all', 'Todo', !stockUI.type, () => { stockUI = { ...stockUI, type: null, rubro: null, prov: null }; render(); }),
           Object.entries(S.TYPES).map(([k, l]) => chip('ty-' + k, l, stockUI.type === k, () => { stockUI = { ...stockUI, type: k, rubro: null, prov: null }; render(); }))) : null,
@@ -2822,16 +2822,7 @@
           h('button', { type: 'button', id: 'rem-carga', onclick: () => { startCarga(null); } }, 'Cargar'),
           h('button', { type: 'button', class: 'primary', id: 'rem-new', onclick: () => { draft = newDraft(); remitoUI = { mode: 'nuevo' }; flash = null; render(); focusLater('rem-client'); } }, 'Generar remito'))),
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
-      cargas.length ? cargasBox(cargas) : null,
-      state.remitos.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
-        h('div', { class: 'alert-list' },
-          alertRow('al-sindesc', ns.length ? 'warn' : 'ok', ns.length ? plural(ns.length, 'remito sin enviar', 'remitos sin enviar') : 'Todos los remitos hechos en Cadelo se enviaron', ns.length ? 'Si no se descargó ni se mandó, se entiende que no se envió.' : '', ns.length ? () => goView('sindesc') : null, view === 'sindesc'),
-          ns.length ? h('div', { class: 'row', style: 'padding:2px 0 6px 22px' }, h('button', { type: 'button', class: 'primary', id: 'rem-mandar', onclick: () => { remitoUI = { mode: 'mandar' }; flash = null; render(); } }, 'Mandarlos uno por uno')) : null,
-          alertRow('al-gaps', gaps.length ? 'warn' : 'ok', gaps.length ? 'Faltan ' + plural(gaps.reduce((t2, g) => t2 + g.count, 0), 'número de remito', 'números de remito') + ' en la serie' : 'No faltan números de remito', gaps.length ? 'Puede ser un remito anulado en tu sistema o uno que no se exportó.' : '', gaps.length ? () => { remitoUI = { ...remitoUI, gapsOpen: !remitoUI.gapsOpen }; render(); } : null, !!remitoUI.gapsOpen),
-          gaps.length && remitoUI.gapsOpen ? h('p', { class: 'small', id: 'al-gaps-detail' }, gaps.map(g => g.series + ': ' + g.numbers.slice(0, 40).join(', ') + (g.count > 40 ? ' y ' + (g.count - 40) + ' más' : '')).join(' · ')) : null,
-          alertRow('al-cero', zero.length ? 'warn' : 'ok', zero.length ? plural(zero.length, 'remito en $ 0', 'remitos en $ 0') : 'Ningún remito en $ 0', zero.length ? 'Completales el importe con «Corregir».' : '', zero.length ? () => goView('cero') : null, view === 'cero'),
-          (() => { if (!C.has(state, 'stock')) return null; const neg = [...S.stockMap(state)].filter(([, q]) => q < 0).length; return neg ? alertRow('al-negativo', 'warn', plural(neg, 'artículo quedó', 'artículos quedaron') + ' con stock en negativo', 'Pasa si se vendió lo mismo a la vez desde dos aparatos o sin internet. Corregí el remito o cargá la mercadería que entró.', () => { stockUI = { tab: 'articulos', mode: 'list', est: 'sin' }; location.hash = '#stock'; }, false) : null; })(),
-          alertRow('al-hoy', 'info', 'Hoy: ' + plural(hoy.count, 'remito', 'remitos') + ' por ' + C.formatMoney(hoy.total), '', hoy.count ? () => goView('hoy') : null, view === 'hoy'))) : null,
+      // El buscador va arriba de todo (pedido de Mariano, 18/12): así no hay que bajar.
       state.remitos.length === 0
         ? h('div', { class: 'empty' }, h('h3', null, 'Todavía no hay remitos'),
             h('p', null, 'Importalos desde el Excel de tu sistema, o generá el primero con tu logo y numeración automática.'))
@@ -2866,7 +2857,17 @@
               h('tbody', null, list.slice(0, remLimit).map(r => h('tr', { tabindex: '0', onclick: () => openRemito(r.id), onkeydown: e => { if (e.key === 'Enter') openRemito(r.id); } },
                 h('td', { class: 'num small' }, fmtDate(r.date)), h('td', { class: 'num small' }, r.number), h('td', null, clientNameOf(r)),
                 h('td', { class: 'r num' }, r.units == null ? '—' : String(r.units)), h('td', { class: 'r' }, money(r.total)), sentOn ? h('td', { class: 'small', style: 'white-space:nowrap' }, fmtDate(r.sent.date), h('div', { class: 'muted' }, SENT_SHORT[r.sent.how] || '', R.sentBy(r) ? ' · ' + R.sentBy(r) : '')) : h('td', null, h('span', { class: 'pill ' + (r.source === 'propio' ? 'pill-info' : 'pill-plain') }, r.source === 'propio' ? 'Cadelo' : 'Importado')), h('td', null, statusPill(r), numPending(r) ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Número a confirmar') : r.source === 'propio' && r.status === 'vigente' && !r.sent ? h('span', { class: 'pill pill-warn', style: 'margin-left:4px' }, 'Sin enviar') : null)))))),
-            list.length > remLimit ? h('button', { type: 'button', class: 'ghost', onclick: () => { remLimit += 200; render(); } }, 'Mostrar más (' + (list.length - remLimit) + ' restantes)') : null]));
+            list.length > remLimit ? h('button', { type: 'button', class: 'ghost', onclick: () => { remLimit += 200; render(); } }, 'Mostrar más (' + (list.length - remLimit) + ' restantes)') : null]),
+      cargas.length ? cargasBox(cargas) : null,
+      state.remitos.length ? h('section', { class: 'card', id: 'rem-alerts' }, h('h3', null, 'Para atender'),
+        h('div', { class: 'alert-list' },
+          alertRow('al-sindesc', ns.length ? 'warn' : 'ok', ns.length ? plural(ns.length, 'remito sin enviar', 'remitos sin enviar') : 'Todos los remitos hechos en Cadelo se enviaron', ns.length ? 'Si no se descargó ni se mandó, se entiende que no se envió.' : '', ns.length ? () => goView('sindesc') : null, view === 'sindesc'),
+          ns.length ? h('div', { class: 'row', style: 'padding:2px 0 6px 22px' }, h('button', { type: 'button', class: 'primary', id: 'rem-mandar', onclick: () => { remitoUI = { mode: 'mandar' }; flash = null; render(); } }, 'Mandarlos uno por uno')) : null,
+          alertRow('al-gaps', gaps.length ? 'warn' : 'ok', gaps.length ? 'Faltan ' + plural(gaps.reduce((t2, g) => t2 + g.count, 0), 'número de remito', 'números de remito') + ' en la serie' : 'No faltan números de remito', gaps.length ? 'Puede ser un remito anulado en tu sistema o uno que no se exportó.' : '', gaps.length ? () => { remitoUI = { ...remitoUI, gapsOpen: !remitoUI.gapsOpen }; render(); } : null, !!remitoUI.gapsOpen),
+          gaps.length && remitoUI.gapsOpen ? h('p', { class: 'small', id: 'al-gaps-detail' }, gaps.map(g => g.series + ': ' + g.numbers.slice(0, 40).join(', ') + (g.count > 40 ? ' y ' + (g.count - 40) + ' más' : '')).join(' · ')) : null,
+          alertRow('al-cero', zero.length ? 'warn' : 'ok', zero.length ? plural(zero.length, 'remito en $ 0', 'remitos en $ 0') : 'Ningún remito en $ 0', zero.length ? 'Completales el importe con «Corregir».' : '', zero.length ? () => goView('cero') : null, view === 'cero'),
+          (() => { if (!C.has(state, 'stock')) return null; const neg = [...S.stockMap(state)].filter(([, q]) => q < 0).length; return neg ? alertRow('al-negativo', 'warn', plural(neg, 'artículo quedó', 'artículos quedaron') + ' con stock en negativo', 'Pasa si se vendió lo mismo a la vez desde dos aparatos o sin internet. Corregí el remito o cargá la mercadería que entró.', () => { stockUI = { tab: 'articulos', mode: 'list', est: 'sin' }; location.hash = '#stock'; }, false) : null; })(),
+          alertRow('al-hoy', 'info', 'Hoy: ' + plural(hoy.count, 'remito', 'remitos') + ' por ' + C.formatMoney(hoy.total), '', hoy.count ? () => goView('hoy') : null, view === 'hoy'))) : null);
   }
 
   // Remitos sin mandar, uno debajo del otro, para mandarlos de a uno con un toque.
@@ -4005,20 +4006,21 @@
     const lim = cajaUI.lim || 100;
     const hide = () => set({ open: null, q: '', lim: null, acc: null });
     return h('div', { class: 'stack', style: 'gap:16px' },
-      h('section', { class: 'card', id: 'mv-alerts' }, h('h3', null, 'Para atender'),
-        h('div', { class: 'alert-list' },
-          alertRow('al-mv-acreditar', pendAcr.length ? 'warn' : 'ok', pendAcr.length ? plural(pendAcr.length, 'cobro por acreditar', 'cobros por acreditar') + ' · ' + C.formatMoney(C.round2(pendAcr.reduce((t2, m) => t2 + m.amount, 0))) : 'No hay cobros esperando acreditarse', pendAcr.length ? 'Marcalos cuando la plata llegue a la cuenta.' : '', pendAcr.length ? () => toggle('acreditar') : null, open === 'acreditar' && !n))),
-      h('section', { class: 'card', id: 'mv-periodo' }, periodPicker(render),
+      h('section', { class: 'card', id: 'mv-periodo' },
+        h('input', { id: 'mv-q', type: 'search', placeholder: 'Buscar: cliente, detalle o importe', value: q, 'aria-label': 'Buscar movimientos', oninput: e => set({ q: e.target.value, lim: null }) }),
+        periodPicker(render),
         accF ? h('div', { class: 'row' }, h('span', { class: 'pill pill-info' }, 'Cuenta: ' + accName(accF)), h('button', { type: 'button', class: 'ghost', id: 'mv-all-acc', onclick: () => set({ acc: null, open: null }) }, 'Todas las cuentas')) : null,
         h('p', { class: 'small', id: 'mv-sum' }, plural(cash.length, 'movimiento de plata', 'movimientos de plata'), ' · entró ', h('strong', { class: 'pos' }, money(inSum)), ' · salió ', h('strong', { class: 'neg' }, money(outSum))),
-        h('input', { id: 'mv-q', type: 'search', placeholder: 'Buscar: cliente, detalle o importe', value: q, 'aria-label': 'Buscar movimientos', oninput: e => set({ q: e.target.value, lim: null }) }),
         h('div', { class: 'chips', id: 'mv-filtros' },
           h('button', { type: 'button', class: 'chip toggle', id: 'mv-ver', 'aria-pressed': String(open === 'todos' && !n), onclick: () => toggle('todos') }, 'Ver todos (' + cash.length + ')'),
           MV_OPEN.map(([k, l]) => (k === 'sinplata' && !noCash.length) ? null : h('button', { type: 'button', class: 'chip toggle', id: 'mv-f-' + k, 'aria-pressed': String(open === k && !n), onclick: () => toggle(k) }, l)))),
       rows ? h('section', { class: 'card', id: 'mv-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'mv-hide', onclick: hide }, 'Ocultar')),
         open === 'sinplata' && !n ? h('p', { class: 'small muted' }, 'Son pagos hechos con plata que el cliente ya tenía a favor, o saldos a favor dados de baja. No entran ni salen de ninguna cuenta.') : null,
         rows.length ? movTable(rows.slice(0, lim)) : h('div', { class: 'empty' }, h('p', null, n ? 'No hay movimientos que coincidan en este período.' : 'No hay movimientos.')),
-        rows.length > lim ? h('button', { type: 'button', id: 'mv-mas', onclick: () => set({ lim: lim + 100 }) }, 'Ver ' + Math.min(100, rows.length - lim) + ' más (son ' + rows.length + ')') : null) : null);
+        rows.length > lim ? h('button', { type: 'button', id: 'mv-mas', onclick: () => set({ lim: lim + 100 }) }, 'Ver ' + Math.min(100, rows.length - lim) + ' más (son ' + rows.length + ')') : null) : null,
+      h('section', { class: 'card', id: 'mv-alerts' }, h('h3', null, 'Para atender'),
+        h('div', { class: 'alert-list' },
+          alertRow('al-mv-acreditar', pendAcr.length ? 'warn' : 'ok', pendAcr.length ? plural(pendAcr.length, 'cobro por acreditar', 'cobros por acreditar') + ' · ' + C.formatMoney(C.round2(pendAcr.reduce((t2, m) => t2 + m.amount, 0))) : 'No hay cobros esperando acreditarse', pendAcr.length ? 'Marcalos cuando la plata llegue a la cuenta.' : '', pendAcr.length ? () => toggle('acreditar') : null, open === 'acreditar' && !n))));
   }
   function movTable(list) {
     return h('div', { class: 'table-wrap' }, h('table', { class: 'list m-cards', id: 'mv-table' },
@@ -4144,19 +4146,26 @@
     const crOpen = !!cajaUI.cr;
     const crTotal = C.round2(cr.reduce((t2, x) => t2 + x.credit, 0));
     return h('div', { class: 'stack', style: 'gap:16px' },
+      // Buscador arriba de todo; lo que encuentra aparece justo debajo.
+      d.list.length ? h('section', { class: 'card', style: 'padding:14px' }, h('input', { id: 'deu-q', type: 'search', placeholder: 'Buscar cliente', value: q, 'aria-label': 'Buscar deudor', oninput: e => set({ q: e.target.value }) })) : null,
+      rows && C.cleanName(q) ? h('section', { class: 'card', id: 'deu-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'deu-hide', onclick: () => set({ open: null, q: '' }) }, 'Ocultar')),
+        rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable m-cards', id: 'deu-table' },
+          h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'), h('th', null, 'Resumen'))),
+          h('tbody', null, rows.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
+            h('td', null, c ? c.name : '—'), h('td', { class: 'r' }, money(x.debt)), h('td', { class: 'r num' }, String(x.remitos)), h('td', { class: 'r num' }, String(x.days)), h('td', null, bucketPill(x.bucket)),
+            h('td', null, c && c.phone ? h('a', { class: 'btn small', id: 'deu-wa-' + c.id, href: statementLink(c), target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation() }, x.bucket === 'al dia' ? 'Mandar' : 'Mandar resumen') : h('span', { class: 'small muted' }, 'Sin celular'))); })))) : h('p', { class: 'muted' }, 'Ningún deudor coincide.')) : null,
       h('section', { class: 'card', id: 'deu-alerts' }, h('h3', null, 'Para atender'),
         h('div', { class: 'alert-list' },
           alertRow('al-deu-muy', muy.length ? 'warn' : 'ok', muy.length ? plural(muy.length, 'cliente debe', 'clientes deben') + ' hace más de ' + d.overdueDays * 2 + ' días · ' + C.formatMoney(d.buckets['muy atrasada']) : 'Nadie debe hace más de ' + d.overdueDays * 2 + ' días', muy.length ? 'Mandales el resumen por WhatsApp.' : '', muy.length ? () => toggle('muy atrasada') : null, open === 'muy atrasada' && !n))),
       reclamosCard(),
       h('section', { class: 'card' }, h('h3', null, t('receivables')),
         h('div', { class: 'stats' }, statBtn('todos', 'Total', d.total, cnt('todos')), statBtn('al dia', 'Hasta ' + d.overdueDays + ' días', d.buckets['al dia'], cnt('al dia')), statBtn('atrasada', 'De ' + (d.overdueDays + 1) + ' a ' + d.overdueDays * 2 + ' días', d.buckets.atrasada, cnt('atrasada')), statBtn('muy atrasada', 'Más de ' + d.overdueDays * 2 + ' días', d.buckets['muy atrasada'], cnt('muy atrasada'))),
-        d.list.length ? h('p', { class: 'small muted' }, 'Tocá un recuadro para ver quiénes son, o buscá un cliente.') : h('p', { class: 'muted' }, 'Nadie te debe plata.'),
-        d.list.length ? h('input', { id: 'deu-q', type: 'search', placeholder: 'Buscar cliente', value: q, 'aria-label': 'Buscar deudor', oninput: e => set({ q: e.target.value }) }) : null,
+        d.list.length ? h('p', { class: 'small muted' }, 'Tocá un recuadro para ver quiénes son, o buscá un cliente arriba.') : h('p', { class: 'muted' }, 'Nadie te debe plata.'),
         d.list.length ? exportBar('deudores', () => ({ file: 'deudores', title: 'Deudores', subtitle: 'hoy',
           cols: [['Cliente', 'text'], ['Debe', 'money'], ['Remitos', 'num'], ['Días', 'num'], ['Estado', 'text']],
           rows: d.list.map(x => [(clientById(x.clientId) || {}).name || '—', x.debt, x.remitos, x.days, x.bucket === 'al dia' ? 'Al día' : x.bucket === 'atrasada' ? 'Atrasado' : 'Muy atrasado']),
           total: ['Total (' + plural(d.list.length, 'cliente', 'clientes') + ')', d.total, d.list.reduce((t2, x) => t2 + x.remitos, 0), null, ''] })) : null),
-      rows ? h('section', { class: 'card', id: 'deu-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'deu-hide', onclick: () => set({ open: null, q: '' }) }, 'Ocultar')),
+      rows && !C.cleanName(q) ? h('section', { class: 'card', id: 'deu-open' }, h('div', { class: 'row between' }, h('h3', null, title), h('button', { type: 'button', id: 'deu-hide', onclick: () => set({ open: null, q: '' }) }, 'Ocultar')),
         rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable m-cards', id: 'deu-table' },
           h('thead', null, h('tr', null, h('th', null, 'Cliente'), h('th', { class: 'r' }, 'Debe'), h('th', { class: 'r' }, 'Remitos'), h('th', { class: 'r' }, 'Días'), h('th', null, 'Estado'), h('th', null, 'Resumen'))),
           h('tbody', null, rows.map(x => { const c = clientById(x.clientId); return h('tr', { tabindex: '0', onclick: () => go(x.clientId), onkeydown: e => { if (e.key === 'Enter') go(x.clientId); } },
@@ -4434,15 +4443,15 @@
     const openTitle = open === 'pend' ? 'Pedidos sin entregar' : open === 'recibir' ? 'Compras por recibir' : open ? (DEP_ST.find(x => x[0] === open) || [, '', ''])[2].replace(/^./, c => c.toUpperCase()) : '';
     return h('div', { class: 'page' }, head,
       flash ? h('div', { class: 'msg ' + flash.kind, role: 'alert' }, flash.text) : null,
+      h('section', { class: 'card', style: 'padding:14px' },
+        h('input', { id: 'dep-q', type: 'search', placeholder: 'Buscar cliente, remito o envío', value: q, 'aria-label': 'Buscar en el depósito', oninput: e => { depUI = { ...depUI, q: e.target.value }; render(); } }),
+        C.cleanName(q) ? depSearch(q) : null),
       h('section', { class: 'card', id: 'dep-alerts' }, h('h3', null, 'Para atender'),
         h('div', { class: 'alert-list' },
           alertRow('al-dep-pend', old ? 'warn' : pend.length ? 'info' : 'ok', pend.length ? plural(pend.length, 'pedido sin entregar', 'pedidos sin entregar') + (old ? ' · ' + old + ' hace más de ' + lim + ' días' : '') : 'No hay pedidos sin entregar', old ? 'Conviene contactar a esos clientes.' : '', pend.length ? () => toggle('pend') : null, open === 'pend'),
           DEP_ST.map(([k, one, many, kind]) => { const n = byStatus(k).length; return k === 'entregado' ? (n ? alertRow('al-dep-' + k, 'ok', plural(n, one, many), 'Historial', () => toggle(k), open === k) : null)
             : alertRow('al-dep-' + k, n ? kind : 'ok', n ? plural(n, one, many) : 'Ningún ' + one, '', n ? () => toggle(k) : null, open === k); }),
           C.has(state, 'stock') ? alertRow('al-dep-recibir', recib.length ? 'info' : 'ok', recib.length ? plural(recib.length, 'compra por recibir', 'compras por recibir') : 'No hay compras esperando', '', recib.length ? () => toggle('recibir') : null, open === 'recibir') : null)),
-      h('section', { class: 'card', style: 'padding:14px' },
-        h('input', { id: 'dep-q', type: 'search', placeholder: 'Buscar cliente, remito o envío', value: q, 'aria-label': 'Buscar en el depósito', oninput: e => { depUI = { ...depUI, q: e.target.value }; render(); } }),
-        C.cleanName(q) ? depSearch(q) : null),
       open === 'pend' ? listCard(openTitle, depPending(pend, lim)) : null,
       open && open !== 'pend' && open !== 'recibir' ? listCard(openTitle, depShipments(byStatus(open))) : null,
       open === 'recibir' ? listCard(openTitle, depRecibir()) : null);
