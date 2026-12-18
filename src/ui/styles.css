@@ -414,3 +414,11 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   .ay-shot img { max-width: min(100%, 300px); }
 }
 @media print { .ay-fab { display: none !important; } }
+
+/* Casillero de fecha propio (día/mes/año) */
+.datebox { display: inline-flex; align-items: center; gap: 6px; width: 100%; position: relative; min-width: 0; }
+.datebox[style*="width:auto"], .datebox[style*="width: auto"] { width: auto; }
+.datebox .datebox-txt { flex: 1 1 auto; min-width: 7.2em; font-family: var(--font-num); }
+.datebox .datebox-txt.bad { border-color: var(--danger, #c0392b); }
+.datebox .datebox-btn { min-height: 42px; padding: 0 10px; flex: 0 0 auto; white-space: nowrap; }
+.datebox .datebox-native { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }

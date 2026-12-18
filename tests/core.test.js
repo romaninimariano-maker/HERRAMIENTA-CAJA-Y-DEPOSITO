@@ -167,3 +167,24 @@ test('respaldo automático: un archivo por negocio que se pisa, una vez por día
   assert.equal(C2.autoBackupDue('2026-12-16', d), true);
   assert.equal(C2.autoBackupDue('2026-12-17', d), false);
 });
+
+test('fechas: siempre día/mes/año', () => {
+  assert.equal(C.dmy('2026-12-18'), '18/12/2026');
+  assert.equal(C.dmy(''), '');
+  assert.equal(C.dmy(null), '');
+  const hoy = '2026-12-18';
+  assert.equal(C.parseDmy('18/12/2026', hoy), '2026-12-18');
+  assert.equal(C.parseDmy('5/1/2027', hoy), '2027-01-05');
+  assert.equal(C.parseDmy('05-01-27', hoy), '2027-01-05');
+  assert.equal(C.parseDmy('3.2', hoy), '2026-02-03');
+  assert.equal(C.parseDmy('18122026', hoy), '2026-12-18');
+  assert.equal(C.parseDmy('181226', hoy), '2026-12-18');
+  assert.equal(C.parseDmy('0102', hoy), '2026-02-01');
+  assert.equal(C.parseDmy('', hoy), '');
+  assert.equal(C.parseDmy('  ', hoy), '');
+  assert.equal(C.parseDmy('31/02/2026', hoy), null);
+  assert.equal(C.parseDmy('29/02/2028', hoy), '2028-02-29');
+  assert.equal(C.parseDmy('13/13/2026', hoy), null);
+  assert.equal(C.parseDmy('hola', hoy), null);
+  assert.equal(C.parseDmy('12/18/2026', hoy), null);
+});

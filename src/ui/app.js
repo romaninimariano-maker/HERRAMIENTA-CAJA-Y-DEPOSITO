@@ -144,6 +144,7 @@
 
   /* ---------- Ayudas para armar el DOM (sin innerHTML con datos) ---------- */
   function h(tag, attrs, ...kids) {
+    if (tag === 'input' && attrs && attrs.type === 'date') return dateBox(attrs);
     const el = document.createElement(tag);
     if (attrs) for (const [k, v] of Object.entries(attrs)) {
       if (v == null || v === false) continue;
@@ -160,6 +161,40 @@
     return el;
   }
   const t = key => C.term(key, state.business.language);
+
+  // Casillero de fecha propio: siempre día/mes/año, sin importar el idioma del celu o la compu.
+  // Por dentro la fecha se sigue guardando igual (2026-12-18); el onchange recibe ese mismo valor.
+  function dateBox(attrs) {
+    const { id, value, onchange, disabled, style } = attrs;
+    let cur = value || '';
+    const hoyIso = () => C.isoDate(new Date());
+    const native = document.createElement('input');
+    native.type = 'date'; native.tabIndex = -1; native.setAttribute('aria-hidden', 'true'); native.className = 'datebox-native';
+    native.value = cur;
+    const txt = h('input', { id, type: 'text', class: 'datebox-txt', inputmode: 'numeric', autocomplete: 'off', maxlength: '10', placeholder: 'dd/mm/aaaa', 'aria-label': attrs['aria-label'] || null, disabled: !!disabled, value: C.dmy(cur) });
+    const apply = iso => {
+      txt.classList.remove('bad');
+      cur = iso; txt.value = C.dmy(iso); native.value = iso;
+      if (onchange) onchange({ target: { value: iso, id }, currentTarget: txt });
+    };
+    txt.addEventListener('input', e => {
+      if (e.inputType && e.inputType.startsWith('delete')) return;
+      if (/^\d{2}$/.test(txt.value) || /^\d{1,2}\/\d{2}$/.test(txt.value)) txt.value += '/';
+    });
+    txt.addEventListener('change', () => {
+      const iso = C.parseDmy(txt.value, hoyIso());
+      if (iso === null) { txt.value = C.dmy(cur); txt.classList.add('bad'); toast('Esa fecha no existe. Escribila como día/mes/año, por ejemplo 18/12/2026.'); return; }
+      if (iso === cur) { txt.value = C.dmy(cur); return; }
+      apply(iso);
+    });
+    native.addEventListener('change', () => { if (native.value && native.value !== cur) apply(native.value); });
+    const cal = h('button', { type: 'button', class: 'datebox-btn', id: id ? id + '-cal' : null, title: 'Elegir en el calendario', 'aria-label': 'Elegir en el calendario', disabled: !!disabled, onclick: () => {
+      try { if (native.showPicker) { native.showPicker(); return; } } catch (e) { /* sigue abajo */ }
+      native.focus(); native.click();
+    } }, '📅');
+    const hoy = disabled ? null : h('button', { type: 'button', class: 'datebox-btn', id: id ? id + '-hoy' : null, onclick: () => { const t0 = hoyIso(); if (t0 !== cur) apply(t0); } }, 'Hoy');
+    return h('span', { class: 'datebox', style: style || null }, txt, cal, hoy, native);
+  }
   const money = n => state.ui.hideAmounts ? h('span', { class: 'amount hidden-amount', 'aria-label': 'Monto oculto' }, '$ •••••') : h('span', { class: 'amount' }, C.formatMoney(n));
 
   function toast(text) {

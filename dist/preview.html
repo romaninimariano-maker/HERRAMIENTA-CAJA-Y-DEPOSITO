@@ -423,6 +423,14 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 }
 @media print { .ay-fab { display: none !important; } }
 
+/* Casillero de fecha propio (día/mes/año) */
+.datebox { display: inline-flex; align-items: center; gap: 6px; width: 100%; position: relative; min-width: 0; }
+.datebox[style*="width:auto"], .datebox[style*="width: auto"] { width: auto; }
+.datebox .datebox-txt { flex: 1 1 auto; min-width: 7.2em; font-family: var(--font-num); }
+.datebox .datebox-txt.bad { border-color: var(--danger, #c0392b); }
+.datebox .datebox-btn { min-height: 42px; padding: 0 10px; flex: 0 0 auto; white-space: nowrap; }
+.datebox .datebox-native { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+
 </style>
 <div id="app"></div>
 <script>
@@ -603,6 +611,32 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   function isoDate(d) {
     const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
     return z.toISOString().slice(0, 10);
+  }
+
+  // Fecha para mostrar: 2026-12-18 → 18/12/2026.
+  function dmy(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+  }
+
+  // Lo que escribe la persona (día/mes/año) → 2026-12-18. Acepta 18/12/2026, 18-12-26, 18.12, 18122026.
+  // Sin año: el del día de hoy. Devuelve '' si está vacío y null si no es una fecha válida.
+  function parseDmy(txt, todayIso) {
+    const s = String(txt == null ? '' : txt).trim();
+    if (!s) return '';
+    let d, mo, y;
+    const m = /^(\d{1,2})\s*[\/\-.\s]\s*(\d{1,2})(?:\s*[\/\-.\s]\s*(\d{2}|\d{4}))?$/.exec(s);
+    if (m) { d = +m[1]; mo = +m[2]; y = m[3]; }
+    else if (/^\d{8}$/.test(s)) { d = +s.slice(0, 2); mo = +s.slice(2, 4); y = s.slice(4); }
+    else if (/^\d{6}$/.test(s)) { d = +s.slice(0, 2); mo = +s.slice(2, 4); y = s.slice(4); }
+    else if (/^\d{4}$/.test(s)) { d = +s.slice(0, 2); mo = +s.slice(2, 4); }
+    else return null;
+    const base = String(todayIso || isoDate(new Date()));
+    y = y == null ? +base.slice(0, 4) : (String(y).length === 2 ? 2000 + +y : +y);
+    if (mo < 1 || mo > 12 || d < 1 || y < 1900 || y > 2200) return null;
+    const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    if (d > last) return null;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
   }
 
   /* ---------- Cuentas ---------- */
@@ -862,7 +896,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     PLANS, FEATURE_LABEL, planOf, has, setPlan,
     SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
     parseMoney, formatMoney, round2, usesIva, splitIva, term,
-    emptyState, isoDate, uid, normalizeText, cleanName,
+    emptyState, isoDate, dmy, parseDmy, uid, normalizeText, cleanName,
     addAccount, renameAccount, removeAccount, setAccountType, setAccountAlias, FIXED_CATALOG, addFixedCost, setFixedCost, removeFixedCost, setOpening, totalOpening,
     addToList, removeFromList, toggleInList,
     setNumbering, formatRemitoNumber, setAlert,
@@ -6124,6 +6158,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 
   /* ---------- Ayudas para armar el DOM (sin innerHTML con datos) ---------- */
   function h(tag, attrs, ...kids) {
+    if (tag === 'input' && attrs && attrs.type === 'date') return dateBox(attrs);
     const el = document.createElement(tag);
     if (attrs) for (const [k, v] of Object.entries(attrs)) {
       if (v == null || v === false) continue;
@@ -6140,6 +6175,40 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
     return el;
   }
   const t = key => C.term(key, state.business.language);
+
+  // Casillero de fecha propio: siempre día/mes/año, sin importar el idioma del celu o la compu.
+  // Por dentro la fecha se sigue guardando igual (2026-12-18); el onchange recibe ese mismo valor.
+  function dateBox(attrs) {
+    const { id, value, onchange, disabled, style } = attrs;
+    let cur = value || '';
+    const hoyIso = () => C.isoDate(new Date());
+    const native = document.createElement('input');
+    native.type = 'date'; native.tabIndex = -1; native.setAttribute('aria-hidden', 'true'); native.className = 'datebox-native';
+    native.value = cur;
+    const txt = h('input', { id, type: 'text', class: 'datebox-txt', inputmode: 'numeric', autocomplete: 'off', maxlength: '10', placeholder: 'dd/mm/aaaa', 'aria-label': attrs['aria-label'] || null, disabled: !!disabled, value: C.dmy(cur) });
+    const apply = iso => {
+      txt.classList.remove('bad');
+      cur = iso; txt.value = C.dmy(iso); native.value = iso;
+      if (onchange) onchange({ target: { value: iso, id }, currentTarget: txt });
+    };
+    txt.addEventListener('input', e => {
+      if (e.inputType && e.inputType.startsWith('delete')) return;
+      if (/^\d{2}$/.test(txt.value) || /^\d{1,2}\/\d{2}$/.test(txt.value)) txt.value += '/';
+    });
+    txt.addEventListener('change', () => {
+      const iso = C.parseDmy(txt.value, hoyIso());
+      if (iso === null) { txt.value = C.dmy(cur); txt.classList.add('bad'); toast('Esa fecha no existe. Escribila como día/mes/año, por ejemplo 18/12/2026.'); return; }
+      if (iso === cur) { txt.value = C.dmy(cur); return; }
+      apply(iso);
+    });
+    native.addEventListener('change', () => { if (native.value && native.value !== cur) apply(native.value); });
+    const cal = h('button', { type: 'button', class: 'datebox-btn', id: id ? id + '-cal' : null, title: 'Elegir en el calendario', 'aria-label': 'Elegir en el calendario', disabled: !!disabled, onclick: () => {
+      try { if (native.showPicker) { native.showPicker(); return; } } catch (e) { /* sigue abajo */ }
+      native.focus(); native.click();
+    } }, '📅');
+    const hoy = disabled ? null : h('button', { type: 'button', class: 'datebox-btn', id: id ? id + '-hoy' : null, onclick: () => { const t0 = hoyIso(); if (t0 !== cur) apply(t0); } }, 'Hoy');
+    return h('span', { class: 'datebox', style: style || null }, txt, cal, hoy, native);
+  }
   const money = n => state.ui.hideAmounts ? h('span', { class: 'amount hidden-amount', 'aria-label': 'Monto oculto' }, '$ •••••') : h('span', { class: 'amount' }, C.formatMoney(n));
 
   function toast(text) {

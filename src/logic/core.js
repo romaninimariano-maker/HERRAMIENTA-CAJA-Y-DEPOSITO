@@ -177,6 +177,32 @@
     return z.toISOString().slice(0, 10);
   }
 
+  // Fecha para mostrar: 2026-12-18 → 18/12/2026.
+  function dmy(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+  }
+
+  // Lo que escribe la persona (día/mes/año) → 2026-12-18. Acepta 18/12/2026, 18-12-26, 18.12, 18122026.
+  // Sin año: el del día de hoy. Devuelve '' si está vacío y null si no es una fecha válida.
+  function parseDmy(txt, todayIso) {
+    const s = String(txt == null ? '' : txt).trim();
+    if (!s) return '';
+    let d, mo, y;
+    const m = /^(\d{1,2})\s*[\/\-.\s]\s*(\d{1,2})(?:\s*[\/\-.\s]\s*(\d{2}|\d{4}))?$/.exec(s);
+    if (m) { d = +m[1]; mo = +m[2]; y = m[3]; }
+    else if (/^\d{8}$/.test(s)) { d = +s.slice(0, 2); mo = +s.slice(2, 4); y = s.slice(4); }
+    else if (/^\d{6}$/.test(s)) { d = +s.slice(0, 2); mo = +s.slice(2, 4); y = s.slice(4); }
+    else if (/^\d{4}$/.test(s)) { d = +s.slice(0, 2); mo = +s.slice(2, 4); }
+    else return null;
+    const base = String(todayIso || isoDate(new Date()));
+    y = y == null ? +base.slice(0, 4) : (String(y).length === 2 ? 2000 + +y : +y);
+    if (mo < 1 || mo > 12 || d < 1 || y < 1900 || y > 2200) return null;
+    const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    if (d > last) return null;
+    return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
   /* ---------- Cuentas ---------- */
 
   function cleanName(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
@@ -434,7 +460,7 @@
     PLANS, FEATURE_LABEL, planOf, has, setPlan,
     SCHEMA_VERSION, FISCAL, TERMS, ACCOUNT_TYPES, SUGGESTED_SHIPPING, EXPENSE_FAMILIES, STEPS,
     parseMoney, formatMoney, round2, usesIva, splitIva, term,
-    emptyState, isoDate, uid, normalizeText, cleanName,
+    emptyState, isoDate, dmy, parseDmy, uid, normalizeText, cleanName,
     addAccount, renameAccount, removeAccount, setAccountType, setAccountAlias, FIXED_CATALOG, addFixedCost, setFixedCost, removeFixedCost, setOpening, totalOpening,
     addToList, removeFromList, toggleInList,
     setNumbering, formatRemitoNumber, setAlert,
