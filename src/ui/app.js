@@ -1409,7 +1409,7 @@
       h('section', { class: 'card' }, h('h3', null, 'Datos'),
         field('name', 'Descripción', 'Por ejemplo: Remera lisa negra talle M'),
         h('div', { class: 'grid2' },
-          field('barcode', 'Código de barras', 'Poné el cursor acá y pasá la pistola', { inputmode: 'numeric', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); focusLater('art-cost'); } } }),
+          field('barcode', 'Código de barras', 'Si trae código, pasá la pistola acá. Si no, dejalo vacío: Cadelo lo arma al tocar «Generar etiqueta»', { inputmode: 'numeric', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); focusLater('art-cost'); } } }),
           field('code', 'Código interno', isNew ? 'Si lo dejás vacío, Cadelo pone uno (A-0001…)' : null),
           field('unit', 'Unidad', 'Unidad, metro, kilo, litro…'),
           field('size', 'Talle', 'Optativo'),
