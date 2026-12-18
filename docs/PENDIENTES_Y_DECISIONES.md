@@ -123,6 +123,7 @@ _Última actualización: 14/12/2026_
 
 ## ✅ Decisiones tomadas
 
+- **Fechas siempre día/mes/año** (18/12/2026, Mariano): todos los casilleros de fecha son propios de Cadelo y muestran dd/mm/aaaa aunque el aparato esté en otro idioma; las barras se ponen solas, sin año toma el actual, botón 📅 (calendario) y «Hoy». Por dentro se guardan igual que antes. Probado por Mariano: el calendario abre bien.
 ### Producto
 - **Cobro con envío: siempre se puede salir** (17/12/2026, Mariano, después de que un cobro con envío lo obligó a armar el despacho): en «Seguimos con el envío» están «Armar el envío después» (los pedidos quedan en Depósito sin enviar) y «Se lo lleva ahora». El cartel «Gestión sin terminar» y la pantalla del envío tienen «Dejarlo para después» (queda como «envío armándose» para retomar o cancelar).
 - **Etiquetas con código de barras** (17/12/2026, Mariano): para la mercadería que entra sin código. Rollo Brother DK-11204 (17 × 54 mm) en la QL-800, desde la compu. La etiqueta lleva nombre (con color y talle), código de barras, precio y el número. Cadelo arma el código (8 números que empiezan con 2: 20000001, 20000002…). Botones: «Guardar y generar etiqueta» en Nuevo artículo, «Imprimir etiqueta» en la ficha, «Etiqueta» en cada renglón de la compra y «Generar etiquetas de todo»; al guardar una compra con artículos sin código pregunta «¿Querés generar las etiquetas?»; en la lista de compras, «Etiquetas».
