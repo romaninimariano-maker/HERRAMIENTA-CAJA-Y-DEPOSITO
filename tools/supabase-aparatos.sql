@@ -12,6 +12,8 @@ create table if not exists public.sec_accounts (
   control boolean not null default false,       -- true: solo entran aparatos aprobados
   owners text[] not null default '{}'           -- usuarios que aprueban (en minúscula, sin espacios ni acentos)
 );
+-- La primera clave de dueño solo se puede crear mientras está abierta esta ventana (la abre Cadelo cuando el dueño avisa).
+alter table public.sec_accounts add column if not exists setup_until timestamptz;
 create table if not exists public.sec_owner_pins (
   user_id uuid not null references auth.users(id) on delete cascade,
   owner text not null,
@@ -165,7 +167,8 @@ begin
     'status', dv.status,
     'device', dv.id,
     'owner', is_owner,
-    'any_pin', exists (select 1 from public.sec_owner_pins where user_id = me),
+    -- Sin ventana abierta para la primera clave, se comporta como si ya hubiera una (muestra el cartel común).
+    'any_pin', exists (select 1 from public.sec_owner_pins where user_id = me) or acc.setup_until is null or acc.setup_until < now(),
     'has_pin', is_owner and exists (select 1 from public.sec_owner_pins where user_id = me and owner = public.sec_key(nm)),
     'pending', case when is_owner then (select count(*) from public.sec_devices where user_id = me and status = 'pendiente') else 0 end);
 end $$;
@@ -203,6 +206,7 @@ begin
   select * into dv from public.sec_this_device();
   if dv.id is null then return jsonb_build_object('error', 'Aparato desconocido. Volvé a entrar.'); end if;
   first := not exists (select 1 from public.sec_owner_pins where user_id = me);
+  if first and not exists (select 1 from public.sec_accounts where user_id = me and setup_until > now()) then return jsonb_build_object('error', 'Este aparato tiene que ser aprobado por el dueño de la cuenta.'); end if;
   if not first and dv.status <> 'aprobado' then return jsonb_build_object('error', 'Primero otro dueño tiene que aprobar este aparato.'); end if;
   insert into public.sec_owner_pins (user_id, owner, pin_hash) values (me, k, extensions.crypt(p_pin, extensions.gen_salt('bf')));
   if dv.status <> 'aprobado' then
