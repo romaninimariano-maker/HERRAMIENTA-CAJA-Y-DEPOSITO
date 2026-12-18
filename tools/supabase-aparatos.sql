@@ -14,6 +14,8 @@ create table if not exists public.sec_accounts (
 );
 -- La primera clave de dueño solo se puede crear mientras está abierta esta ventana (la abre Cadelo cuando el dueño avisa).
 alter table public.sec_accounts add column if not exists setup_until timestamptz;
+-- WhatsApp del dueño: el aparato que espera aprobación puede avisarle con un botón (el número se carga aparte, no va acá).
+alter table public.sec_accounts add column if not exists notify_wa text;
 create table if not exists public.sec_owner_pins (
   user_id uuid not null references auth.users(id) on delete cascade,
   owner text not null,
@@ -170,7 +172,8 @@ begin
     -- Sin ventana abierta para la primera clave, se comporta como si ya hubiera una (muestra el cartel común).
     'any_pin', exists (select 1 from public.sec_owner_pins where user_id = me) or acc.setup_until is null or acc.setup_until < now(),
     'has_pin', is_owner and exists (select 1 from public.sec_owner_pins where user_id = me and owner = public.sec_key(nm)),
-    'pending', case when is_owner then (select count(*) from public.sec_devices where user_id = me and status = 'pendiente') else 0 end);
+    'pending', case when is_owner then (select count(*) from public.sec_devices where user_id = me and status = 'pendiente') else 0 end,
+    'wa', case when coalesce(acc.control, false) and dv.status <> 'aprobado' then acc.notify_wa end);
 end $$;
 
 -- Revisa la clave de dueño. Devuelve null si está bien, o el motivo. 5 errores: 15 minutos bloqueado.

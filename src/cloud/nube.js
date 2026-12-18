@@ -519,7 +519,13 @@ html.nb-inst{--nb-acc:#c2410c}
       form = el('form', { onsubmit: e => e.preventDefault() },
         mark(), el('h1', { style: 'font-size:22px' }, rej ? 'Este aparato no está aprobado' : 'Falta aprobar este aparato'),
         el('p', null, rej ? 'Para usar la cuenta desde este aparato, hablá con el dueño de la cuenta.' : 'Por seguridad, este aparato tiene que ser aprobado por el dueño de la cuenta. Apenas lo aprueben, entrás solo.'),
-        err, retry, el('button', { type: 'button', id: 'ap-salir', onclick: quietSignOut }, 'Salir'));
+        err, retry,
+        d.wa ? el('button', { type: 'button', id: 'ap-wa', onclick: () => {
+          // Avisarle al dueño: abre WhatsApp con el mensaje ya escrito.
+          const txt = 'Hola, soy ' + (user || 'alguien de la cuenta') + '. Pido entrar a Cadelo desde ' + describe(navigator.userAgent, device()).replace(/^./, c => c.toLowerCase()) + ' (aparato nuevo). ¿Me lo aprobás? Inicio → Para atender → Ver.';
+          window.open('https://wa.me/' + String(d.wa).replace(/\D/g, '') + '?text=' + encodeURIComponent(txt), '_blank');
+        } }, 'Avisarle al dueño por WhatsApp') : null,
+        el('button', { type: 'button', id: 'ap-salir', onclick: quietSignOut }, 'Salir'));
       devTimer = setInterval(async () => { try { const x = await hello(user, 'espera'); if (!devBlocked(x)) done(); else if (x.status !== d.status) showWait(x, user, onOk); } catch (e) { /* sin señal */ } }, 15000);
     }
     box.append(form); document.body.append(box);
