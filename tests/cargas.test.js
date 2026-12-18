@@ -112,3 +112,22 @@ test('la carga reserva su número de remito desde el primer día', () => {
   assert.deepStrictEqual(R.missingNumbers(s), []);
   assert.strictEqual(X.clientAccount(s, bea).debt, 5000);
 });
+
+test('buscar una carga por cliente, sin tildes, por número o por código', () => {
+  let s = base(); const [ana, bea] = s.clients.map(c => c.id);
+  s = G.saveCarga(s, { clientId: ana, lines: [ln(s, 'Remera', 2)], today: '2026-12-01' }).state;
+  s = G.saveCarga(s, { clientId: bea, lines: [ln(s, 'Buzo', 1)], today: '2026-12-02' }).state;
+  const l = G.listOpen(s, '2026-12-05');
+  const names = q => G.search(l, q, s).map(x => x.name);
+  assert.deepStrictEqual(names(''), ['Ana Inventada', 'Bea Inventada']);
+  assert.deepStrictEqual(names('bea'), ['Bea Inventada']);
+  assert.deepStrictEqual(names('ÁNA inv'), ['Ana Inventada']);
+  assert.deepStrictEqual(names('buzo'), ['Bea Inventada']);
+  assert.deepStrictEqual(names('nadie'), []);
+  const nb = G.openFor(s, bea).number;
+  if (nb) {
+    assert.deepStrictEqual(names(nb), ['Bea Inventada']);
+    const last = Number(String(nb).match(/(\d+)\D*$/)[1]);
+    assert.ok(names(String(last)).includes('Bea Inventada'));
+  }
+});

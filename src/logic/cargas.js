@@ -109,6 +109,23 @@
     }).sort((a, b) => (b.overdue - a.overdue) || a.carga.startDate.localeCompare(b.carga.startDate));
   }
 
+  // Busca entre las cargas abiertas (lo que devuelve listOpen) por cliente, número de referencia
+  // o código de artículo. Con solo números («1», «00000001») también encuentra por el número de la carga.
+  function search(list, q, state = null) {
+    const nq = C.normalizeText(q || '');
+    if (!nq) return list;
+    const digits = /^\d+$/.test(nq.replace(/\s/g, '')) ? Number(nq.replace(/\s/g, '')) : null;
+    const arts = state && state.articles || [];
+    return list.filter(x => {
+      const c = x.carga;
+      const codes = (c.lines || []).map(l => { const a = l.articleId ? arts.find(y => y.id === l.articleId) : null; return [l.code, l.desc, a && a.barcode, a && a.code].filter(Boolean).join(' '); }).join(' ');
+      const hay = C.normalizeText([x.name, c.clientName, c.number, codes].filter(Boolean).join(' '));
+      if (nq.split(' ').every(t => hay.includes(t))) return true;
+      if (digits != null && c.number) { const m = String(c.number).match(/(\d+)\D*$/); if (m && Number(m[1]) === digits) return true; }
+      return false;
+    });
+  }
+
   // Cuánto se cargó cada día, sumando las cargas abiertas de todos los clientes. El día más nuevo primero.
   function byDay(state) {
     const m = new Map();
@@ -120,5 +137,5 @@
     return [...m.values()].sort((a, b) => b.date.localeCompare(a.date));
   }
 
-  return { openFor, byId, totals, saveCarga, deleteCarga, closeCarga, reservedIn, daysFor, setClientDays, listOpen, byDay, DEFAULT_DAYS };
+  return { openFor, byId, totals, saveCarga, deleteCarga, closeCarga, reservedIn, daysFor, setClientDays, listOpen, search, byDay, DEFAULT_DAYS };
 });

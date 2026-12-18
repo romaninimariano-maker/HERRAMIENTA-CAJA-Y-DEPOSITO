@@ -2837,7 +2837,7 @@
             h('p', null, 'Importalos desde el Excel de tu sistema, o generá el primero con tu logo y numeración automática.'))
         : h('div', { class: 'card', style: 'padding:14px' },
             h('div', { class: 'row', style: 'gap:8px' },
-              h('input', { id: 'rem-q', type: 'search', placeholder: 'Buscar por número, cliente o código', value: remFilter.q, style: 'flex:1 1 220px;width:auto', 'aria-label': 'Buscar remitos',
+              h('input', { id: 'rem-q', type: 'search', placeholder: cargas.length ? 'Buscar remitos y cargas: número, cliente o código' : 'Buscar por número, cliente o código', value: remFilter.q, style: 'flex:1 1 220px;width:auto', 'aria-label': 'Buscar remitos y cargas',
                 oninput: e => { remFilter = { ...remFilter, q: e.target.value }; render(); } }),
               ['todos', 'vigente', 'anulado', 'enviado'].map(st => h('button', { type: 'button', id: 'rem-st-' + st, class: 'chip toggle', 'aria-pressed': String(remFilter.status === st), onclick: () => { remFilter = { ...remFilter, status: st }; render(); } }, st === 'todos' ? 'Todos' : st === 'vigente' ? 'Vigentes' : st === 'anulado' ? 'Anulados' : 'Enviados'))),
             sentOn ? h('div', { class: 'row', style: 'gap:8px', id: 'rem-sent-when' }, h('span', { class: 'small muted' }, 'Mandados:'),
@@ -2848,6 +2848,15 @@
               [['todos', 'Todos'], ['propio', 'Hechos en Cadelo'], ['importado', 'Importados']].map(([k, l]) => h('button', { type: 'button', id: 'rem-orig-' + k, class: 'chip toggle', 'aria-pressed': String((remFilter.origin || 'todos') === k), onclick: () => { remFilter = { ...remFilter, origin: k }; render(); } }, l)),
               h('button', { type: 'button', id: 'rem-bulk', style: 'margin-left:auto', onclick: () => { remitoUI = { ...remitoUI, mode: 'list', bulk: remitoUI.bulk ? null : { from: C.isoDate(new Date()), to: C.isoDate(new Date()) } }; render(); } }, remitoUI.bulk ? 'Cerrar descarga' : 'Descargar varios')),
             remitoUI.bulk ? bulkPanel() : null,
+            (() => { const qq = C.cleanName(remFilter.q || ''); if (!qq || !cargas.length) return null; const hit = G.search(cargas, qq, state); if (!hit.length) return null;
+              return h('div', { class: 'stack', id: 'rem-q-cargas', style: 'gap:6px' },
+                h('span', { class: 'small muted' }, plural(hit.length, 'carga abierta coincide', 'cargas abiertas coinciden') + ' (todavía no son remitos):'),
+                h('div', { class: 'table-wrap' }, h('table', { class: 'list clickable' },
+                  h('tbody', null, hit.map(x => h('tr', { tabindex: '0', 'data-carga': x.carga.id, onclick: () => startCarga(x.carga.clientId), onkeydown: e => { if (e.key === 'Enter') startCarga(x.carga.clientId); } },
+                    h('td', null, h('span', { class: 'pill pill-info' }, 'Carga')),
+                    h('td', null, h('strong', null, x.name), h('div', { class: 'small muted num' }, cargaNum(x.carga) + ' · desde el ' + fmtDate(x.carga.startDate))),
+                    h('td', { class: 'r num' }, qtyTxt(x.units)), h('td', { class: 'r', style: 'white-space:nowrap' }, money(x.total))))))));
+            })(),
             view ? h('div', { class: 'row between', id: 'rem-view' }, h('span', { class: 'pill pill-warn' }, VIEWS[view][0]), h('button', { type: 'button', class: 'ghost', onclick: () => goView(view) }, 'Quitar filtro')) : null,
             !showList ? h('div', { class: 'row between' }, h('span', { class: 'small muted' }, 'Buscá un remito arriba, o mirá la lista completa.'), h('button', { type: 'button', id: 'rem-all', onclick: () => { remitoUI = { ...remitoUI, showAll: true }; render(); } }, 'Ver todos (' + state.remitos.length + ')')) : [
             remitoUI.showAll && !view && !C.cleanName(remFilter.q || '') ? h('div', { class: 'row between' }, h('span', { class: 'small muted' }, 'Lista completa'), h('button', { type: 'button', id: 'rem-hide', onclick: () => { remitoUI = { ...remitoUI, showAll: false }; render(); } }, 'Ocultar la lista')) : null,
@@ -2953,10 +2962,15 @@
   const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const dayName = d => DOW[new Date(d + 'T12:00:00').getDay()] + ' ' + fmtDate(d);
   // Detalle de las cargas abiertas: se abre desde el cuadro «Cargas abiertas».
-  function openCargasDetail(l) {
+  function openCargasDetail(all) {
     const days = G.byDay(state);
+    const cq = remitoUI.cargasQ || '', l = G.search(all, cq, state);
     return h('div', { class: 'stack', id: 'cargas-open', style: 'gap:8px;padding:10px 0 2px' },
       h('p', { class: 'small muted' }, 'Tocá una para seguir cargando o generar el remito.'),
+      h('input', { id: 'cargas-q', type: 'search', placeholder: 'Buscar carga: cliente, número o código', value: cq, 'aria-label': 'Buscar cargas',
+        oninput: e => { remitoUI = { ...remitoUI, cargasQ: e.target.value }; render(); } }),
+      cq.trim() ? h('div', { class: 'row between small muted', id: 'cargas-q-res' }, h('span', null, l.length ? plural(l.length, 'carga encontrada', 'cargas encontradas') + ' de ' + all.length : 'Ninguna carga coincide con «' + cq.trim() + '».'),
+        h('button', { type: 'button', class: 'ghost', id: 'cargas-q-off', onclick: () => { remitoUI = { ...remitoUI, cargasQ: '' }; render(); } }, 'Ver todas')) : null,
       exportBar('cargas', () => ({ file: 'cargas-abiertas', title: 'Cargas abiertas', subtitle: 'al ' + fmtDate(today()),
         cols: [['Remito N°', 'text'], ['Cliente', 'text'], ['Desde', 'text'], ['Días', 'num'], ['Unidades', 'num'], ['Total', 'money'], ['Estado', 'text']],
         rows: l.map(x => [x.carga.number ? cargaNum(x.carga) : '', x.name, fmtDate(x.carga.startDate), x.days, x.units, x.total, x.overdue ? 'Pasó los ' + x.limit + ' días' : 'En término']),
