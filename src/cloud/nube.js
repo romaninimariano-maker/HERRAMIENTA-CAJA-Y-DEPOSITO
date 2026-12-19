@@ -338,7 +338,7 @@ html.nb-inst{--nb-acc:#c2410c}
       el('div', { class: 'row' },
         n ? null : el('button', { type: 'button', id: 'nube-refrescar', onclick: () => syncNow() }, 'Actualizar ahora'),
         currentUser() ? el('button', { type: 'button', id: 'nube-cambiar', onclick: () => switchUser() }, 'Cambiar de usuario') : null,
-        dev && dev.owner ? el('button', { type: 'button', id: 'nube-aparatos-btn', onclick: openAparatos }, 'Aparatos' + (dev.pending ? ' (' + dev.pending + ')' : '')) : null,
+        dev && dev.owner ? el('button', { type: 'button', id: 'nube-aparatos-btn', onclick: openAparatos }, 'Aparatos' + (dev.pending || dev.expiring ? ' (' + ((dev.pending || 0) + (dev.expiring || 0)) + ')' : '')) : null,
         instalada() ? null : el('button', { type: 'button', id: 'nube-acceso', onclick: () => { panelOpen = false; paintPanel(); showInstall(true); } }, 'Acceso directo'),
         el('button', { type: 'button', id: 'nube-salir', onclick: signOut }, 'Salir'),
         el('button', { type: 'button', id: 'nube-ocultar', onclick: () => { panelOpen = false; paintPanel(); } }, 'Ocultar'))));
@@ -511,18 +511,19 @@ html.nb-inst{--nb-acc:#c2410c}
         el('button', { type: 'button', id: 'ap-salir', onclick: quietSignOut }, 'Salir'));
     } else {
       const rej = d.status === 'rechazado';
+      const expired = !rej && d.expires && new Date(d.expires).getTime() <= Date.now();
       const retry = el('button', { type: 'button', class: 'p', id: 'ap-reintentar', onclick: async () => {
         retry.disabled = true;
         try { const x = await hello(user, 'espera'); if (!devBlocked(x)) { done(); return; } if (x.status !== d.status) { showWait(x, user, onOk); return; } err.textContent = 'Todavía no está aprobado.'; } catch (e) { err.textContent = 'No hay conexión. Probá de nuevo.'; }
         err.style.display = ''; retry.disabled = false;
       } }, 'Probar de nuevo');
       form = el('form', { onsubmit: e => e.preventDefault() },
-        mark(), el('h1', { style: 'font-size:22px' }, rej ? 'Este aparato no está aprobado' : 'Falta aprobar este aparato'),
-        el('p', null, rej ? 'Para usar la cuenta desde este aparato, hablá con el dueño de la cuenta.' : 'Por seguridad, este aparato tiene que ser aprobado por el dueño de la cuenta. Apenas lo aprueben, entrás solo.'),
+        mark(), el('h1', { style: 'font-size:22px' }, rej ? 'Este aparato no está aprobado' : expired ? 'Venció la aprobación de este aparato' : 'Falta aprobar este aparato'),
+        el('p', null, rej ? 'Para usar la cuenta desde este aparato, hablá con el dueño de la cuenta.' : expired ? 'El dueño de la cuenta lo había aprobado hasta el ' + fmt(d.expires) + '. Para seguir usándolo, lo tiene que aprobar de nuevo. Apenas lo apruebe, entrás solo.' : 'Por seguridad, este aparato tiene que ser aprobado por el dueño de la cuenta. Apenas lo aprueben, entrás solo.'),
         err, retry,
         d.wa ? el('button', { type: 'button', id: 'ap-wa', onclick: () => {
           // Avisarle al dueño: abre WhatsApp con el mensaje ya escrito.
-          const txt = 'Hola, soy ' + (user || 'alguien de la cuenta') + '. Pido entrar a Cadelo desde ' + describe(navigator.userAgent, device()).replace(/^./, c => c.toLowerCase()) + ' (aparato nuevo). ¿Me lo aprobás? Inicio → Para atender → Ver.';
+          const txt = 'Hola, soy ' + (user || 'alguien de la cuenta') + '. Pido entrar a Cadelo desde ' + describe(navigator.userAgent, device()).replace(/^./, c => c.toLowerCase()) + (expired ? ' (se venció la aprobación)' : ' (aparato nuevo)') + '. ¿Me lo aprobás? Inicio → Para atender → Ver.';
           window.open('https://wa.me/' + String(d.wa).replace(/\D/g, '') + '?text=' + encodeURIComponent(txt), '_blank');
         } }, 'Avisarle al dueño por WhatsApp') : null,
         el('button', { type: 'button', id: 'ap-salir', onclick: quietSignOut }, 'Salir'));
@@ -570,6 +571,11 @@ html.nb-inst{--nb-acc:#c2410c}
 #nube-aparatos .ap-item{border:1px solid var(--nb-line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
 #nube-aparatos .ap-item.pend{border-color:var(--nb-acc);border-width:2px}
 #nube-aparatos .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#nube-aparatos .ap-chip{border-radius:999px;font-weight:600}
+#nube-aparatos .ap-chip[aria-pressed="true"]{background:var(--nb-acc);border-color:var(--nb-acc);color:#fff}
+#nube-aparatos .ap-cant{width:7em}
+#nube-aparatos .ap-vence{font-weight:700}
+#nube-aparatos .ap-pronto{color:var(--nb-bad);font-weight:700}
 #nube-aparatos table{border-collapse:collapse;width:100%;font-size:13px}
 #nube-aparatos td,#nube-aparatos th{text-align:left;padding:6px;border-bottom:1px solid var(--nb-line);vertical-align:top}
 @media (max-width:640px){#nube-aparatos{padding:8px 8px 76px}#nube-aparatos .ap-card{padding:14px}#nube-aparatos .ap-log td:nth-child(5),#nube-aparatos .ap-log th:nth-child(5){display:none}}
@@ -617,52 +623,103 @@ html.nb-inst{--nb-acc:#c2410c}
       ownerPinAt = Date.now(); main(r);
       try { await hello(ownerName(), 'control'); } catch (e) { /* nada */ }
     }
-    async function act(id, action, label) {
-      const r = await rpc('sec_decide', { p_user: ownerName(), p_pin: ownerPin, p_device: id, p_action: action, p_label: label || null });
+    async function act(id, action, label, unit, count) {
+      const body = { p_user: ownerName(), p_pin: ownerPin, p_device: id, p_action: action, p_label: label || null };
+      if (unit) { body.p_unit = unit; body.p_count = unit === 'siempre' ? null : Number(count); }
+      const r = await rpc('sec_decide', body);
       if (r.error) { alertBox(r.error); return; }
       load();
     }
     function alertBox(m) { const p = card.querySelector('#ap-msg'); if (p) { p.textContent = m; p.style.display = ''; } }
+    // Elegir por cuánto tiempo vale la aprobación: Días (1 a 31), Semanas (1 a 3), Meses (1 a 12) o Siempre.
+    const UL = () => root.CadeloUsuarios;
+    function plazoPicker(idp, st, errEl) {
+      const wrap = el('div', { class: 'ap-plazo', style: 'display:flex;flex-direction:column;gap:8px' });
+      const draw = () => {
+        const P = UL() ? UL().PLAZOS : {};
+        const prev = el('p', { class: 'm ap-vence', id: idp + '-vence' });
+        const upd = () => {
+          if (errEl) errEl.style.display = 'none';
+          if (!st.unit) { prev.textContent = ''; return; }
+          const r = UL() ? UL().plazo(st.unit, st.unit === 'siempre' ? null : st.count) : { ok: false, error: '' };
+          prev.textContent = r.ok ? UL().venceTxt(r.until) + (r.until ? ' (' + r.text + ' desde ahora)' : ': queda hasta que lo saques') : (st.count === '' ? '' : r.error);
+          prev.style.color = r.ok || st.count === '' ? '' : 'var(--nb-bad)';
+        };
+        const cant = st.unit && st.unit !== 'siempre' ? el('input', { id: idp + '-cant', class: 'ap-cant', type: 'text', inputmode: 'numeric', maxlength: '2', autocomplete: 'off', value: st.count, placeholder: '1 a ' + P[st.unit].max,
+          oninput: e => { st.count = e.target.value.replace(/\D/g, ''); if (e.target.value !== st.count) e.target.value = st.count; upd(); } }) : null;
+        wrap.replaceChildren(
+          el('span', { style: 'font-weight:600' }, '¿Por cuánto tiempo?'),
+          el('div', { class: 'row' }, Object.entries(P).map(([k, v]) => el('button', { type: 'button', class: 'ap-chip', id: idp + '-' + k, 'aria-pressed': String(st.unit === k),
+            onclick: () => { st.unit = k; if (k === 'siempre') st.count = ''; draw(); const c = document.getElementById(idp + '-cant'); if (c) c.focus(); } }, v.label))),
+          cant ? el('label', { for: idp + '-cant' }, '¿Cuántos ' + P[st.unit].many + '?', cant) : null,
+          prev);
+        upd();
+      };
+      draw();
+      return wrap;
+    }
+    const checkPlazo = st => { if (!UL()) return { ok: true }; return UL().plazo(st.unit, st.unit === 'siempre' ? null : st.count); };
+    function plazoScreen(d, action) {
+      const st = { unit: null, count: '' };
+      const err = errP();
+      const title = action === 'aprobar' ? 'Aprobar aparato' : 'Cambiar plazo';
+      paint(head(title, () => main(last)),
+        el('p', null, el('strong', null, d.label || describe(d.ua, d.kind))),
+        el('p', { class: 'm' }, action === 'aprobar' ? 'Se cuenta desde ahora.' : (d.expires_at ? 'Hoy: ' + UL().venceTxt(d.expires_at) + '. ' : 'Hoy: sin vencimiento. ') + 'El plazo nuevo se cuenta desde ahora.'),
+        plazoPicker('ap-pz', st, err), err,
+        el('div', { class: 'row' }, el('button', { type: 'button', class: 'p', id: 'ap-pz-guardar', onclick: () => {
+          const c = checkPlazo(st); if (!c.ok) return showErr(err, c.error);
+          act(d.id, action, null, st.unit, st.count);
+        } }, action === 'aprobar' ? 'Aprobar' : 'Guardar plazo')));
+    }
     const open = {};
     function toggle(key, label, n, body) {
       const btn = el('button', { type: 'button', id: 'ap-ver-' + key, onclick: () => { open[key] = !open[key]; main(last); } }, open[key] ? 'Ocultar' : 'Ver (' + n + ')');
       return [el('div', { class: 'row', style: 'justify-content:space-between' }, el('h3', null, label + ' (' + n + ')'), n ? btn : null), open[key] && n ? body() : null];
     }
-    let last = null;
+    let last = null; const pz = {};
     function main(r) {
       last = r;
       const ds = r.devices || [];
       const name = d => d.label || describe(d.ua, d.kind);
       const pend = ds.filter(d => d.status === 'pendiente').sort((a, b) => (b.last_seen || '').localeCompare(a.last_seen || ''));
-      const ok = ds.filter(d => d.status === 'aprobado');
+      const ok = ds.filter(d => d.status === 'aprobado').sort((a, b) => (a.expires_at ? 0 : 1) - (b.expires_at ? 0 : 1) || String(a.expires_at || '').localeCompare(String(b.expires_at || '')));
+      const soon = ok.filter(d => UL() && UL().vencePronto(d.expires_at));
       const rej = ds.filter(d => d.status === 'rechazado');
       const byId = Object.fromEntries(ds.map(d => [d.id, d]));
       const msg = el('p', { class: 'err', id: 'ap-msg', role: 'alert', style: 'display:none' });
       const pendItem = d => {
-        const inp = el('input', { id: 'ap-nombre-' + d.id, type: 'text', value: (d.kind === 'celular' ? 'Celu de ' : 'Compu de ') + (d.last_user || d.first_user || ''), 'aria-label': 'Nombre del aparato' });
+        const inp = el('input', { id: 'ap-nombre-' + d.id, type: 'text', value: d.label || ((d.kind === 'celular' ? 'Celu de ' : 'Compu de ') + (d.last_user || d.first_user || '')), 'aria-label': 'Nombre del aparato' });
+        const st = pz[d.id] || (pz[d.id] = { unit: null, count: '' });
+        const err = errP();
         return el('div', { class: 'ap-item pend', 'data-id': d.id },
           el('strong', null, describe(d.ua, d.kind)),
           el('div', { class: 'm' }, 'Usuario: ' + (d.last_user || '—') + ' · Pidió entrar: ' + fmt(d.last_seen) + ' · Internet: ' + (d.last_ip || '—')),
+          d.expires_at ? el('div', { class: 'm' }, 'Estaba aprobado: ' + (d.label || '') + '. Su aprobación venció el ' + fmt(d.expires_at) + '.') : null,
           el('label', null, 'Nombre para reconocerlo', inp),
-          el('div', { class: 'row' }, el('button', { type: 'button', class: 'p', id: 'ap-aprobar-' + d.id, onclick: () => act(d.id, 'aprobar', inp.value) }, 'Aprobar'),
+          plazoPicker('ap-pz-' + d.id, st, err), err,
+          el('div', { class: 'row' }, el('button', { type: 'button', class: 'p', id: 'ap-aprobar-' + d.id, onclick: () => { const c = checkPlazo(st); if (!c.ok) return showErr(err, c.error); act(d.id, 'aprobar', inp.value, st.unit, st.count); } }, 'Aprobar'),
             el('button', { type: 'button', class: 'bad', id: 'ap-rechazar-' + d.id, onclick: () => act(d.id, 'rechazar') }, 'Rechazar')));
       };
       const okItem = d => el('div', { class: 'ap-item', 'data-id': d.id },
         el('div', { class: 'row', style: 'justify-content:space-between' }, el('strong', null, name(d) + (d.id === r.me ? ' (este aparato)' : '')), el('span', { class: 'm' }, describe(d.ua, d.kind))),
         el('div', { class: 'm' }, 'Último uso: ' + fmt(d.last_seen) + ' · Último usuario: ' + (d.last_user || '—') + ' · Entradas: ' + d.entries + ' · Cambios cargados: ' + d.changes + (d.decided_by ? ' · Aprobó: ' + d.decided_by : '')),
+        el('div', { class: UL() && UL().vencePronto(d.expires_at) ? 'ap-pronto' : 'm ap-vence', id: 'ap-vence-' + d.id }, (UL() ? UL().venceTxt(d.expires_at) : '') + (UL() && UL().vencePronto(d.expires_at) ? ' · vence pronto' : '')),
         el('div', { class: 'row' },
           el('button', { type: 'button', id: 'ap-que-' + d.id, onclick: () => changes(d) }, 'Qué cargó'),
+          el('button', { type: 'button', id: 'ap-plazo-' + d.id, onclick: () => plazoScreen(d, 'plazo') }, 'Cambiar plazo'),
           el('button', { type: 'button', id: 'ap-renombrar-' + d.id, onclick: () => rename(d) }, 'Cambiar nombre'),
           d.id === r.me ? null : el('button', { type: 'button', class: 'bad', id: 'ap-sacar-' + d.id, onclick: async () => { if (await ask('¿Sacar «' + name(d) + '»?', 'Se le cierra la sesión y no puede volver a entrar hasta que lo aprueben de nuevo.', 'Sí, sacarlo', 'No')) act(d.id, 'sacar'); } }, 'Sacar')));
       const rejItem = d => el('div', { class: 'ap-item', 'data-id': d.id },
         el('strong', null, name(d)), el('div', { class: 'm' }, describe(d.ua, d.kind) + ' · Último intento: ' + fmt(d.last_seen) + ' · Usuario: ' + (d.last_user || '—') + ' · Internet: ' + (d.last_ip || '—')),
-        el('div', { class: 'row' }, el('button', { type: 'button', id: 'ap-reaprobar-' + d.id, onclick: () => act(d.id, 'aprobar') }, 'Aprobar')));
+        el('div', { class: 'row' }, el('button', { type: 'button', id: 'ap-reaprobar-' + d.id, onclick: () => plazoScreen(d, 'aprobar') }, 'Aprobar')));
       const log = () => el('table', { class: 'ap-log', id: 'ap-registro' }, el('thead', null, el('tr', null, ['Cuándo', 'Aparato', 'Usuario', 'Qué pasó', 'Internet'].map(t => el('th', null, t)))),
-        el('tbody', null, (r.log || []).map(l => el('tr', null, el('td', null, fmt(l.at)), el('td', null, l.device && byId[l.device] ? name(byId[l.device]) : '—'), el('td', null, l.user || '—'), el('td', null, l.event), el('td', null, l.ip || '—')))));
+        el('tbody', null, (r.log || []).map(l => el('tr', null, el('td', null, fmt(l.at)), el('td', null, l.device && byId[l.device] ? name(byId[l.device]) : '—'), el('td', null, l.user || '—'), el('td', null, l.event + (l.detail ? ' (' + l.detail + ')' : '')), el('td', null, l.ip || '—')))));
       paint(head('Aparatos'), msg,
         el('p', { class: 'm' }, 'Solo entran a la cuenta los aparatos aprobados. Esta pantalla la ven únicamente los dueños.'),
         el('h3', null, pend.length ? 'Piden entrar (' + pend.length + ')' : 'Nadie está pidiendo entrar'),
         pend.map(pendItem),
+        soon.length ? el('p', { class: 'ap-pronto', id: 'ap-pronto' }, soon.length === 1 ? '1 aparato vence en los próximos 3 días: ' + name(soon[0]) + '. Tocá «Ver» en Aprobados para cambiarle el plazo.' : soon.length + ' aparatos vencen en los próximos 3 días. Tocá «Ver» en Aprobados para cambiarles el plazo.') : null,
         toggle('ok', 'Aprobados', ok.length, () => ok.map(okItem)),
         toggle('rej', 'Rechazados', rej.length, () => rej.map(rejItem)),
         toggle('log', 'Registro', (r.log || []).length, log),
@@ -974,5 +1031,5 @@ html.nb-inst{--nb-acc:#c2410c}
   };
   async function rest(p, opts = {}) { try { await fresh(); } catch (e) { /* sin señal */ } return call('/rest/v1/' + p, opts); }
   root.Nube = { start, rest, email: () => (sess && sess.email) || null, changed, downloads, showInstall, pending: pendingRec, isOnline: () => navigator.onLine !== false && status !== 'offline', user: currentUser, switchUser,
-    aparatos: { info: () => (dev && dev.owner ? { pending: dev.pending || 0, control: !!dev.control } : null), open: () => openAparatos() } };
+    aparatos: { info: () => (dev && dev.owner ? { pending: dev.pending || 0, expiring: dev.expiring || 0, control: !!dev.control } : null), open: () => openAparatos() } };
 })(typeof self !== 'undefined' ? self : this);

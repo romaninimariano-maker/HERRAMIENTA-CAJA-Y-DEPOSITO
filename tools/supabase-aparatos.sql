@@ -43,6 +43,9 @@ create table if not exists public.sec_devices (
   decided_by text, decided_at timestamptz
 );
 create index if not exists sec_devices_user on public.sec_devices (user_id);
+-- Aprobación con tiempo: hasta cuándo vale (null = siempre). Cuando vence, el aparato vuelve a «pendiente»
+-- y se queda con la fecha en que venció, para mostrarla.
+alter table public.sec_devices add column if not exists expires_at timestamptz;
 create table if not exists public.sec_log (
   id bigint generated always as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -88,15 +91,30 @@ language sql stable security definer set search_path = public as $$
     and coalesce(public.sec_hdr('x-cadelo-aparato'), '') <> ''
 $$;
 
+-- ¿El aparato está aprobado y su aprobación no venció?
+create or replace function public.sec_dev_ok(st text, exp timestamptz) returns boolean
+language sql stable as $$ select st = 'aprobado' and (exp is null or exp > now()) $$;
+
+-- Pasa a «pendiente» los aparatos de la cuenta cuya aprobación ya venció (y lo anota en el registro).
+create or replace function public.sec_expire(me uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare d record;
+begin
+  for d in update public.sec_devices set status = 'pendiente'
+    where user_id = me and status = 'aprobado' and expires_at is not null and expires_at <= now() returning id, last_user, expires_at loop
+    insert into public.sec_log (user_id, device_id, at, event, user_name, detail) values (me, d.id, d.expires_at, 'venció la aprobación', d.last_user, null);
+  end loop;
+end $$;
+
 -- ¿Puede este aparato leer y cargar datos? Si no, corta el pedido con error (no devuelve vacío).
 create or replace function public.sec_device_ok() returns boolean
 language plpgsql stable security definer set search_path = public as $$
-declare ctl boolean; st text;
+declare ctl boolean; st text; ex timestamptz;
 begin
   select control into ctl from public.sec_accounts where user_id = auth.uid();
   if not coalesce(ctl, false) then return true; end if;
-  select status into st from public.sec_this_device();
-  if st = 'aprobado' then return true; end if;
+  select status, expires_at into st, ex from public.sec_this_device();
+  if public.sec_dev_ok(st, ex) then return true; end if;
   raise exception 'aparato no aprobado' using errcode = '42501';
 end $$;
 revoke all on function public.sec_device_ok() from public, anon;
@@ -148,6 +166,7 @@ declare
 begin
   if me is null then raise exception 'sin sesión'; end if;
   if coalesce(tok, '') = '' or length(tok) < 20 then raise exception 'falta la llave del aparato'; end if;
+  perform public.sec_expire(me);
   select * into acc from public.sec_accounts where user_id = me;
   select * into dv from public.sec_devices where user_id = me and token_hash = public.sec_hash(tok);
   if not found then
@@ -173,6 +192,8 @@ begin
     'any_pin', exists (select 1 from public.sec_owner_pins where user_id = me) or acc.setup_until is null or acc.setup_until < now(),
     'has_pin', is_owner and exists (select 1 from public.sec_owner_pins where user_id = me and owner = public.sec_key(nm)),
     'pending', case when is_owner then (select count(*) from public.sec_devices where user_id = me and status = 'pendiente') else 0 end,
+    'expiring', case when is_owner then (select count(*) from public.sec_devices where user_id = me and status = 'aprobado' and expires_at is not null and expires_at <= now() + interval '3 days') else 0 end,
+    'expires', dv.expires_at,
     'wa', case when coalesce(acc.control, false) and dv.status <> 'aprobado' then acc.notify_wa end);
 end $$;
 
@@ -183,7 +204,7 @@ declare me uuid := auth.uid(); k text := public.sec_key(p_user); pr public.sec_o
 begin
   if not exists (select 1 from public.sec_accounts where user_id = me and k = any(owners)) then return 'Este usuario no aprueba aparatos.'; end if;
   select * into dv from public.sec_this_device();
-  if dv.id is null or dv.status <> 'aprobado' then return 'Este aparato no está aprobado.'; end if;
+  if dv.id is null or not public.sec_dev_ok(dv.status, dv.expires_at) then return 'Este aparato no está aprobado.'; end if;
   select * into pr from public.sec_owner_pins where user_id = me and owner = k for update;
   if not found then return 'sin clave'; end if;
   if pr.locked_until is not null and pr.locked_until > now() then return 'Demasiados intentos. Probá de nuevo en 15 minutos.'; end if;
@@ -210,10 +231,10 @@ begin
   if dv.id is null then return jsonb_build_object('error', 'Aparato desconocido. Volvé a entrar.'); end if;
   first := not exists (select 1 from public.sec_owner_pins where user_id = me);
   if first and not exists (select 1 from public.sec_accounts where user_id = me and setup_until > now()) then return jsonb_build_object('error', 'Este aparato tiene que ser aprobado por el dueño de la cuenta.'); end if;
-  if not first and dv.status <> 'aprobado' then return jsonb_build_object('error', 'Primero otro dueño tiene que aprobar este aparato.'); end if;
+  if not first and not public.sec_dev_ok(dv.status, dv.expires_at) then return jsonb_build_object('error', 'Primero otro dueño tiene que aprobar este aparato.'); end if;
   insert into public.sec_owner_pins (user_id, owner, pin_hash) values (me, k, extensions.crypt(p_pin, extensions.gen_salt('bf')));
   if dv.status <> 'aprobado' then
-    update public.sec_devices set status = 'aprobado', decided_by = p_user, decided_at = now(),
+    update public.sec_devices set status = 'aprobado', expires_at = null, decided_by = p_user, decided_at = now(),
       label = coalesce(label, case when kind = 'celular' then 'Celu de ' else 'Compu de ' end || p_user) where id = dv.id;
   end if;
   insert into public.sec_log (user_id, device_id, event, user_name, ip) values (me, dv.id, 'creó su clave de dueño', p_user, public.sec_ip());
@@ -240,9 +261,10 @@ declare me uuid := auth.uid(); e text;
 begin
   e := public.sec_pin_error(p_user, p_pin);
   if e is not null then return jsonb_build_object('error', e); end if;
-  return jsonb_build_object('ok', true, 'me', (select id from public.sec_this_device()),
+  perform public.sec_expire(me);
+  return jsonb_build_object('ok', true, 'me', (select id from public.sec_this_device()), 'now', now(),
     'devices', coalesce((select jsonb_agg(to_jsonb(d) - 'token_hash' - 'user_id' order by d.created_at) from public.sec_devices d where d.user_id = me), '[]'::jsonb),
-    'log', coalesce((select jsonb_agg(jsonb_build_object('at', l.at, 'event', l.event, 'user', l.user_name, 'ip', l.ip, 'device', l.device_id) order by l.at desc)
+    'log', coalesce((select jsonb_agg(jsonb_build_object('at', l.at, 'event', l.event, 'user', l.user_name, 'ip', l.ip, 'device', l.device_id, 'detail', l.detail) order by l.at desc)
               from (select * from public.sec_log where user_id = me order by at desc limit 200) l), '[]'::jsonb));
 end $$;
 
@@ -261,27 +283,49 @@ begin
     order by r.updated_at desc limit 100) x), '[]'::jsonb));
 end $$;
 
--- Aprobar, rechazar, sacar o ponerle nombre a un aparato.
-create or replace function public.sec_decide(p_user text, p_pin text, p_device uuid, p_action text, p_label text default null) returns jsonb
+-- Aprobar (con plazo), cambiar el plazo, rechazar, sacar o ponerle nombre a un aparato.
+-- Plazo: p_unit 'dias' (1 a 31), 'semanas' (1 a 3), 'meses' (1 a 12) o 'siempre'. Se cuenta desde ahora.
+drop function if exists public.sec_decide(text, text, uuid, text, text);
+create or replace function public.sec_plazo(p_unit text, p_count int) returns jsonb
+language plpgsql stable as $$
+begin
+  if coalesce(p_unit, 'siempre') = 'siempre' then return jsonb_build_object('until', null); end if;
+  if p_unit not in ('dias', 'semanas', 'meses') then return jsonb_build_object('error', 'Elegí Días, Semanas, Meses o Siempre.'); end if;
+  if p_count is null or p_count < 1 then return jsonb_build_object('error', 'Escribí la cantidad.'); end if;
+  if p_unit = 'dias' and p_count > 31 then return jsonb_build_object('error', 'Para más de 31 días elegí Semanas o Meses.'); end if;
+  if p_unit = 'semanas' and p_count > 3 then return jsonb_build_object('error', 'Para más de 3 semanas elegí Meses.'); end if;
+  if p_unit = 'meses' and p_count > 12 then return jsonb_build_object('error', 'El máximo es 12 meses. Para más, elegí Siempre.'); end if;
+  return jsonb_build_object('until', now() + case p_unit when 'dias' then make_interval(days => p_count) when 'semanas' then make_interval(weeks => p_count) else make_interval(months => p_count) end);
+end $$;
+create or replace function public.sec_decide(p_user text, p_pin text, p_device uuid, p_action text, p_label text default null, p_unit text default 'siempre', p_count int default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare me uuid := auth.uid(); e text; dv public.sec_devices%rowtype; mine uuid := (select id from public.sec_this_device());
+declare me uuid := auth.uid(); e text; dv public.sec_devices%rowtype; mine uuid := (select id from public.sec_this_device()); pz jsonb; until timestamptz; det text;
 begin
   e := public.sec_pin_error(p_user, p_pin);
   if e is not null then return jsonb_build_object('error', e); end if;
   select * into dv from public.sec_devices where id = p_device and user_id = me;
   if not found then return jsonb_build_object('error', 'Ese aparato no existe.'); end if;
   if p_action in ('rechazar', 'sacar') and dv.id = mine then return jsonb_build_object('error', 'No podés sacar el aparato que estás usando.'); end if;
+  if p_action in ('aprobar', 'plazo') then
+    pz := public.sec_plazo(p_unit, p_count);
+    if pz ? 'error' then return jsonb_build_object('error', pz->>'error'); end if;
+    until := (pz->>'until')::timestamptz;
+    if p_action = 'plazo' and dv.status <> 'aprobado' then return jsonb_build_object('error', 'Ese aparato no está aprobado.'); end if;
+    det := case when until is null then 'sin vencimiento' else 'vence el ' || to_char(until at time zone 'America/Argentina/Buenos_Aires', 'DD/MM/YYYY HH24:MI') end;
+  end if;
   if p_action = 'aprobar' then
-    update public.sec_devices set status = 'aprobado', decided_by = p_user, decided_at = now(), label = coalesce(nullif(trim(p_label), ''), label) where id = dv.id;
+    update public.sec_devices set status = 'aprobado', expires_at = until, decided_by = p_user, decided_at = now(), label = coalesce(nullif(trim(p_label), ''), label) where id = dv.id;
+  elsif p_action = 'plazo' then
+    update public.sec_devices set expires_at = until, decided_by = p_user, decided_at = now() where id = dv.id;
   elsif p_action in ('rechazar', 'sacar') then
-    update public.sec_devices set status = 'rechazado', decided_by = p_user, decided_at = now(), label = coalesce(nullif(trim(p_label), ''), label) where id = dv.id;
+    update public.sec_devices set status = 'rechazado', expires_at = null, decided_by = p_user, decided_at = now(), label = coalesce(nullif(trim(p_label), ''), label) where id = dv.id;
   elsif p_action = 'nombrar' then
     update public.sec_devices set label = nullif(left(trim(coalesce(p_label, '')), 40), '') where id = dv.id;
   else return jsonb_build_object('error', 'Acción desconocida.');
   end if;
-  insert into public.sec_log (user_id, device_id, event, user_name, ip)
-    values (me, dv.id, case p_action when 'aprobar' then 'aprobado' when 'rechazar' then 'rechazado' when 'sacar' then 'sacado' else 'nombre cambiado' end, p_user, public.sec_ip());
-  return jsonb_build_object('ok', true);
+  insert into public.sec_log (user_id, device_id, event, user_name, ip, detail)
+    values (me, dv.id, case p_action when 'aprobar' then 'aprobado' when 'plazo' then 'plazo cambiado' when 'rechazar' then 'rechazado' when 'sacar' then 'sacado' else 'nombre cambiado' end, p_user, public.sec_ip(), det);
+  return jsonb_build_object('ok', true, 'until', until);
 end $$;
 
 revoke all on function public.sec_hello(text, text, text, text) from public, anon;
@@ -290,11 +334,12 @@ revoke all on function public.sec_owner_setpin(text, text) from public, anon;
 revoke all on function public.sec_owner_changepin(text, text, text) from public, anon;
 revoke all on function public.sec_panel(text, text) from public, anon;
 revoke all on function public.sec_device_changes(text, text, uuid) from public, anon;
-revoke all on function public.sec_decide(text, text, uuid, text, text) from public, anon;
+revoke all on function public.sec_decide(text, text, uuid, text, text, text, int) from public, anon;
+revoke all on function public.sec_expire(uuid) from public, anon, authenticated;
 revoke all on function public.sec_this_device() from public, anon, authenticated;
 grant execute on function public.sec_hello(text, text, text, text) to authenticated;
 grant execute on function public.sec_owner_setpin(text, text) to authenticated;
 grant execute on function public.sec_owner_changepin(text, text, text) to authenticated;
 grant execute on function public.sec_panel(text, text) to authenticated;
 grant execute on function public.sec_device_changes(text, text, uuid) to authenticated;
-grant execute on function public.sec_decide(text, text, uuid, text, text) to authenticated;
+grant execute on function public.sec_decide(text, text, uuid, text, text, text, int) to authenticated;

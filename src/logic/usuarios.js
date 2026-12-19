@@ -190,6 +190,45 @@
     }).map(r => r.id);
   }
 
+
+  /* ---------- Aparatos: aprobación con tiempo ---------- */
+  // Días de 1 a 31, semanas de 1 a 3 (4 ya es un mes), meses de 1 a 12, o siempre. Se cuenta desde el momento de aprobar.
+  const PLAZOS = {
+    dias: { label: 'Días', max: 31, one: 'día', many: 'días', over: 'Para más de 31 días elegí Semanas o Meses.' },
+    semanas: { label: 'Semanas', max: 3, one: 'semana', many: 'semanas', over: 'Para más de 3 semanas elegí Meses.' },
+    meses: { label: 'Meses', max: 12, one: 'mes', many: 'meses', over: 'El máximo es 12 meses. Para más, elegí Siempre.' },
+    siempre: { label: 'Siempre' },
+  };
+  function plazo(unit, count, now = new Date()) {
+    if (unit === 'siempre') return { ok: true, unit, count: null, until: null, text: 'Sin vencimiento' };
+    const p = PLAZOS[unit];
+    if (!p) return { ok: false, error: 'Elegí por cuánto tiempo: Días, Semanas, Meses o Siempre.' };
+    const s = String(count == null ? '' : count).trim();
+    if (!/^\d+$/.test(s) || +s < 1) return { ok: false, error: 'Escribí cuántos ' + p.many + ' (de 1 a ' + p.max + ').' };
+    const n = +s;
+    if (n > p.max) return { ok: false, error: p.over };
+    const d = new Date(now.getTime());
+    if (unit === 'meses') {
+      const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n);
+      d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+    } else d.setDate(d.getDate() + n * (unit === 'semanas' ? 7 : 1));
+    return { ok: true, unit, count: n, until: d, text: n + ' ' + (n === 1 ? p.one : p.many) };
+  }
+  // «Vence el 26/12/2026 a las 10:30» (o «Sin vencimiento»).
+  function venceTxt(until) {
+    if (!until) return 'Sin vencimiento';
+    const d = until instanceof Date ? until : new Date(until);
+    if (isNaN(d)) return 'Sin vencimiento';
+    const z = n => String(n).padStart(2, '0');
+    return 'Vence el ' + z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' a las ' + z(d.getHours()) + ':' + z(d.getMinutes());
+  }
+  // ¿Vence en los próximos días (por defecto 3)?
+  function vencePronto(until, now = new Date(), days = 3) {
+    if (!until) return false;
+    const t = new Date(until).getTime();
+    return t > now.getTime() && t <= now.getTime() + days * 86400000;
+  }
   return { MAX_USERS, ROLES, active, findByName, byId, validName, addUser, removeUser, stamp, key,
-    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas, setSignName, LOCK_KINDS, LOCK_OPTIONS, LOCK_DEFAULT, lockMinutes, setLockMinutes };
+    AREAS, LEVELS, areasFor, permsOf, can, routeArea, cleanPerms, setPerms, canManage, blank, full, REPORT_AREAS, reportAreas, setSignName, LOCK_KINDS, LOCK_OPTIONS, LOCK_DEFAULT, lockMinutes, setLockMinutes,
+    PLAZOS, plazo, venceTxt, vencePronto };
 });

@@ -2250,9 +2250,9 @@
         h('div', { class: 'stack', style: 'gap:4px' }, h('span', { class: 'muted', style: 'text-transform:capitalize' }, longDate()), h('h1', null, greeting() + ', ' + (b.name || 'bienvenido') + '.'))),
       h('p', { class: 'muted', style: 'max-width:60ch' }, 'Esta es la pantalla de bienvenida: no muestra números, por si alguien está mirando. Los números están en el Tablero.'),
       (() => { // Aparatos que piden entrar: solo para los dueños que aprueban.
-        const ap = window.Nube && window.Nube.aparatos && window.Nube.aparatos.info(); if (!ap || !ap.pending) return null;
+        const ap = window.Nube && window.Nube.aparatos && window.Nube.aparatos.info(); if (!ap || (!ap.pending && !ap.expiring)) return null;
         return h('section', { class: 'card', id: 'home-aparatos' }, h('h3', null, 'Para atender'),
-          h('div', { class: 'row between', style: 'gap:10px;align-items:center' }, h('span', null, plural(ap.pending, 'aparato pide entrar', 'aparatos piden entrar')),
+          h('div', { class: 'row between', style: 'gap:10px;align-items:center' }, h('span', null, [ap.pending ? plural(ap.pending, 'aparato pide entrar', 'aparatos piden entrar') : null, ap.expiring ? plural(ap.expiring, 'aparato vence', 'aparatos vencen') + ' en los próximos 3 días' : null].filter(Boolean).join(' · ')),
             h('button', { type: 'button', class: 'primary', id: 'home-aparatos-ver', onclick: () => window.Nube.aparatos.open() }, 'Ver'))); })(),
       !canArea('reportes') ? null : h('div', { class: 'row' }, h('a', { class: 'btn', href: '#reportes', onclick: () => { repUI = { view: null }; }, style: 'background:var(--accent);color:var(--accent-ink);border-color:var(--accent)' }, 'Ver reportes →')),
       (() => { // Cargas abiertas: a la vista apenas se entra. Sin importes, como todo Inicio (están en el Tablero y en Remitos).

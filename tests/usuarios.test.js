@@ -114,3 +114,27 @@ test('tiempo para pedir de nuevo la clave: celu y compu por separado, 15 por def
   assert.equal(U.setLockMinutes(s, 'celu', 0).ok, false);
   assert.equal(U.setLockMinutes(s, 'celu', 999).ok, false);
 });
+
+test('aparatos: aprobación con tiempo (días, semanas, meses o siempre)', () => {
+  const now = new Date(2026, 11, 19, 10, 30);
+  const d = U.plazo('dias', '25', now);
+  assert.equal(d.ok, true); assert.equal(U.venceTxt(d.until), 'Vence el 13/01/2027 a las 10:30');
+  assert.equal(U.plazo('dias', '31', now).ok, true);
+  assert.equal(U.plazo('dias', '32', now).error, 'Para más de 31 días elegí Semanas o Meses.');
+  assert.equal(U.venceTxt(U.plazo('semanas', '3', now).until), 'Vence el 09/01/2027 a las 10:30');
+  assert.equal(U.plazo('semanas', '4', now).error, 'Para más de 3 semanas elegí Meses.');
+  assert.equal(U.venceTxt(U.plazo('meses', '12', now).until), 'Vence el 19/12/2027 a las 10:30');
+  assert.equal(U.plazo('meses', '13', now).ok, false);
+  assert.equal(U.venceTxt(U.plazo('meses', '1', new Date(2027, 0, 31, 9, 0)).until), 'Vence el 28/02/2027 a las 09:00');
+  assert.equal(U.plazo('dias', '', now).ok, false);
+  assert.equal(U.plazo('dias', '0', now).ok, false);
+  assert.equal(U.plazo('dias', '2,5', now).ok, false);
+  assert.equal(U.plazo('nada', '2', now).ok, false);
+  const s = U.plazo('siempre', null, now);
+  assert.equal(s.ok, true); assert.equal(s.until, null); assert.equal(U.venceTxt(null), 'Sin vencimiento');
+  assert.equal(U.plazo('dias', '1', now).text, '1 día');
+  assert.equal(U.plazo('meses', '2', now).text, '2 meses');
+  assert.equal(U.vencePronto(new Date(2026, 11, 21), now), true);
+  assert.equal(U.vencePronto(new Date(2026, 11, 25), now), false);
+  assert.equal(U.vencePronto(null, now), false);
+});
